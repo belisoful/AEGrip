@@ -29,7 +29,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Text image, watermark, live image, font catalog | Planned, step 7 | |
 | Image and frame compression, shared files, folder watching | Planned, step 7 | |
 | Value dictionary, frame data, path data | Planned, step 7 | |
-| FMM, particles, simulation store, Space math | Planned, step 7 | |
+| FMM, particles, simulation store, Space math | Planned, step 7 | See the note on Space in section 4 |
 
 ## 2. Host and effect model
 
@@ -73,7 +73,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | About, debug menu, instance tracker, regression, telemetry | Planned, step 7 | |
 | Analysis, object tracking | Planned, step 7 | Q-AE-014 |
 | Inference | Planned, step 7 | |
-| Space, SceneKit, RealityKit, physics bake | Open | OfxGrip's own port is partial |
+| Space, SceneKit, RealityKit, physics bake | Open | OfxGrip's own port is partial. Take FxGrip's code at `116da82` or later. Earlier code transposes the host's matrices, draws upside down, gives the layer plane the wrong size, and reverses RealityKit's depth. Check OfxGrip's port for the same faults first |
 | Channel relay, native window | Planned, step 7 | |
 | Editors for curve, gradient, histogram, and tracker options | Planned, steps 6 and 7 | Drawbot, or a native window |
 | Web view, video view | Open | Drawbot draws no native view. A native window can |
