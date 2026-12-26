@@ -1,0 +1,23 @@
+diff --git a/include/aegrip/core/Error.hpp b/include/aegrip/core/Error.hpp
+--- a/include/aegrip/core/Error.hpp
++++ b/include/aegrip/core/Error.hpp
+@@ -6,8 +6,8 @@
+ 	       it through C++ code until the C boundary.
+ 
+ 	Introduced in AEGrip 0.1.0. An `Error` holds a code, a message for the user, a message for
+-	the developer, and context tags added while the error propagates. The OFX adapter maps the
+-	code to an `OfxStatus` at its single catch boundary. Cancellation is a separate outcome
++	the developer, and context tags added while the error propagates. The bridge maps the
++	code to a `PF_Err` at its single catch boundary. Cancellation is a separate outcome
+ 	(`ErrorCode::Cancelled`) that the adapter never reports as a failure.
+ */
+ #pragma once
+@@ -22,7 +22,7 @@
+ 
+ AEGRIP_NAMESPACE_BEGIN
+ 
+-/*! The outcome of an operation. The first group mirrors the OpenFX status codes one to one; the
++/*! The outcome of an operation. The first group holds the outcomes a host reports; the
+     second group names AEGrip's own failures and maps to `Failed` at the host boundary. */
+ enum class ErrorCode : std::uint16_t {
+ 	None = 0,

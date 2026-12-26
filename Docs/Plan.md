@@ -1,0 +1,114 @@
+# AEGrip Plan
+
+Date: 2026-12-26. Status: in work. Step 1 is done. `Layering.md` holds the design.
+
+## 1. Goal
+
+AEGrip 0.1 is a public C++20 API for After Effects and Premiere Pro effects, tuned to Adobe's own
+concepts. The Mac comes first, then Windows on x64 and ARM.
+
+Two adapters are part of 0.1: one for FxGrip's model and one for OfxGrip's. They are built after the
+native API, because they use nothing else.
+
+OfxGrip's step 7 is paused until 0.1 exists. It needs the native API of steps 2 to 6
+and one sample.
+
+## 2. Limits today
+
+- After Effects and Premiere Pro are not installed. Live tests start after the code audit (section 5). Until then every
+  result is "checked in the headless mini host". No behavior of a real Adobe application is confirmed.
+- The After Effects SDK is not on this Mac. The bridge, the mini host, and the sample need it.
+  Only the developer can download it from Adobe. The release version is the right one. The terms treat
+  prerelease tools as confidential (section 9).
+- The Premiere Pro 26.0 SDK is on this Mac, in `local/`.
+- The disk has about 12 GB free. One build preset exists at a time, with small debug information.
+
+## 3. Contents of 0.1
+
+| Area | In 0.1 | After 0.1 |
+| --- | --- | --- |
+| Build | CMake, warnings as errors, Address, Undefined Behavior, and Thread Sanitizer, layer check, PiPL step | Windows, Linux for the SDK-free part |
+| Tools | Base, kernels, overlay, and what the features and adapters use | Tools found later, in either direction |
+| Selectors | All of `Layering.md`, section 3.2 | Audio is out of scope |
+| Parameters | All types of section 3.4 | — |
+| State | Sequence data, arbitrary data, shared state | Compute cache |
+| After Effects render | SmartFX, multi-frame rendering, 8, 16, and 32 bits, Metal | DirectX 12, CUDA |
+| Premiere render | Software in BGRA 8 and 32 float, GPU filter on Metal | YUV frames, DirectX 12, CUDA |
+| User interface | Events, Drawbot kit, one overlay part, one effect control | More parts |
+| Host modules | Hidden streams, clip and sequence facts | Transitions, camera, lights, scripts |
+| Archetypes, features | Those that the adapters need, among them the kernel effect, licensing, versioning, and visibility | Others |
+| Adapters | FxGrip and OfxGrip | — |
+| Mini host | After Effects and Premiere profiles | DirectX 12 and CUDA frames |
+| Samples | One effect | `AEGrip-Examples` |
+
+The sample is a blur with a matte layer. It covers layer requests, a grown rectangle, a kernel on four
+render paths, an arbitrary value, and an overlay part.
+
+## 4. Steps to 0.1
+
+| Step | Work | Needs the SDK | Done when |
+| --- | --- | --- | --- |
+| 1 | Build foundation and the import script. Base tools with their tests | No | Tests pass under each sanitizer |
+| 2 | Descriptor, parameters, state codec, snapshot, host profile, and quirks | No | Tests pass. A wrong declaration fails with a clear message |
+| 3 | Kernel tools with channel order, row direction, and 16-bit range | No | CPU and Metal results agree within a stated tolerance |
+| 4 | The bridge and the After Effects profile of the mini host. PiPL step | After Effects | The sample renders through its real entry point, on several threads |
+| 5 | Premiere's software path and GPU filter, and the Premiere profile | Both | The sample's four paths agree within a stated tolerance |
+| 6 | User interface | After Effects | Events and drawing pass in the mini host |
+| 7 | Features the adapters need, and the FxGrip adapter | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
+| 8 | The OfxGrip adapter | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
+| 9 | The port matrix. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
+| 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
+
+Steps 1 to 3 need no SDK. The matrix of step 9 starts with step 2 and grows with each step.
+
+## 5. The live phase
+
+The live phase starts when the port is complete and the code audit is closed. The developer then uses
+Adobe's free trial of two weeks, followed by one paid month of Creative Cloud. That gives about six weeks.
+
+- The trial starts only when these are ready: the installed bundles, a probe effect for each question in
+  section 7, one probe for each After Effects and Premiere quirk, and a written run list.
+- The run list puts the questions that can change the design first.
+- After Effects and Premiere Pro runs on the Mac come first. Windows runs need the Windows build by then.
+- 0.1 is published after the live phase corrects what the mini host got wrong.
+
+Later: more archetypes, the compute cache, YUV frames in Premiere, CUDA, DirectX 12, and Linux for the
+SDK-free part.
+
+## 6. Decisions for the developer
+
+The developer answered on 2026-12-26. Decisions 3 and 4 are changed as stated below. The developer named
+no objection to the others, so the work follows their recommendations until told otherwise. The local
+repository of decision 7 exists. Publishing it waits for a yes.
+
+1. **The effect object.** One `const` object for each effect, with the instance's data passed as an
+   argument. The alternative is one object per instance, as in OfxGrip. *Recommended: one object per
+   effect.* Adobe has no instance object, and the compiler then rejects most unsafe render code. The
+   OfxGrip adapter supplies the per-instance form.
+2. **Premiere's GPU parameters, a change to D-002.** Read them from the host at the frame's time, and
+   drop the shadow copy. *Recommended: yes.* A shadow copy holds no keyframes.
+3. **Contents of 0.1.** *Decided 2026-12-26: both adapters are in 0.1.* Live tests start when the repository
+   is fully ported and audited in code.
+4. **Tools.** Copy them from a pinned OfxGrip commit with a script and a drift check. *Decided
+   2026-12-26: the port of tools is ongoing.* A tool found in FxGrip or OfxGrip comes to AEGrip, and a tool
+   first made in AEGrip goes to FxGrip and OfxGrip.
+5. **Oldest hosts.** *Recommended: After Effects 22.0, Premiere Pro 22.0, macOS 13.5.* Multi-frame
+   rendering is public from After Effects 22.0. macOS 13.5 is OfxGrip's minimum.
+6. **One effect per binary.** *Recommended: yes.* Premiere does not support several PiPLs in one
+   binary.
+7. **Repository and CI.** `belisoful/AEGrip` exists on GitHub, public and empty. This folder is not a git
+   repository. *Recommended: a local repository when step 1 starts, and a push after a separate
+   approval.* Public CI builds the SDK-free part. Full CI needs a private repository with Adobe's SDK, as
+   `FxPlug-SDK` does for FxGrip. The terms allow reproduction for development and testing, and they do
+   not mention private repositories, so the SDK's own license file is checked first.
+
+## 7. Open questions for a live host
+
+| Question | Until then |
+| --- | --- |
+| Does Premiere apply a parameter write from an effect? (Q-PPRO-001) | The write returns an error in the Premiere profile |
+| Does Premiere support Drawbot and overlays in its monitor? (Q-PPRO-005, Q-PPRO-006) | Treated as unavailable |
+| Which row comes first in Premiere's software frames? | `HostProfile` holds the order, and the mini host tests both |
+| Does Premiere's registration call replace the PiPL? | Both are supplied |
+| Which threads does Premiere call the selectors on? The guide answers this for After Effects | Every hook except setup is treated as concurrent |
+| Does every After Effects and Premiere quirk in the registry hold? | Each stays `reported` |

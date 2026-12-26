@@ -1,0 +1,483 @@
+# AEGrip Layering
+
+Date: 2026-12-26. Status: in work. `Plan.md` holds the scope of 0.1, the steps, and the decisions.
+
+## 1. Purpose
+
+AEGrip is a C++20 framework for After Effects and Premiere Pro effects. It is tuned to Adobe's effect
+API the way FxGrip is tuned to FxPlug and OfxGrip to OpenFX (D-008). Its public API uses Adobe's
+concepts and Adobe's names for them. Two adapters sit on top of it. One offers FxGrip's model, and the
+other offers OfxGrip's.
+
+### Sources and their weight
+
+| Mark | Source |
+| --- | --- |
+| Guide | Adobe's After Effects C++ SDK guide, ae-plugins.docsforadobe.dev, read 2026-12-26 |
+| Premiere SDK | The Premiere Pro 26.0 C++ SDK and its guide, in `local/` |
+| Q-… | The host quirks registry. Every After Effects and Premiere entry there is `reported`: it comes from other projects, and no host has confirmed it |
+
+No Adobe host is installed on the development Mac. Every statement here about a host's behavior
+waits for a live test.
+
+## 2. Layers
+
+```
+  adapters/fxgrip                     adapters/ofxgrip
+  FxGrip's vocabulary on Adobe        OfxGrip's vocabulary on Adobe
+ ─────────────────────────────────────────────────────────────────────
+  ae/   the native framework, and what an After Effects author uses
+    archetypes   kernel, transition, generator, ...
+    features     licensing, versioning, visibility, ...
+    ext          aftereffects (AEGP), premiere (clip, sequence)
+    effect       descriptor, parameters, sequence data,
+                 pre-render, render, arbitrary data
+     ui          events, Drawbot, effect controls
+    host         profile, quirks
+ ─ ─ ─ ─ ─ ─ ─ ─ ─ everything above compiles without the SDK ─ ─ ─ ─ ─
+    bridge       entry points, selectors, suites     (Adobe's headers)
+ ─────────────────────────────────────────────────────────────────────
+  tools   core/ · gpu/ · mac/                 stores
+```
+
+Rules:
+
+- A layer includes only the layers below it. A build check enforces it, as in OfxGrip.
+- The tools and the stores hold no Adobe, FxGrip, or OpenFX type.
+- Only `src/ae/bridge/`, `include/aegrip/raw/`, and the mini host include an Adobe header. The bridge
+  implements interfaces that `effect`, `ui`, and `host` declare, so those parts never call it by name.
+- An adapter uses only the public `ae/` API. A need for a private path shows a gap in `ae/`, and the
+  gap is fixed there.
+- The two adapters never include each other.
+
+### 2.1 Why Adobe's headers stay in one place
+
+Adobe's Developer Terms (18 June 2024) allow a developer to use and reproduce the SDK for developing
+and testing plug-ins, and to distribute it only inside a plug-in in object code form (section 4.1).
+They forbid repackaging its parts (6.3) and passing on rights in it (6.8). So no Adobe header enters a
+public repository. This is a reading of the terms, not legal advice, and the SDK download may carry
+its own license file.
+
+The split has three effects:
+
+- The public headers compile without the SDK. An author's effect declares and renders without
+  including an Adobe header.
+- The tools, the parameter model, the snapshot, and the state codec build and run their tests on a
+  machine without the SDK, including public CI and Linux.
+- An author who needs Adobe's own structures includes `aegrip/raw/…`, which requires the SDK.
+
+## 3. The native layer
+
+### 3.1 Objects and lifetimes
+
+After Effects gives an effect no stable instance object. It keeps sequence data for each applied
+effect, copies that data for render threads, and calls one entry point with a selector. AEGrip follows
+that shape:
+
+| Object | One per | Written when | Read when |
+| --- | --- | --- | --- |
+| `Effect` (the author's class) | Effect and process | `GLOBAL_SETUP` and `PARAMS_SETUP`, on the main thread | Every selector. All other hooks are `const` |
+| Sequence data (the author's struct) | Applied effect, copied per render | Sequence setup and resetup, user changes, events | Render reads it through a `const` reference |
+| Shared state | Instance ID, in a process registry | Any thread, under its own lock | Any thread |
+| `RenderSnapshot` | Render request | Built once in pre-render | Render |
+
+An `Effect` holds no per-instance data. Its hooks receive the instance as an argument. The compiler
+then enforces most of D-003: a render hook that writes a member does not compile.
+
+This differs from OfxGrip, where the author's object is one instance. OpenFX gives a plug-in an
+instance handle that lives as long as the instance. Adobe does not.
+
+### 3.2 Selectors
+
+| Selector | Hook | Thread (Guide) | May write |
+| --- | --- | --- | --- |
+| `GLOBAL_SETUP`, `GLOBAL_SETDOWN` | `setup`, `teardown` | Main, never beside another selector | The effect |
+| `PARAMS_SETUP` | `declareParams` | Main | The effect's handles |
+| `SEQUENCE_SETUP`, `RESETUP`, `SETDOWN` | `sequenceCreated`, `sequenceRestored`, `sequenceDestroyed` | Any | Sequence data |
+| `SEQUENCE_FLATTEN`, `GET_FLATTENED_SEQUENCE_DATA` | The framework's codec | Any | Nothing of the author's |
+| `USER_CHANGED_PARAM` | `paramChanged` | Main | Parameters, sequence data |
+| `UPDATE_PARAMS_UI` | `updateParamsUI` | Main | Appearance only. The guide forbids sequence data writes here |
+| `EVENT` | The `ui` part | Main | Parameters, in click, drag, and key events |
+| `ARBITRARY_CALLBACK` | The parameter's value type | Any | The value |
+| `SMART_PRE_RENDER` | `preRender` | Any, concurrent | The snapshot |
+| `SMART_RENDER`, `SMART_RENDER_GPU` | `render` | Any, concurrent | The output |
+| `RENDER` | `render` | Any, concurrent | The output. Premiere only |
+| `GPU_DEVICE_SETUP`, `SETDOWN` | The kernel engine | Unknown | The device state |
+| `ABOUT`, `DO_DIALOG` | `about`, `options` | Main | Sequence data |
+| `GET_EXTERNAL_DEPENDENCIES`, `COMPLETELY_GENERAL`, `QUERY_DYNAMIC_FLAGS` | A hook each | Main | — |
+| Audio selectors | None | — | Out of scope |
+
+- The bridge decodes a selector into a closed `Command` enum with typed arguments.
+- Each entry point has one catch boundary. It turns an exception into an error code and a message for
+  the host. A cancelled render returns the host's interrupt code and shows no message.
+- An unknown selector returns success without an action.
+- An author can see each command before the framework acts on it, through `Effect::command`.
+
+### 3.3 One declaration, and the PiPL
+
+After Effects reads the effect's name, match name, version, and out-flags from a PiPL resource before
+it runs any code. The flags that `GLOBAL_SETUP` returns must match it (Guide, Q-AE-006).
+
+- `EffectDescriptor` is the only declaration. The author states intent, such as "renders 32-bit float"
+  or "reads layers at other times". The framework derives the flags.
+- The build runs the declaration once in a small tool, which writes the PiPL source. Apple's `Rez`
+  compiles it with Adobe's own template. On Windows the SDK's PiPL tool takes that place, and a check
+  reads the bytes back (Q-ADOBE-ANY-003).
+- The same declaration answers `GLOBAL_SETUP` and Premiere's registration function
+  (`PluginDataEntryFunction2`).
+- A build test decodes the finished resource and compares it with the runtime flags.
+
+Flags that depend on each other are set together:
+
+- Multi-frame rendering is on for every effect, with the flattened sequence data flags it requires.
+  An effect can turn it off.
+- SmartFX is on for every effect in After Effects. The plain render selector serves Premiere, which
+  has no SmartFX.
+
+A binary holds one effect. The guide calls several PiPLs in one binary possible and not recommended,
+and says Premiere does not support them. The registry of effects is a table, so more than one is a
+packaging change later.
+
+### 3.4 Parameters
+
+**Identity.** Adobe identifies a parameter by its index at run time and by its disk ID in a project.
+
+- The author declares a disk ID for every parameter. It lies between 1 and 9999 (Guide).
+- 9991 to 9999 belong to the framework, the range FxGrip and OfxGrip reserve.
+- A duplicate ID, or one in the reserved range, fails the build's declaration step.
+- The author never handles an index. A typed handle carries the disk ID, and the framework maps it to
+  the index of the running host.
+- A retired ID stays in the declaration as `retired(id)`, so it cannot be used again.
+
+**Types.** Each has its Adobe name:
+
+| Type | Value | Notes |
+| --- | --- | --- |
+| `FloatSlider` | `double` | Valid and slider ranges, precision, percent display |
+| `Angle` | Degrees | |
+| `Checkbox` | `bool` | |
+| `Popup` | 1-based index, or the entry's key | Entries have stable keys. The host stores the index, so entries are only appended |
+| `Color` | Float RGB | The control has no alpha |
+| `Point` | Layer pixels, y down | |
+| `Point3D` | Layer pixels, y down | After Effects only |
+| `Layer` | A layer reference | Premiere shows a track menu (Q-PPRO-022) |
+| `Path` | A mask reference | Premiere's support is unknown |
+| `Arbitrary<T>` | The author's value type | Section 3.6 |
+| `Topic` | — | A start and an end, each with a disk ID |
+| `Button` | — | Reports a click in `paramChanged` |
+
+- The two old slider types have no counterpart. The guide marks one unused and the other deprecated.
+- Adobe has no integer, string, or curve type. `FloatSlider::integer()` shows no decimals and rounds on
+  read. A string or a curve is an `Arbitrary` value.
+- A name holds at most 31 bytes. A longer one fails the declaration step.
+- A type that Premiere lacks keeps its place as a hidden parameter, so the indexes agree
+  (Q-ADOBE-ANY-010).
+
+**Writes.** The host accepts a new value in `USER_CHANGED_PARAM` and in click, drag, and key events
+(Guide). A write object exists only in those hooks, so a write elsewhere does not compile. Whether
+Premiere applies such a write is disputed (Q-PPRO-001). `HostProfile` holds the answer, and the
+write returns an error where the host ignores it.
+
+**Appearance.** Hiding differs by host. After Effects needs a dynamic stream flag from the AEGP suites,
+and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::hidden` covers both.
+
+### 3.5 State
+
+| State | Where it lives | Saved | Undo |
+| --- | --- | --- | --- |
+| Values the user edits | Parameters, including `Arbitrary` | Yes | Yes |
+| Framework state that must follow undo | A hidden `Arbitrary` parameter, disk ID 9998 | Yes | Yes |
+| The author's sequence data | Sequence data, flat and versioned | Yes | No (Q-AE-011) |
+| Results that can be computed again | Shared state, later the compute cache | No | — |
+
+- **Flat bytes only.** Sequence data in a host handle is a header and encoded bytes. The host may move
+  or copy it at any time (Q-ADOBE-ANY-011). The framework decodes it into the author's struct.
+- **Versions.** The struct has a version, and `sequenceRestored` receives the stored one.
+- **Render copies.** After Effects hands render a read-only copy. The framework reads it through the
+  const sequence data suite. In Premiere the opaque effect data suite shares one decoded copy among the
+  render clones.
+- **Shared state.** The instance ID is part of the sequence data. A duplicated layer starts with the
+  same ID. An entry's key therefore includes a hash of the inputs, and a shared entry is correct for both
+  layers. The framework gives the duplicate its own ID at the first user change.
+
+### 3.6 Arbitrary data
+
+`Arbitrary<T>` takes a value type with these operations. The framework answers all of Adobe's callbacks
+from them:
+
+| The type supplies | The framework answers |
+| --- | --- |
+| A default value | New |
+| Copy and destroy, from C++ | Copy, dispose |
+| `encode` and `decode` with a version | Flat size, flatten, unflatten |
+| `interpolate` | Interpolate. Without it the parameter does not interpolate |
+| `==`, and `<` if the type has an order | Compare |
+| `toText` and `fromText`, optional | Print and scan, for copy and paste as text |
+
+The host's handle holds a pointer to a heap object that never changes after it is made. A decode
+failure gives the default value and logs an error.
+
+### 3.7 Render
+
+One pair of hooks serves four paths:
+
+| | After Effects, CPU | After Effects, GPU | Premiere, software | Premiere, GPU filter |
+| --- | --- | --- | --- | --- |
+| `preRender` runs in | `SMART_PRE_RENDER` | `SMART_PRE_RENDER` | The start of `RENDER` | The dependency call, and again before `render` |
+| Snapshot travels in | Pre-render data | Pre-render data | The stack | The stack |
+| Parameters read by | Checkout at a time | Checkout at a time | Checkout at a time | Video segment suite, by index and time |
+| Layers at other times | Checkout in pre-render | Checkout in pre-render | Checkout | Frame dependencies |
+| Area | The requested rectangle | The requested rectangle | The whole frame, or one field | The whole frame |
+| Frame | ARGB 8, 16, 32 float | BGRA 32 float | BGRA 8, 32 float | BGRA 16, 32 float |
+
+- **`preRender`** reads parameters, requests layers, and states the output's rectangles. A request names
+  a layer, a time, and an area, and returns a token. `render` reads pixels with the token only. That is
+  Adobe's own rule: a layer not requested in pre-render is not available in render.
+- **The rectangles.** `resultRect` is what this request yields. `maxResultRect` is the largest possible
+  output and must not depend on the request (Guide). The mini host checks both rules.
+- **The snapshot** holds the parameter values, the time, the downsample factors, the quality, the field,
+  the pixel aspect ratio, the bit depth, and the decoded sequence data. `render` has no other way to
+  read a parameter (D-002).
+- **Extra dependencies.** State outside the parameters that changes the picture goes into the host's
+  cache key through `PreRender::dependsOn`.
+- **Same code, both calls.** In the GPU filter `preRender` runs twice for a frame. It is `const` and
+  depends only on its arguments, so both runs agree.
+
+**D-002 needs one change.** It says Premiere's GPU path reads parameters from a shadow copy in sequence
+data. A shadow copy holds one value per parameter. A keyframed parameter would render with the wrong
+value. Premiere's video segment suite reads a parameter at a time, and the framework knows the index of
+every disk ID. So the GPU path reads the host's parameters, and the shadow copy is dropped. The
+sequence data still reaches the GPU path through the effect node's opaque data.
+
+**Pixels.** AEGrip presents Adobe's pixels as they are and offers conversions:
+
+- After Effects frames and Premiere's GPU frames start at the top row. Points and rectangles are y down.
+- A 16-bit After Effects channel runs from 0 to 32768, not 65535.
+- `PixelFormat` names the channel order and depth. `frame.forEachPixel` hands the author float RGBA.
+- Premiere also offers YUV frames. 0.1 declares BGRA only, and the host converts. YUV avoids that
+  conversion and comes later.
+- The Premiere guide says uncompressed frames start at the lower left. It does not say whether that holds
+  for the frames an After Effects style effect receives. `HostProfile` holds the row order, the mini host
+  tests both, and a live probe decides.
+
+**Time.** `HostTime` is a value over a scale, as Adobe states it. Premiere's GPU filter counts ticks.
+Conversions are exact, and the frame number is derived.
+
+**GPU.** The kernel engine and the D-009 contract come from OfxGrip:
+
+- An effect that has a Slang kernel gets the CPU path, the After Effects GPU path, and the Premiere GPU
+  filter. The framework declares a GPU path only where every kernel has a build.
+- Metal serves both hosts on the Mac. CUDA and DirectX 12 follow on Windows.
+- GPU frames start at the top row, so the tile's `kGripTileRowsAscend` flag stays clear, as in FxGrip.
+- Metal has no 32-bit float texture format with BGRA order, and a kernel writes a texture. An embedded
+  pass changes the order before and after the kernel. It joins the color conversion pass where both run.
+- Work goes onto the host's queue. Device memory comes from the host's suite, as Adobe requires.
+
+### 3.8 User interface
+
+- Adobe sends events: context, click, drag, draw, cursor, key, and mouse exit. `ui` turns them into
+  the calls of the overlay model that comes from OfxGrip.
+- `Overlay` draws in the composition and layer windows. `EffectControl` draws in the Effect Controls
+  panel.
+- Drawing goes through a Drawbot kit, and only in the draw event (Guide).
+- The overlay model is y up. The kit and the event decoder flip it, so an overlay part works in every
+  library.
+- Premiere: the registry reports version 1 of the custom UI suite and no custom control on a standard
+  parameter (Q-PPRO-005, Q-PPRO-006). The guide says nothing about Drawbot there. All of it is probed.
+
+### 3.9 Host modules
+
+A capability that a host lacks reads as unavailable. `Effect` has no virtual function for one host.
+
+| Module | Contents |
+| --- | --- |
+| `ext/aftereffects` | AEGP access from an effect: hidden streams, later the camera, lights, scripts, and the compute cache. The guide allows these suites on the main thread only, so the API exists only in main-thread hooks |
+| `ext/premiere` | Clip name, speed, duration, and timecode, sequence time, transition registration, pixel format registration |
+
+`HostProfile` holds the host, its version, the suites that were found, and the active quirks. Code asks
+for a quirk or a capability, never for a host name (D-005).
+
+### 3.10 Shape for an author
+
+```cpp
+class Soften final : public aegrip::Effect {
+	void setup(EffectDescriptor& effect) override
+	{
+		effect.name = "Soften";
+		effect.matchName = "BELI Soften";
+		effect.category = "Examples";
+		effect.version = {1, 0, 0};
+	}
+	void declareParams(ParamDeclarations& params) override
+	{
+		radius_ = params.floatSlider(1, "Radius").range(0, 1000).slider(0, 100).defaultValue(10);
+		matte_ = params.layer(2, "Matte");
+	}
+	Error preRender(PreRender& pre) const override
+	{
+		const double radius = pre.value(radius_);
+		pre.request(kSource, pre.input(), pre.requestedRect().grownBy(radius));
+		pre.request(kMatte, matte_, pre.requestedRect());
+		pre.resultFrom(kSource, radius);
+		return Error::none();
+	}
+	Error render(RenderFrame& frame) const override;  // reads frame.layer(kSource) and frame.value(radius_)
+
+	static constexpr LayerRequest kSource{1}, kMatte{2};
+	FloatSliderParam radius_;
+	LayerParam matte_;
+};
+
+AEGRIP_EFFECT(Soften)
+```
+
+The names in this example are a proposal. Step 2 of the plan settles them.
+
+## 4. What an adapter is
+
+An adapter is a set of C++ headers in this repository. It lets an author who knows a sibling library
+write an Adobe effect with that library's concepts and names. Both adapters are part of 0.1.
+
+- An adapter is implemented on the public `ae/` API.
+- It never includes or links the sibling library.
+- It promises the sibling's concepts and saved formats. It does not promise that a sibling's source
+  file compiles unchanged. This is the rule accepted for OfxGrip on 2026-12-24.
+- One effect source for every host is OpenGrip's job.
+
+## 5. The FxGrip adapter
+
+`adapters/fxgrip`, namespace `aegrip::fxgrip`.
+
+| FxGrip | On Adobe |
+| --- | --- |
+| The manifest | One `EffectDescriptor` and one `declareParams`. The PiPL step reads the manifest too |
+| Parameter IDs | Disk IDs. An ID above 9999 is rejected |
+| Groups | A topic pair. The end needs a disk ID of its own, which the manifest may state |
+| Plug-in state | `RenderSnapshot` |
+| Extension bus and its events | The native hooks, posted in FxGrip's order |
+| Tags and meta | A hidden arbitrary parameter, disk ID 9995 as in FxGrip, in FxGrip's record format |
+| `.fxpreset` presets | Read and written unchanged. Point values convert to y down |
+| On-screen control parts | `Overlay` |
+| Custom inspector views | `EffectControl` drawn with Drawbot, or a standard parameter. Adobe hosts no native view |
+| Generators | An effect that ignores its input |
+| Analysis | Frames read from a button. After Effects may supply preview resolution only (Q-AE-014) |
+
+OfxGrip's own FxGrip adapter is C++ and the developer's code, so it is the source for this one. Its
+extension, preset, and tag headers include nothing of the OpenFX layer. Its manifest and event headers
+include a few feature types from it, and its effect class is built on it. That class is written new here.
+
+## 6. The OfxGrip adapter
+
+`adapters/ofxgrip`, namespace `aegrip::ofxgrip`. It offers OfxGrip's native layer: `ImageEffect`, the
+descriptors, the parameter types, and the archetypes.
+
+| OfxGrip | On Adobe |
+| --- | --- |
+| One `ImageEffect` object per instance | One per decoded sequence data copy. The adapter's native `Effect` finds it |
+| Contexts | Filter, General, Generator (input ignored), Transition (registered in Premiere, a filter with a layer and a progress parameter in After Effects). Retimer and Paint are unsupported |
+| Clips | The input layer and layer parameters |
+| Parameter names | Names stay the key in the adapter. A declared ID is required, and it is the disk ID |
+| Double, Integer, Boolean, Choice, RGB | Float slider, integer slider, checkbox, popup, color |
+| RGBA | A color and an alpha slider |
+| Double2D | A point, or two sliders when it is no position |
+| Double3D | A 3D point in After Effects when it is a position. Otherwise three sliders |
+| String, StrChoice, Bytes, Custom, Parametric | An arbitrary value |
+| Region of definition | `maxResultRect` |
+| Regions of interest, frames needed | Layer requests |
+| Identity | The input is copied. Adobe has no such answer |
+| Clip preferences | Unsupported. The project sets depth and alpha |
+| `ofxgrip_state` blobs | The hidden state parameter |
+| Planes, views, OpenGL render | Unsupported |
+| y up, 65535 white | The adapter converts |
+
+- An unsupported declaration is reported when the effect is described.
+- The adapter follows OfxGrip's native API as it stands when this work starts.
+- A project saved in an OpenFX host does not open in After Effects. Shared saved formats are presets and
+  the text forms of custom values.
+
+The reverse direction, AEGrip's vocabulary on OpenFX, is step 7 of OfxGrip and lives there.
+
+## 7. Tools taken over from OfxGrip
+
+The OfxGrip tools name no host, and the developer owns them. AEGrip 1.x stays self-contained, so it
+copies what it uses (host libraries plan, decision 14). OfxGrip has 71 tools in `core/`, and AEGrip
+does not take them all at once:
+
+| Set | Contents | Files' lines | When |
+| --- | --- | --- | --- |
+| Base | Types, errors, values, codec, digest, UUID, JSON, services, images, transforms, timecode, color gamut, string table (13 units) | about 3,600 | 0.1 |
+| Kernels | Kernel contract, engine, CPU and Metal backends, color pass, and the curve, parameter type, and property list tools they include (17 units) | about 6,400 | 0.1 |
+| Overlay | Parts, paths, points (4 units) | about 3,200 | 0.1 |
+| Licensing | Provider interface, built-in providers, text, watermark (5 units) | about 2,200 | 0.1, with the feature |
+| Others | Gradients, curve editors, windows, inference, tracking, Space | — | With the feature or adapter that needs them |
+
+The unit counts are the include closure at OfxGrip commit `80fc85a`.
+
+**How.** `scripts/import-tools.py` copies a listed unit and its tests from a pinned OfxGrip commit,
+renames the namespace and the prefixes, and applies AEGrip's patch for that unit if one exists. A check
+fails when an imported file differs from what the script writes.
+
+**The port is ongoing, in both directions** (decided 2026-12-26).
+
+- A tool found in FxGrip or OfxGrip joins the import list. A tool that exists only in FxGrip's
+  Objective-C is written in C++ here from FxGrip's behavior and tests.
+- A tool first made in AEGrip holds no Adobe type, so FxGrip and OfxGrip can take it. `Docs/Tools.md`
+  lists each one with the state of its port. The sessions that own those repositories make the change
+  there.
+- GripTruck can later take one version of each.
+
+**Changes the tools need.** Each is an addition that keeps OfxGrip's behavior, and each is offered to
+OfxGrip:
+
+| Tool | Change |
+| --- | --- |
+| `Types`, `Image` | A channel order (RGBA, ARGB, BGRA), and a 16-bit depth whose white is 32768 |
+| `KernelPixels`, CPU and Metal backends | Read and write the channel order |
+| `KernelEngine` | The row direction as a value of the dispatch. OfxGrip sets the rows-ascend flag on every one |
+| `Services` | Done: OpenFX's action phases are left out. The phases of Adobe's selectors belong to `ae/` |
+
+The build scripts for warnings, sanitizers, coverage, kernels, and the layer check follow OfxGrip's.
+
+## 8. The mini host
+
+The mini host loads a built `.plugin` and drives its real entry points with fake suites (D-004). It needs
+Adobe's headers, because the entry point's structures are Adobe's. Tests of the SDK-free part run
+without it.
+
+It does what a real host does and checks what a real host does not report:
+
+- **Setup.** Reads the PiPL, compares it with the runtime flags, and rejects a mismatch.
+- **Sequence data.** Flattens, copies, moves, and restores handles between calls. Writes through the
+  render copy fail the test.
+- **SmartFX.** Requests partial, empty, and offset rectangles. Checks the rectangle rules and the
+  pairing of requests and checkouts.
+- **Multi-frame rendering.** Renders frames on several threads beside user interface selectors, under
+  ThreadSanitizer.
+- **Frames.** Every depth, padded rows, downsampled sizes, fields, and non-square pixels.
+- **Arbitrary data.** Every callback, including damaged bytes.
+- **Checkouts.** Reports a parameter or a layer that is not checked in.
+- **GPU.** Metal frames for the After Effects GPU path and for Premiere's GPU filter.
+- **Profiles.** `aftereffects` and `premiere` differ in suites, selectors, pixel formats, and parameter
+  writes. A quirk can be switched on for a test.
+
+The mini host shows that AEGrip follows the documented contract. It does not show that After Effects or
+Premiere behaves as documented.
+
+## 9. Rules for in-process code
+
+Adobe loads plug-ins into the host's process. OfxGrip's rules apply:
+
+- Static linking, hidden symbols, and a versioned inline namespace.
+- No Objective-C class in the libraries. Metal goes through metal-cpp.
+- No static destructor calls a GPU driver.
+- No lock is held across a call into the host. The guide asks for the same.
+- No environment variable is read at render time.
+
+## 10. Relation to the other repositories
+
+- **OfxGrip** consumes AEGrip's public 0.1 API as the model for its step 7. It includes no AEGrip file.
+- **FxGrip** gets its own AEGrip vocabulary in its own repository, if the developer wants one.
+- **AEGrip-Examples** holds the samples. The one sample of 0.1 starts in `plugins/`, because the
+  integration tests load it.
+- **GripTruck** is extracted once the tools have two users.
+- **OpenGrip** builds its Adobe adapter on the native `ae/` API.

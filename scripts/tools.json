@@ -1,0 +1,32 @@
+{
+  "source": "OfxGrip",
+  "commit": "c5586e6",
+  "units": [
+    "core/Types",
+    "core/Error",
+    "core/Value",
+    "core/Codec",
+    "core/Digest",
+    "core/Uuid",
+    "core/JsonValue",
+    "core/Services",
+    "core/Image",
+    "core/Transform2D",
+    "core/Timecode",
+    "core/ColorGamut",
+    "core/StringTable"
+  ],
+  "omit": [
+    "src/core/Services.cpp"
+  ],
+  "tests": [
+    "core/TypesTests.cpp",
+    "core/ErrorTests.cpp",
+    "core/ValueTests.cpp",
+    "core/CodecTests.cpp",
+    "core/ImageTests.cpp",
+    "core/Transform2DTests.cpp",
+    "core/TimecodeTests.cpp",
+    "core/ColorGamutTests.cpp"
+  ]
+}

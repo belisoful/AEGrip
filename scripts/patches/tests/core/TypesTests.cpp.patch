@@ -1,0 +1,41 @@
+diff --git a/tests/core/TypesTests.cpp b/tests/core/TypesTests.cpp
+--- a/tests/core/TypesTests.cpp
++++ b/tests/core/TypesTests.cpp
+@@ -2,12 +2,27 @@
+ // Copyright © 2026 Belisoful
+ #include <aegrip/core/Types.hpp>
+ 
+-#include "FakeServices.hpp"
++#include <aegrip/core/Services.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
+ 
++namespace {
++
++/*! A time service that supplies only what the interface requires. */
++class PlainTime final : public TimeService {
++public:
++	Time currentTime() override { return 0; }
++	std::pair<Time, Time> timeBounds() override { return {0, 100}; }
++	double frameRate() override { return 24; }
++	Point2D projectSize() override { return {1920, 1080}; }
++	Point2D projectOffset() override { return {0, 0}; }
++	double projectPixelAspect() override { return 1; }
++};
++
++}  // namespace
++
+ TEST(Types, VersionParsesOneToThreeFields)
+ {
+ 	Version v;
+@@ -113,7 +128,7 @@ TEST(Types, AClipTimingCountsBothEndsOfItsRange)
+ 
+ TEST(Types, TheDefaultTimeServiceDerivesTheDurationAndKnowsNoClip)
+ {
+-	aegrip::testing::FakeTime time;
++	PlainTime time;
+ 	EXPECT_DOUBLE_EQ(time.effectDuration(), 101);
+ 	const ClipTiming clip = time.clipTiming("Source");
+ 	EXPECT_EQ(clip.name, "Source");

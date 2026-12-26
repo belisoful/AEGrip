@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright © 2026 Belisoful
+"""Copies the host-neutral tools from a pinned OfxGrip commit (Docs/Layering.md, section 7).
+
+  scripts/import-tools.py import   Write every listed file: source, renames, then AEGrip's patch.
+  scripts/import-tools.py record   Store the edits made to imported files as patches.
+  scripts/import-tools.py check    Fail when an imported file differs from its recorded state.
+  scripts/import-tools.py status   List what changed in OfxGrip since the pin, and tools not taken.
+
+scripts/tools.json lists the commit, the units, the tests, and the files of a unit to omit. scripts/patches/ holds one patch per
+changed file. scripts/tools.lock.json holds the digest of each imported file, so `check` needs no
+OfxGrip checkout. With one present, `check` also builds each file again and compares it.
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+RENAMES = (("OFXGRIP", "AEGRIP"), ("OfxGrip", "AEGrip"), ("ofxgrip", "aegrip"))
+SUFFIXES = (".hpp", ".cpp", ".mm")
+# The version a tool arrives in. The gap may hold a line break inside a comment.
+INTRODUCED = re.compile(r"(Introduced in OfxGrip)(\s+)\d+\.\d+\.\d+")
+
+
+class ImportProblem(Exception):
+    """A problem the developer has to solve."""
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def rename(text):
+    text = INTRODUCED.sub(r"\g<1>\g<2>0.1.0", text)
+    for old, new in RENAMES:
+        text = text.replace(old, new)
+    return text
+
+
+class Importer:
+    def __init__(self, root, source):
+        self.root = pathlib.Path(root)
+        self.source = pathlib.Path(source)
+        self.config = json.loads((self.root / "scripts/tools.json").read_text(encoding="utf-8"))
+        self.lock_path = self.root / "scripts/tools.lock.json"
+        self.lock = json.loads(self.lock_path.read_text(encoding="utf-8")) if self.lock_path.exists() else {}
+        self.patches = self.root / "scripts/patches"
+
+    # ---- the source repository ----
+
+    def git(self, *arguments):
+        result = subprocess.run(["git", "-C", str(self.source), *arguments], capture_output=True)
+        if result.returncode != 0:
+            raise ImportProblem(f"git {' '.join(arguments)}: {result.stderr.decode(errors='replace').strip()}")
+        return result.stdout
+
+    def has_source(self):
+        try:
+            self.git("cat-file", "-e", self.config["commit"] + "^{commit}")
+        except (ImportProblem, OSError):
+            return False
+        return True
+
+    def tree(self, commit):
+        return self.git("ls-tree", "-r", "--name-only", commit).decode().split("\n")
+
+    def pairs(self):
+        """The source path and the path here of every listed file."""
+        tree = set(self.tree(self.config["commit"]))
+        pairs = []
+        for unit in self.config["units"]:
+            found = [f"{base}/{unit}{suffix}" for base in ("include/ofxgrip", "src") for suffix in SUFFIXES]
+            found = [path for path in found if path in tree and path not in self.config.get("omit", [])]
+            if not found:
+                raise ImportProblem(f"{unit} is not in OfxGrip at {self.config['commit']}")
+            pairs += [(path, rename(path)) for path in found]
+        for test in self.config["tests"]:
+            path = f"tests/{test}"
+            if path not in tree:
+                raise ImportProblem(f"{path} is not in OfxGrip at {self.config['commit']}")
+            pairs.append((path, path))
+        return pairs
+
+    def renamed(self, source_path):
+        return rename(self.git("show", f"{self.config['commit']}:{source_path}").decode("utf-8")).encode("utf-8")
+
+    # ---- patches ----
+
+    def patch_path(self, path):
+        return self.patches / (path + ".patch")
+
+    def patched(self, path, base):
+        patch = self.patch_path(path)
+        if not patch.exists():
+            return base
+        # git apply runs in a folder outside every repository, where it touches only this file.
+        with tempfile.TemporaryDirectory() as folder:
+            target = pathlib.Path(folder) / path
+            target.parent.mkdir(parents=True)
+            target.write_bytes(base)
+            result = subprocess.run(["git", "apply", "-p1", "--whitespace=nowarn", str(patch.resolve())], cwd=folder, capture_output=True)
+            if result.returncode != 0:
+                raise ImportProblem(f"the patch for {path} does not apply: {result.stderr.decode(errors='replace').strip()}")
+            return target.read_bytes()
+
+    def make_patch(self, path, base, current):
+        with tempfile.TemporaryDirectory() as folder:
+            for side, data in (("a", base), ("b", current)):
+                target = pathlib.Path(folder) / side / path
+                target.parent.mkdir(parents=True)
+                target.write_bytes(data)
+            result = subprocess.run(["git", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-prefix", f"a/{path}", f"b/{path}"], cwd=folder, capture_output=True)
+            if result.returncode != 1:
+                raise ImportProblem(f"git diff failed for {path}: {result.stderr.decode(errors='replace').strip()}")
+            # The index line changes with git's settings and carries nothing the patch needs.
+            return b"".join(line for line in result.stdout.splitlines(keepends=True) if not line.startswith(b"index "))
+
+    # ---- commands ----
+
+    def write_lock(self, files):
+        self.lock = {"commit": self.config["commit"], "files": dict(sorted(files.items()))}
+        self.lock_path.write_text(json.dumps(self.lock, indent=2) + "\n", encoding="utf-8")
+
+    def edited(self):
+        """The imported files whose bytes are not the recorded ones."""
+        out = []
+        for path, expected in self.lock.get("files", {}).items():
+            file = self.root / path
+            if not file.exists():
+                out.append((path, "is missing"))
+            elif digest(file.read_bytes()) != expected:
+                out.append((path, "is edited"))
+        return out
+
+    def run_import(self):
+        blocked = [path for path, why in self.edited() if why == "is edited"]
+        if blocked:
+            raise ImportProblem("run `record` first, or the import would lose the edits in:\n  " + "\n  ".join(blocked))
+        # Everything is built before the first file is written.
+        built = {path: self.patched(path, self.renamed(source)) for source, path in self.pairs()}
+        known = self.lock.get("files", {})
+        for path, data in built.items():
+            file = self.root / path
+            if path not in known and file.exists() and file.read_bytes() != data:
+                raise ImportProblem(f"{path} exists and is not an imported file")
+        for path, data in built.items():
+            file = self.root / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            if not file.exists() or file.read_bytes() != data:
+                file.write_bytes(data)
+        left = sorted(set(known) - set(built))
+        self.write_lock({path: digest(data) for path, data in built.items()})
+        print(f"{len(built)} files from OfxGrip {self.config['commit']}")
+        for path in left:
+            print(f"no longer imported, and left in place: {path}")
+        return 0
+
+    def run_record(self):
+        files = {}
+        for source, path in self.pairs():
+            file = self.root / path
+            if not file.exists():
+                raise ImportProblem(f"{path} is missing. Run `import` first")
+            current, base = file.read_bytes(), self.renamed(source)
+            files[path] = digest(current)
+            patch = self.patch_path(path)
+            if current == base:
+                if patch.exists():
+                    print(f"{path} matches its source. Delete {patch.relative_to(self.root)}")
+                continue
+            data = self.make_patch(path, base, current)
+            if not patch.exists() or patch.read_bytes() != data:
+                patch.parent.mkdir(parents=True, exist_ok=True)
+                patch.write_bytes(data)
+                print(f"recorded {patch.relative_to(self.root)}")
+        self.write_lock(files)
+        return 0
+
+    def run_check(self):
+        problems = [f"{path} {why}" for path, why in self.edited()]
+        if self.lock.get("commit") != self.config["commit"]:
+            problems.append("tools.lock.json is for another commit")
+        rebuilt = self.has_source()
+        if rebuilt:
+            pairs = self.pairs()
+            if {path for _, path in pairs} != set(self.lock.get("files", {})):
+                problems.append("tools.lock.json lists other files than tools.json")
+            for source, path in pairs:
+                file = self.root / path
+                if file.exists() and file.read_bytes() != self.patched(path, self.renamed(source)):
+                    problems.append(f"{path} is not what the import writes")
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if problems:
+            print("Run scripts/import-tools.py record after an edit, or import after a new pin.", file=sys.stderr)
+            return 1
+        print(f"{len(self.lock['files'])} imported files match" + ("" if rebuilt else " (digests only: no OfxGrip checkout)"))
+        return 0
+
+    def run_status(self, commit):
+        pin = self.config["commit"]
+        tree = self.tree(commit)
+        changed = set(self.git("diff", "--name-only", pin, commit).decode().split("\n"))
+        print(f"OfxGrip {self.git('rev-parse', '--short', commit).decode().strip()} against the pin {pin}")
+        for source, _ in self.pairs():
+            if source in changed:
+                print(f"  changed: {source}")
+        units = set()
+        for path in tree:
+            match = re.fullmatch(r"(?:include/ofxgrip|src)/((?:core|gpu|mac|win|inference)/.+)\.(?:hpp|cpp|mm)", path)
+            if match:
+                units.add(match.group(1))
+        missing = sorted(units - set(self.config["units"]))
+        print(f"  not taken ({len(missing)}): " + ", ".join(missing))
+        return 0
+
+
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description="Copies the host-neutral tools from a pinned OfxGrip commit.")
+    parser.add_argument("command", choices=("import", "record", "check", "status"))
+    parser.add_argument("--source", default=str(ROOT.parent / "OfxGrip"), help="the OfxGrip checkout")
+    parser.add_argument("--root", default=str(ROOT), help="the AEGrip checkout")
+    parser.add_argument("--commit", default="origin/main", help="the OfxGrip commit `status` compares with")
+    options = parser.parse_args(arguments)
+    importer = Importer(options.root, options.source)
+    try:
+        if options.command == "status":
+            return importer.run_status(options.commit)
+        return {"import": importer.run_import, "record": importer.run_record, "check": importer.run_check}[options.command]()
+    except ImportProblem as problem:
+        print(problem, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

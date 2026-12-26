@@ -1,0 +1,12 @@
+diff --git a/src/core/ColorGamut.cpp b/src/core/ColorGamut.cpp
+--- a/src/core/ColorGamut.cpp
++++ b/src/core/ColorGamut.cpp
+@@ -114,7 +114,7 @@ constexpr SpaceName kSpaceNames[] = {
+     {"ACEScg", {ColorPrimaries::AcesAp1, ColorTransfer::Linear}},
+ };
+ 
+-// Append only: a host persists the choice by its index (Q-OFX-ANY-007).
++// Append only: a host persists the choice of a popup by its index.
+ constexpr ColorSpaceChoice kSpaceChoices[] = {
+     {"srgb_display", "sRGB"},
+     {"rec1886_rec709_display", "Rec. 709"},

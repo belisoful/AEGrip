@@ -1,0 +1,15 @@
+# Build output
+build/
+*.profraw
+*.profdata
+
+# Reference repositories, Adobe's SDKs, and personal files
+local/
+Local/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+__pycache__/

@@ -1,0 +1,14 @@
+diff --git a/include/aegrip/core/ColorGamut.hpp b/include/aegrip/core/ColorGamut.hpp
+--- a/include/aegrip/core/ColorGamut.hpp
++++ b/include/aegrip/core/ColorGamut.hpp
+@@ -132,8 +132,8 @@ struct ColorSpaceChoice {
+ 	std::string_view label;
+ };
+ 
+-/*! The colourspaces an effect offers on a host that names none (Q-RESOLVE-028). The order is
+-    fixed, because a host persists a choice by its index (Q-OFX-ANY-007). A later release appends.
++/*! The colourspaces an effect offers on a host that names none at all. The order is
++    fixed, because a host persists a choice by its index in a popup. A later release appends.
+     `colorSpaceNamed` resolves every name. */
+ std::span<const ColorSpaceChoice> colorSpaceChoices() noexcept;
+ 

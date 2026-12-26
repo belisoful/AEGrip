@@ -1,0 +1,30 @@
+diff --git a/include/aegrip/core/Image.hpp b/include/aegrip/core/Image.hpp
+--- a/include/aegrip/core/Image.hpp
++++ b/include/aegrip/core/Image.hpp
+@@ -8,7 +8,7 @@
+ 	Introduced in AEGrip 0.1.0. An `ImageView` describes pixels the host owns; an `ImageBuffer`
+ 	owns its pixels. A `GpuImage` is the tagged descriptor `Research/Comparison.md` §3.10
+ 	recommends: the API, the device, the queue, and the handle, with the same layout fields as a
+-	CPU image. Pixels are bottom-left origin, with `x2` and `y2` exclusive, as OpenFX defines.
++	CPU image. Row 0 is the bottom row, and `x2` and `y2` are exclusive.
+ */
+ #pragma once
+ 
+@@ -98,7 +98,7 @@ struct GpuImage {
+ 	void* handle{nullptr};
+ 	ImageDesc desc;
+ 	std::ptrdiff_t rowBytes{0};
+-	bool needsIntermediateCopy{false};  /*!< Set from the profile (Q-RESOLVE-031). */
++	bool needsIntermediateCopy{false};  /*!< Set from the host profile. */
+ };
+ 
+ /*! Converts an IEEE 754 half to a float. */
+@@ -113,7 +113,7 @@ void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component,
+ 
+ /*! Composites `overlay` over `destination` with source-over: FxGrip's
+     `fxg_compositeCIImage:opacity:`. Introduced in AEGrip 0.1.0.
+-    @discussion Both images hold premultiplied color, as OpenFX frames do. The overlay's bounds
++    @discussion Both images hold premultiplied color. The overlay's bounds
+     place it in the destination's pixel space, so a copy of its view with shifted bounds moves it.
+     `opacity`, clamped to [0, 1], scales the overlay's color and alpha.
+ 

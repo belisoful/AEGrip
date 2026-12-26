@@ -1,0 +1,12 @@
+diff --git a/src/core/StringTable.cpp b/src/core/StringTable.cpp
+--- a/src/core/StringTable.cpp
++++ b/src/core/StringTable.cpp
+@@ -186,7 +186,7 @@ std::optional<StringTable> findStringTable(const std::filesystem::path& bundlePa
+ 	}
+ 	std::filesystem::path bundle = bundlePath;
+ 	for (std::filesystem::path p = bundlePath; !p.empty(); p = p.parent_path()) {
+-		if (p.extension() == ".bundle") {
++		if (p.extension() == ".plugin") {
+ 			bundle = p;
+ 			break;
+ 		}

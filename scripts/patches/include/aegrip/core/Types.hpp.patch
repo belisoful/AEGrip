@@ -1,0 +1,58 @@
+diff --git a/include/aegrip/core/Types.hpp b/include/aegrip/core/Types.hpp
+--- a/include/aegrip/core/Types.hpp
++++ b/include/aegrip/core/Types.hpp
+@@ -5,8 +5,9 @@
+ 	@brief The value types every AEGrip header shares: identifiers, geometry, time, pixel
+ 	       formats, and the versioned namespace macros.
+ 
+-	Introduced in AEGrip 0.1.0. Nothing here depends on OpenFX. Coordinates follow the OpenFX
+-	convention: the origin is at the bottom left, and a rectangle's `x2` and `y2` are exclusive.
++	Introduced in AEGrip 0.1.0. Nothing here depends on Adobe's SDK. A rectangle's `x2` and `y2` are
++	exclusive. The tools count y from the bottom, as FxGrip and OfxGrip do. The native layer counts
++	it from the top, as After Effects does, and converts where it calls a tool.
+ */
+ #pragma once
+ 
+@@ -37,9 +38,8 @@ inline constexpr ParameterId kParameterIdRoot = 0;
+ inline constexpr ParameterId kParameterIdReservedFirst = 9991;
+ /*! The last identifier of the reserved range. */
+ inline constexpr ParameterId kParameterIdReservedLast = 9999;
+-/*! The identifier FxGrip gives its hidden meta parameter. AEGrip keeps the meta store inside
+-    the instance state parameter under a persistence key, so no host parameter uses this ID; it
+-    stays reserved for record compatibility. */
++/*! The identifier FxGrip gives its hidden meta parameter. The FxGrip adapter uses it for the same
++    record. */
+ inline constexpr ParameterId kParameterIdInstanceMeta = 9995;
+ /*! The hidden parameter that persists the framework's instance state (schema version, extension
+     blobs). */
+@@ -51,7 +51,8 @@ constexpr bool isReservedParameterId(ParameterId id) noexcept
+ 	return id >= kParameterIdReservedFirst && id <= kParameterIdReservedLast;
+ }
+ 
+-/*! A time in output frames, as OpenFX counts it: 0 is the effect's first frame. */
++/*! A time in frames: 0 is the layer's or the clip's first frame. The native layer keeps the host's exact
++    time and derives this one. */
+ using Time = double;
+ 
+ /*! A rational number, used for frame rates. */
+@@ -251,9 +252,7 @@ struct FrameRange {
+ 	@discussion This is AEGrip's form of FxGrip's input start and duration. Times are in the
+ 	effect's frames. The range is inclusive: a clip whose `first` is 0 and `last` is 99 holds
+ 	100 frames. The unmapped values are the clip's own before the host maps it to the effect's
+-	frame rate. OpenFX states no retiming speed, start timecode, or drop-frame flag. A frame rate
+-	of 0 means the host states no timing for the clip: Resolve's Fusion page reports 0 and a
+-	range of 0..0 (Q-RESOLVE-040). */
++	frame rate. A frame rate of 0 means the host states no timing for the clip. */
+ struct ClipTiming {
+ 	std::string name;                  /*!< The clip name. */
+ 	bool connected{false};
+@@ -277,7 +276,8 @@ enum class Premultiplication : std::uint8_t {
+ 	Unpremultiplied,
+ };
+ 
+-/*! The kind of effect, which maps to an OpenFX context. */
++/*! The kind of effect. Adobe's API knows a filter and Premiere's transition. The adapters map the
++    other kinds, or report them as unsupported. */
+ enum class EffectKind : std::uint8_t {
+ 	Filter = 0,
+ 	Generator,
