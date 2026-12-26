@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+// Copyright © 2026 Belisoful
+/*!
+	@file  EffectDescriptor.hpp
+	@brief What an effect is and what it needs from the host, stated once.
+
+	Introduced in AEGrip 0.1.0. The author states intent. `deriveFlags` turns it into the flags that
+	After Effects reads from the PiPL resource and again at global setup. Both come from this one place,
+	so they agree (Q-AE-006).
+*/
+#pragma once
+
+#include <aegrip/core/Error.hpp>
+#include <aegrip/core/FlatType.hpp>
+#include <aegrip/core/Types.hpp>
+
+#include <bitset>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+AEGRIP_NAMESPACE_BEGIN
+
+/*! The longest name Adobe stores, in bytes: an effect's name, match name, and category, and a
+    parameter's name. */
+inline constexpr std::size_t kMaxNameBytes = 31;
+
+/*! How finished a release is. */
+enum class ReleaseStage : std::uint8_t {
+	Develop = 0,
+	Alpha,
+	Beta,
+	Release,
+};
+
+/*! An effect's version. Adobe packs it into 32 bits, which limits each field. */
+struct EffectVersion {
+	unsigned major{1};      /*!< Up to 127. */
+	unsigned minor{0};      /*!< Up to 15. */
+	unsigned bugfix{0};     /*!< Up to 15. */
+	ReleaseStage stage{ReleaseStage::Release};
+	unsigned build{1};      /*!< Up to 511. */
+	bool operator==(const EffectVersion&) const = default;
+};
+
+/*! The highest bit depth an effect renders at in After Effects. Each depth includes the ones below. */
+enum class DeepestDepth : std::uint8_t {
+	Eight = 0,
+	Sixteen,
+	Float,
+};
+
+/*! What Adobe's flags say. The bridge maps each one to Adobe's bit. */
+enum class EffectFlag : std::uint8_t {
+	SixteenBit = 0,             /*!< `DEEP_COLOR_AWARE` */
+	FloatColor,                 /*!< `FLOAT_COLOR_AWARE` */
+	SmartRender,                /*!< `SUPPORTS_SMART_RENDER` */
+	ThreadedRendering,          /*!< `SUPPORTS_THREADED_RENDERING` */
+	FlattenedSequenceData,      /*!< `SUPPORTS_GET_FLATTENED_SEQUENCE_DATA` */
+	SequenceDataNeedsFlattening,/*!< `SEQUENCE_DATA_NEEDS_FLATTENING` */
+	OtherTimes,                 /*!< `WIDE_TIME_INPUT` with `AUTOMATIC_WIDE_TIME_INPUT` */
+	VariesWithoutParameters,    /*!< `NON_PARAM_VARY` */
+	ExpandsOutput,              /*!< `I_EXPAND_BUFFER` */
+	EveryPixelIndependent,      /*!< `PIX_INDEPENDENT` */
+	ReadsTransparentPixels,     /*!< `REVEALS_ZERO_ALPHA` */
+	MixesDependencies,          /*!< `I_MIX_GUID_DEPENDENCIES` */
+	UpdatesParameterUI,         /*!< `SEND_UPDATE_PARAMS_UI` */
+	CustomUI,                   /*!< `CUSTOM_UI` */
+	OptionsDialog,              /*!< `I_DO_DIALOG` */
+	GpuFloat,                   /*!< `SUPPORTS_GPU_RENDER_F32` */
+	Count,
+};
+
+/*! A set of flags. */
+class EffectFlags {
+public:
+	EffectFlags& set(EffectFlag flag, bool on = true)
+	{
+		bits_.set(static_cast<std::size_t>(flag), on);
+		return *this;
+	}
+	bool has(EffectFlag flag) const noexcept { return bits_.test(static_cast<std::size_t>(flag)); }
+	bool operator==(const EffectFlags&) const = default;
+
+private:
+	std::bitset<static_cast<std::size_t>(EffectFlag::Count)> bits_;
+};
+
+/*! The declaration an author fills in `Effect::setup`. */
+struct EffectDescriptor {
+	std::string name;           /*!< Shown in the Effects menu. Up to 31 bytes. */
+	/*! The identity a project stores. Printable ASCII, up to 31 bytes. It never changes after a
+	    release. */
+	std::string matchName;
+	std::string category;       /*!< The submenu. Up to 31 bytes. */
+	EffectVersion version;
+	std::string about;          /*!< The text of the About box. Empty shows the name and version. */
+	std::string supportUrl;
+
+	DeepestDepth depth{DeepestDepth::Float};
+	/*! Frames render on several threads. An effect turns it off only for a library that cannot. */
+	bool multiFrameRendering{true};
+	/*! The effect reads a layer or a parameter at a time other than the one it renders. */
+	bool readsOtherTimes{false};
+	/*! The picture changes from frame to frame with the same parameters, as noise does. */
+	bool variesOverTime{false};
+	/*! The output can be larger than the layer. */
+	bool expandsOutput{false};
+	/*! Each output pixel depends only on the same input pixel. */
+	bool everyPixelIndependent{false};
+	/*! The effect shows color that lies under zero alpha. */
+	bool readsTransparentPixels{false};
+	/*! `PreRender::dependsOn` is used. */
+	bool mixesDependencies{false};
+	/*! `Effect::updateParamsUI` is used. */
+	bool updatesParameterUI{false};
+	/*! `Effect::options` shows a dialog. */
+	bool optionsDialog{false};
+
+	/*! Declares the type of the data each applied effect keeps in its sequence data. */
+	template <FlatValue T>
+	void sequenceData()
+	{
+		sequenceType = std::make_shared<FlatTypeOf<T>>();
+	}
+	std::shared_ptr<const FlatType> sequenceType;  /*!< Null when the effect keeps none. */
+};
+
+/*! What the framework knows about an effect beyond its descriptor. */
+struct EffectFacts {
+	bool hasCustomUI{false};
+	bool hasGpuPath{false};
+};
+
+/*! Every problem of a descriptor. Empty when it is valid. */
+std::vector<Error> checkDescriptor(const EffectDescriptor& descriptor);
+/*! The flags of a valid descriptor. */
+EffectFlags deriveFlags(const EffectDescriptor& descriptor, const EffectFacts& facts) noexcept;
+/*! The problem of a name Adobe stores, or none. */
+Error checkName(std::string_view what, std::string_view name);
+
+AEGRIP_NAMESPACE_END

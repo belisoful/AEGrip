@@ -19,9 +19,11 @@ add_executable(aegrip_core_tests
   core/ColorGamutTests.cpp
   core/DigestTests.cpp
   core/ErrorTests.cpp
+  core/FlatTypeTests.cpp
   core/ImageTests.cpp
   core/JsonValueTests.cpp
   core/ServicesTests.cpp
+  core/SharedCacheTests.cpp
   core/StringTableTests.cpp
   core/TimecodeTests.cpp
   core/Transform2DTests.cpp
@@ -31,6 +33,17 @@ add_executable(aegrip_core_tests
 target_link_libraries(aegrip_core_tests PRIVATE AEGrip::tools aegrip_test_main nlohmann_json::nlohmann_json)
 target_include_directories(aegrip_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 gtest_discover_tests(aegrip_core_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
+
+add_executable(aegrip_ae_tests
+  ae/DeclarationTests.cpp
+  ae/HostProfileTests.cpp
+  ae/HostTimeTests.cpp
+  ae/InstanceTests.cpp
+  ae/ParamEditTests.cpp
+  ae/PixelRectTests.cpp
+  ae/PreRenderTests.cpp)
+target_link_libraries(aegrip_ae_tests PRIVATE AEGrip::ae aegrip_test_main)
+gtest_discover_tests(aegrip_ae_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

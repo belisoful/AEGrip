@@ -167,8 +167,8 @@ packaging change later.
 | `Button` | — | Reports a click in `paramChanged` |
 
 - The two old slider types have no counterpart. The guide marks one unused and the other deprecated.
-- Adobe has no integer, string, or curve type. `FloatSlider::integer()` shows no decimals and rounds on
-  read. A string or a curve is an `Arbitrary` value.
+- Adobe has no integer, string, or curve type. `integerSlider` declares a float slider that shows no
+  decimals and rounds on read. A string or a curve is an `Arbitrary` value.
 - A name holds at most 31 bytes. A longer one fails the declaration step.
 - A type that Premiere lacks keeps its place as a hidden parameter, so the indexes agree
   (Q-ADOBE-ANY-010).
@@ -176,7 +176,7 @@ packaging change later.
 **Writes.** The host accepts a new value in `USER_CHANGED_PARAM` and in click, drag, and key events
 (Guide). A write object exists only in those hooks, so a write elsewhere does not compile. Whether
 Premiere applies such a write is disputed (Q-PPRO-001). `HostProfile` holds the answer, and the
-write returns an error where the host ignores it.
+write returns an error where the host ignores it. `ParamChange` is that object, a `ParamWriter`.
 
 **Appearance.** Hiding differs by host. After Effects needs a dynamic stream flag from the AEGP suites,
 and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::hidden` covers both.
@@ -192,7 +192,9 @@ and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::
 
 - **Flat bytes only.** Sequence data in a host handle is a header and encoded bytes. The host may move
   or copy it at any time (Q-ADOBE-ANY-011). The framework decodes it into the author's struct.
-- **Versions.** The struct has a version, and `sequenceRestored` receives the stored one.
+- **Versions.** The struct has a version, and `Instance::storedVersion` states the stored one.
+- **Unreadable data.** The effect starts with the default. The stored bytes stay until the author's code
+  edits the data, so an older release does not destroy the data of a newer one.
 - **Render copies.** After Effects hands render a read-only copy. The framework reads it through the
   const sequence data suite. In Premiere the opaque effect data suite shares one decoded copy among the
   render clones.
@@ -233,7 +235,7 @@ One pair of hooks serves four paths:
 - **`preRender`** reads parameters, requests layers, and states the output's rectangles. A request names
   a layer, a time, and an area, and returns a token. `render` reads pixels with the token only. That is
   Adobe's own rule: a layer not requested in pre-render is not available in render.
-- **The rectangles.** `resultRect` is what this request yields. `maxResultRect` is the largest possible
+- **The rectangles.** `result` is what this request yields. `largestResult` is the largest possible
   output and must not depend on the request (Guide). The mini host checks both rules.
 - **The snapshot** holds the parameter values, the time, the downsample factors, the quality, the field,
   the pixel aspect ratio, the bit depth, and the decoded sequence data. `render` has no other way to
@@ -316,8 +318,8 @@ class Soften final : public aegrip::Effect {
 	Error preRender(PreRender& pre) const override
 	{
 		const double radius = pre.value(radius_);
-		pre.request(kSource, pre.input(), pre.requestedRect().grownBy(radius));
-		pre.request(kMatte, matte_, pre.requestedRect());
+		pre.request(kSource, pre.requested().grownBy(radius));
+		pre.request(kMatte, matte_, pre.requested());
 		pre.resultFrom(kSource, radius);
 		return Error::none();
 	}
@@ -331,7 +333,8 @@ class Soften final : public aegrip::Effect {
 AEGRIP_EFFECT(Soften)
 ```
 
-The names in this example are a proposal. Step 2 of the plan settles them.
+The names up to `preRender` are settled and tested. `render`, `RenderFrame`, and `AEGRIP_EFFECT` arrive
+with steps 3 and 4.
 
 ## 4. What an adapter is
 

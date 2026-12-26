@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-26. Status: in work. Step 1 is done. `Layering.md` holds the design.
+Date: 2026-12-26. Status: in work. Steps 1 and 2 are done. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -59,7 +59,7 @@ render paths, an arbitrary value, and an overlay part.
 | 9 | The port matrix. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
 | 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
 
-Steps 1 to 3 need no SDK. The matrix of step 9 starts with step 2 and grows with each step.
+Steps 1 to 3 need no SDK. The matrix of step 9 is `Parity.md`. It grows with each step.
 
 ## 5. The live phase
 
@@ -81,9 +81,8 @@ The developer answered on 2026-12-26. Decisions 3 and 4 are changed as stated be
 no objection to the others, so the work follows their recommendations until told otherwise. The local
 repository of decision 7 exists. Publishing it waits for a yes.
 
-1. **The effect object.** One `const` object for each effect, with the instance's data passed as an
-   argument. The alternative is one object per instance, as in OfxGrip. *Recommended: one object per
-   effect.* Adobe has no instance object, and the compiler then rejects most unsafe render code. The
+1. **The effect object.** *Decided 2026-12-26: one object per effect.* One `const` object for each effect, with the instance's data passed as an
+   argument. The alternative is one object per instance, as in OfxGrip. Adobe has no instance object, and the compiler then rejects most unsafe render code. The
    OfxGrip adapter supplies the per-instance form.
 2. **Premiere's GPU parameters, a change to D-002.** Read them from the host at the frame's time, and
    drop the shadow copy. *Recommended: yes.* A shadow copy holds no keyframes.

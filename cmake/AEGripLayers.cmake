@@ -10,9 +10,11 @@ set(AEGRIP_LAYER_TOOLS
   core/ColorGamut
   core/Digest
   core/Error
+  core/FlatType
   core/Image
   core/JsonValue
   core/Services
+  core/SharedCache
   core/StringTable
   core/Timecode
   core/Transform2D

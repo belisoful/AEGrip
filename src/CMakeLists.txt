@@ -27,8 +27,10 @@ add_library(aegrip_tools STATIC
   core/ColorGamut.cpp
   core/Digest.cpp
   core/Error.cpp
+  core/FlatType.cpp
   core/Image.cpp
   core/JsonValue.cpp
+  core/SharedCache.cpp
   core/StringTable.cpp
   core/Timecode.cpp
   core/Transform2D.cpp
@@ -42,3 +44,19 @@ target_link_libraries(aegrip_tools PUBLIC AEGrip::options PRIVATE nlohmann_json:
 target_compile_features(aegrip_tools PUBLIC cxx_std_20)
 find_package(Threads REQUIRED)
 target_link_libraries(aegrip_tools PUBLIC Threads::Threads)
+
+# ---- aegrip_ae: the native API. Only the bridge, a later target, includes Adobe's headers ------------
+
+add_library(aegrip_ae STATIC
+  ae/effect/Effect.cpp
+  ae/effect/EffectDescriptor.cpp
+  ae/effect/HostTime.cpp
+  ae/effect/Instance.cpp
+  ae/effect/ParamEdit.cpp
+  ae/effect/Parameters.cpp
+  ae/effect/PreRender.cpp
+  ae/effect/RenderSnapshot.cpp
+  ae/host/HostProfile.cpp
+  ae/host/Quirks.cpp)
+add_library(AEGrip::ae ALIAS aegrip_ae)
+target_link_libraries(aegrip_ae PUBLIC AEGrip::tools)

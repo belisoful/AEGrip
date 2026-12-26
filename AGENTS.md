@@ -8,6 +8,7 @@ adapters on top of it offer FxGrip's and OfxGrip's models.
 
 - `Docs/Plan.md` — the scope of 0.1, the steps, the decisions.
 - `Docs/Layering.md` — the design and its rules. Read it before adding a file.
+- `Docs/Parity.md` — what AEGrip does with each part of FxGrip and OfxGrip.
 - `Docs/Tools.md` — the tools shared with OfxGrip and how to take or offer one.
 - `../Research/` — the decisions (D-…) and the host quirks registry (Q-…).
 

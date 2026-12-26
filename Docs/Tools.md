@@ -26,8 +26,10 @@ The sessions that own those repositories make the change there.
 
 | What | From | FxGrip | OfxGrip |
 | --- | --- | --- | --- |
+| `FlatType`: an author's value type as versioned, checked bytes | `core/FlatType` | Open | Open |
+| `SharedCache`: one computation for several render threads, within a memory budget | `core/SharedCache` | Open | Open |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
 
 ## Found in FxGrip only
 
-None yet. The port matrix of plan step 9 lists them.
+None yet. The port matrix (`Parity.md`) lists them.
