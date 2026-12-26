@@ -1,0 +1,107 @@
+diff --git a/src/core/Image.cpp b/src/core/Image.cpp
+--- a/src/core/Image.cpp
++++ b/src/core/Image.cpp
+@@ -55,7 +55,7 @@ Error ImageView::copyFrom(const ImageView& source) const
+ 	if (!valid() || !source.valid()) {
+ 		return Error::make(ErrorCode::Value, "Cannot copy an empty image");
+ 	}
+-	if (source.desc.depth != desc.depth || source.desc.components != desc.components) {
++	if (source.desc.depth != desc.depth || source.desc.components != desc.components || source.desc.componentOf(0) != desc.componentOf(0)) {
+ 		return Error::make(ErrorCode::Format, "Image layouts differ");
+ 	}
+ 	const RectI overlap = desc.bounds.intersect(source.desc.bounds);
+@@ -179,6 +179,11 @@ float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t compo
+ 		std::memcpy(&v, pixel + component * 2, 2);
+ 		return static_cast<float>(v) / 65535.0f;
+ 	}
++	case BitDepth::UInt15: {
++		std::uint16_t v = 0;
++		std::memcpy(&v, pixel + component * 2, 2);
++		return static_cast<float>(v) / 32768.0f;
++	}
+ 	case BitDepth::Half: {
+ 		std::uint16_t v = 0;
+ 		std::memcpy(&v, pixel + component * 2, 2);
+@@ -195,20 +200,36 @@ float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t compo
+ 	return 0.0f;
+ }
+ 
++namespace {
++
++/*! A value inside 0 through 1. A NaN gives 0, as it does on a GPU. */
++constexpr float unit(float value) noexcept
++{
++	return value > 0.0f ? std::min(value, 1.0f) : 0.0f;
++}
++
++}  // namespace
++
+ void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component, float value) noexcept
+ {
+ 	switch (depth) {
+ 	case BitDepth::UInt8: {
+-		const float clamped = std::clamp(value, 0.0f, 1.0f);
++		const float clamped = unit(value);
+ 		pixel[component] = static_cast<std::uint8_t>(std::lround(clamped * 255.0f));
+ 		break;
+ 	}
+ 	case BitDepth::UInt16: {
+-		const float clamped = std::clamp(value, 0.0f, 1.0f);
++		const float clamped = unit(value);
+ 		const std::uint16_t v = static_cast<std::uint16_t>(std::lround(clamped * 65535.0f));
+ 		std::memcpy(pixel + component * 2, &v, 2);
+ 		break;
+ 	}
++	case BitDepth::UInt15: {
++		const float clamped = unit(value);
++		const std::uint16_t v = static_cast<std::uint16_t>(std::lround(clamped * 32768.0f));
++		std::memcpy(pixel + component * 2, &v, 2);
++		break;
++	}
+ 	case BitDepth::Half: {
+ 		const std::uint16_t v = floatToHalf(value);
+ 		std::memcpy(pixel + component * 2, &v, 2);
+@@ -251,19 +272,21 @@ void compositeOver(const ImageView& overlay, float opacity, const ImageView& des
+ 				alpha = readComponent(source, overlay.desc.depth, 0);
+ 			} else {
+ 				for (std::size_t c = 0; c < fromColor; ++c) {
+-					color[c] = readComponent(source, overlay.desc.depth, c);
++					color[c] = readComponent(source, overlay.desc.depth, overlay.desc.componentOf(c));
+ 				}
+ 				if (from == Components::RGBA) {
+-					alpha = readComponent(source, overlay.desc.depth, 3);
++					alpha = readComponent(source, overlay.desc.depth, overlay.desc.componentOf(3));
+ 				}
+ 			}
+ 			alpha *= scale;
+ 			const float keep = 1.0f - alpha;
+ 			for (std::size_t c = 0; c < toColor; ++c) {
+-				writeComponent(target, destination.desc.depth, c, color[c] * scale + readComponent(target, destination.desc.depth, c) * keep);
++				const std::size_t at = destination.desc.componentOf(c);
++				writeComponent(target, destination.desc.depth, at, color[c] * scale + readComponent(target, destination.desc.depth, at) * keep);
+ 			}
+ 			if (toAlpha < 4) {
+-				writeComponent(target, destination.desc.depth, toAlpha, alpha + readComponent(target, destination.desc.depth, toAlpha) * keep);
++				const std::size_t at = destination.desc.componentOf(toAlpha);
++				writeComponent(target, destination.desc.depth, at, alpha + readComponent(target, destination.desc.depth, at) * keep);
+ 			}
+ 		}
+ 	}
+@@ -292,7 +315,7 @@ std::uint64_t pixelFingerprint(const ImageView& image) noexcept
+ 			head = mixed(head, static_cast<std::uint64_t>(edge));
+ 		}
+ 	}
+-	for (const std::uint64_t kind : {static_cast<std::uint64_t>(desc.depth), static_cast<std::uint64_t>(desc.components), static_cast<std::uint64_t>(desc.premultiplication), static_cast<std::uint64_t>(desc.field)}) {
++	for (const std::uint64_t kind : {static_cast<std::uint64_t>(desc.depth), static_cast<std::uint64_t>(desc.components), static_cast<std::uint64_t>(desc.premultiplication), static_cast<std::uint64_t>(desc.field), static_cast<std::uint64_t>(desc.channelOrder)}) {
+ 		head = mixed(head, kind);
+ 	}
+ 	for (const double number : {desc.pixelAspect, desc.renderScale.x, desc.renderScale.y}) {
+@@ -338,7 +361,7 @@ RGBA averageColor(const ImageView& image, const RectI& window)
+ 		for (int x = area.x1; x < area.x2; ++x) {
+ 			const std::uint8_t* pixel = image.pixel(x, y);
+ 			for (std::size_t c = 0; c < std::min<std::size_t>(components, 4); ++c) {
+-				sum[c] += static_cast<double>(readComponent(pixel, image.desc.depth, c));
++				sum[c] += static_cast<double>(readComponent(pixel, image.desc.depth, image.desc.componentOf(c)));
+ 			}
+ 		}
+ 	}

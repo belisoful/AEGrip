@@ -77,6 +77,17 @@ class ImportTools(unittest.TestCase):
         self.assertIn("deux", text)
         self.assertIn("seven", text)
 
+    def test_an_edit_can_be_recorded_before_a_new_unit_arrives(self):
+        self.assert_ok(self.run_script("import"))
+        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
+        self.commit_empty(units=["core/One", "core/Two"])
+        self.assert_ok(self.run_script("record"))
+        self.assertEqual(self.run_script("check").returncode, 1)
+        self.assert_ok(self.run_script("import"))
+        self.assertIn("deux", self.header.read_text(encoding="utf-8"))
+        self.assertTrue((self.root / "src/core/Two.cpp").exists())
+        self.assert_ok(self.run_script("check"))
+
     def test_a_patch_that_no_longer_applies_writes_nothing(self):
         self.assert_ok(self.run_script("import"))
         self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
@@ -101,6 +112,21 @@ class ImportTools(unittest.TestCase):
         self.commit_empty(omit=["src/core/One.cpp"])
         self.assert_ok(self.run_script("import"))
         self.assertFalse((self.root / "src/core/One.cpp").exists())
+
+    def test_a_listed_file_is_renamed_and_a_verbatim_folder_keeps_its_bytes(self):
+        self.write(self.source / "cmake/OfxGripKernels.cmake", "function(ofxgrip_add_kernels)\n")
+        self.write(self.source / "external/lib/a.h", "// OfxGrip's copy\r\n")
+        self.write(self.source / "external/lib/b.h", "// left out\n")
+        self.commit(files=["cmake/OfxGripKernels.cmake"], verbatim=["external/lib/"], omit=["external/lib/b.h"])
+        self.assert_ok(self.run_script("import"))
+        self.assertEqual((self.root / "cmake/AEGripKernels.cmake").read_text(encoding="utf-8"), "function(aegrip_add_kernels)\n")
+        self.assertEqual((self.root / "external/lib/a.h").read_bytes(), (self.source / "external/lib/a.h").read_bytes())
+        self.assertFalse((self.root / "external/lib/b.h").exists())
+        self.assert_ok(self.run_script("check"))
+
+    def test_a_listed_file_that_does_not_exist_fails(self):
+        self.commit_empty(files=["cmake/None.cmake"])
+        self.assertEqual(self.run_script("import").returncode, 1)
 
     def commit_empty(self, **changes):
         self.write(self.source / "note.txt", "a\n")

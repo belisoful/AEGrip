@@ -1,0 +1,27 @@
+diff --git a/include/aegrip/gpu/MetalBackend.hpp b/include/aegrip/gpu/MetalBackend.hpp
+--- a/include/aegrip/gpu/MetalBackend.hpp
++++ b/include/aegrip/gpu/MetalBackend.hpp
+@@ -8,11 +8,11 @@
+ 
+ 	Introduced in AEGrip 0.1.0. macOS only. The backend reaches Metal through metal-cpp, so no
+ 	Objective-C class exists in the plug-in. Every type here is opaque: the handles are the
+-	`id<MTLBuffer>`, `id<MTLCommandQueue>`, and `id<MTLDevice>` pointers OpenFX hands over, and
++	`id<MTLBuffer>`, `id<MTLCommandQueue>`, and `id<MTLDevice>` pointers the host hands over, and
+ 	nothing in this header includes a Metal header.
+ 
+-	The OpenFX contract (`ofxGPURender.h`): the host passes `id<MTLBuffer>` frames and its own
+-	command queue; the plug-in encodes onto that queue, commits, and returns without waiting.
++	The contract with a host: it passes `id<MTLBuffer>` frames and its own
++	command queue. The plug-in encodes onto that queue, commits, and returns without waiting.
+ 	`MetalContext::forQueue` keeps one context per queue for the life of the process, so compiled
+ 	pipelines and pooled scratch buffers are shared by every instance that renders on it. The
+ 	cache holds only immutable pipelines and reusable buffers under a mutex; nothing in it changes
+@@ -161,7 +161,7 @@ struct MetalDispatch {
+ 	unsigned threadsPerThreadgroup[3]{0, 0, 0};
+ };
+ 
+-/*! A command buffer on the context's queue. Encode, then `commit` (the OpenFX contract: no wait)
++/*! A command buffer on the context's queue. Encode, then `commit` (for a host's queue: no wait)
+     or `commitAndWait` (hosts and tests). An uncommitted buffer is dropped on destruction. */
+ class MetalCommandBuffer {
+ public:

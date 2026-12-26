@@ -8,11 +8,22 @@ set(AEGRIP_LAYER_ORDER tools stores ae/host ae/effect ae/ext ae/features ae/arch
 set(AEGRIP_LAYER_TOOLS
   core/Codec
   core/ColorGamut
+  core/Curve
   core/Digest
   core/Error
   core/FlatType
+  core/Gradient
   core/Image
   core/JsonValue
+  core/KernelCatalog
+  core/KernelGeometry
+  core/KernelLayout
+  core/KernelMetadata
+  core/KernelTile
+  core/KernelValues
+  core/ParameterType
+  core/Plist
+  core/Rules
   core/Services
   core/SharedCache
   core/StringTable

@@ -30,6 +30,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 include(AEGripCompiler)
+include(AEGripKernels)
 
 add_subdirectory(src)
 

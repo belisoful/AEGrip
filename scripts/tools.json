@@ -1,6 +1,6 @@
 {
   "source": "OfxGrip",
-  "commit": "c5586e6",
+  "commit": "1ab861d",
   "units": [
     "core/Types",
     "core/Error",
@@ -14,10 +14,33 @@
     "core/Transform2D",
     "core/Timecode",
     "core/ColorGamut",
-    "core/StringTable"
+    "core/StringTable",
+    "core/Plist",
+    "core/Curve",
+    "core/Gradient",
+    "core/ParameterType",
+    "core/Rules",
+    "core/KernelCatalog",
+    "core/KernelGeometry",
+    "core/KernelLayout",
+    "core/KernelMetadata",
+    "core/KernelTile",
+    "core/KernelValues",
+    "gpu/KernelEngine",
+    "gpu/CpuKernelBackend",
+    "gpu/KernelCpu",
+    "gpu/KernelBuilds",
+    "gpu/KernelColor",
+    "gpu/KernelPixels",
+    "gpu/MetalBackend",
+    "gpu/MetalCppImpl",
+    "gpu/MetalKernelBackend"
   ],
   "omit": [
-    "src/core/Services.cpp"
+    "src/core/Services.cpp",
+    "external/metal-cpp/README-OfxGrip.md",
+    "external/slang-prelude/README.md",
+    "external/slang-prelude/slang-cuda-prelude.h"
   ],
   "tests": [
     "core/TypesTests.cpp",
@@ -27,6 +50,43 @@
     "core/ImageTests.cpp",
     "core/Transform2DTests.cpp",
     "core/TimecodeTests.cpp",
-    "core/ColorGamutTests.cpp"
+    "core/ColorGamutTests.cpp",
+    "core/KernelTests.cpp",
+    "gpu/MetalBackendTests.cpp",
+    "core/PlistTests.cpp",
+    "core/CurveTests.cpp",
+    "core/GradientTests.cpp",
+    "core/RulesTests.cpp"
+  ],
+  "files": [
+    "cmake/OfxGripKernels.cmake",
+    "cmake/KernelAdapter.cpp.in",
+    "scripts/ofxgrip-slang.sh"
+  ],
+  "verbatim": [
+    "kernels/GripKernel.slang",
+    "kernels/GripColorConvert.slang",
+    "kernels/GripColorConvert.metal",
+    "kernels/GripColorConvert.metal.json",
+    "kernels/GripColorConvert.cpp",
+    "kernels/GripColorConvert.cpp.json",
+    "tests/fixtures/kernels/GripBlur.slang",
+    "tests/fixtures/kernels/GripBlur.metal",
+    "tests/fixtures/kernels/GripBlur.metal.json",
+    "tests/fixtures/kernels/GripBlur.cpp",
+    "tests/fixtures/kernels/GripBlur.cpp.json",
+    "tests/fixtures/kernels/GripInspect.slang",
+    "tests/fixtures/kernels/GripInspect.metal",
+    "tests/fixtures/kernels/GripInspect.metal.json",
+    "tests/fixtures/kernels/GripInspect.cpp",
+    "tests/fixtures/kernels/GripInspect.cpp.json",
+    "tests/fixtures/kernels/GripShapes.slang",
+    "tests/fixtures/kernels/GripShapes.metal",
+    "tests/fixtures/kernels/GripShapes.metal.json",
+    "tests/fixtures/kernels/GripShapes.cpp",
+    "tests/fixtures/kernels/GripShapes.cpp.json",
+    "tests/fixtures/kernels/GripBlur.spirv.json",
+    "external/metal-cpp/",
+    "external/slang-prelude/"
   ]
 }

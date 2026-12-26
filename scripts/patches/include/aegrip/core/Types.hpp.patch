@@ -35,7 +35,55 @@ diff --git a/include/aegrip/core/Types.hpp b/include/aegrip/core/Types.hpp
  using Time = double;
  
  /*! A rational number, used for frame rates. */
-@@ -251,9 +252,7 @@ struct FrameRange {
+@@ -181,6 +182,9 @@ enum class BitDepth : std::uint8_t {
+ 	UInt16,
+ 	Half,
+ 	Float,
++	/*! A 16-bit integer whose white is 32768, the depth After Effects and Photoshop call 16-bit.
++	    Introduced in AEGrip 0.1.0. */
++	UInt15,
+ };
+ 
+ /*! The bytes one component occupies. */
+@@ -191,6 +195,7 @@ constexpr std::size_t bytesPerComponent(BitDepth depth) noexcept
+ 		return 1;
+ 	case BitDepth::UInt16:
+ 	case BitDepth::Half:
++	case BitDepth::UInt15:
+ 		return 2;
+ 	case BitDepth::Float:
+ 		return 4;
+@@ -211,6 +216,29 @@ enum class Components : std::uint8_t {
+ 	XY,
+ };
+ 
++/*! The order an RGBA pixel stores its channels in. Images of other components have one order.
++    Introduced in AEGrip 0.1.0. */
++enum class ChannelOrder : std::uint8_t {
++	RGBA = 0,
++	ARGB,
++	BGRA,
++};
++
++/*! Where a pixel stores a channel. The channels count red, green, blue, alpha from 0. Introduced in
++    AEGrip 0.1.0. */
++constexpr std::size_t channelIndex(ChannelOrder order, std::size_t channel) noexcept
++{
++	switch (order) {
++	case ChannelOrder::ARGB:
++		return (channel + 1) % 4;
++	case ChannelOrder::BGRA:
++		return channel < 3 ? 2 - channel : channel;
++	case ChannelOrder::RGBA:
++		break;
++	}
++	return channel;
++}
++
+ /*! The number of components. */
+ constexpr std::size_t componentCount(Components c) noexcept
+ {
+@@ -251,9 +279,7 @@ struct FrameRange {
  	@discussion This is AEGrip's form of FxGrip's input start and duration. Times are in the
  	effect's frames. The range is inclusive: a clip whose `first` is 0 and `last` is 99 holds
  	100 frames. The unmapped values are the clip's own before the host maps it to the effect's
@@ -46,7 +94,7 @@ diff --git a/include/aegrip/core/Types.hpp b/include/aegrip/core/Types.hpp
  struct ClipTiming {
  	std::string name;                  /*!< The clip name. */
  	bool connected{false};
-@@ -277,7 +276,8 @@ enum class Premultiplication : std::uint8_t {
+@@ -277,7 +303,8 @@ enum class Premultiplication : std::uint8_t {
  	Unpremultiplied,
  };
  
@@ -56,3 +104,12 @@ diff --git a/include/aegrip/core/Types.hpp b/include/aegrip/core/Types.hpp
  enum class EffectKind : std::uint8_t {
  	Filter = 0,
  	Generator,
+@@ -308,6 +335,8 @@ std::string_view toString(EffectKind kind) noexcept;
+ std::string_view toString(BitDepth depth) noexcept;
+ /*! The name of a `Components`. */
+ std::string_view toString(Components components) noexcept;
++/*! The name of a `ChannelOrder`. Introduced in AEGrip 0.1.0. */
++std::string_view toString(ChannelOrder order) noexcept;
+ /*! The name of a `Field`. */
+ std::string_view toString(Field field) noexcept;
+ /*! Parses the names `toString` produces. Returns false when the text matches none. */

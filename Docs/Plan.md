@@ -17,11 +17,12 @@ and one sample.
 
 - After Effects and Premiere Pro are not installed. Live tests start after the code audit (section 5). Until then every
   result is "checked in the headless mini host". No behavior of a real Adobe application is confirmed.
-- The After Effects SDK is not on this Mac. The bridge, the mini host, and the sample need it.
-  Only the developer can download it from Adobe. The release version is the right one. The terms treat
-  prerelease tools as confidential (section 9).
+- The After Effects SDK is on this Mac since 2026-12-26, in `local/AfterEffectsSDK-2` (Mac) and
+  `local/AfterEffectsSDK` (Windows). Both hold the same files with other line endings. The effect API is
+  13.29. The package holds no license file. `AE_Effect.h` is marked confidential, and the samples refer to
+  a license agreement that accompanies them. So no Adobe file enters this repository.
 - The Premiere Pro 26.0 SDK is on this Mac, in `local/`.
-- The disk has about 12 GB free. One build preset exists at a time, with small debug information.
+- The disk is nearly full. The build folders use small debug information.
 
 ## 3. Contents of 0.1
 
@@ -50,7 +51,7 @@ render paths, an arbitrary value, and an overlay part.
 | --- | --- | --- | --- |
 | 1 | Build foundation and the import script. Base tools with their tests | No | Tests pass under each sanitizer |
 | 2 | Descriptor, parameters, state codec, snapshot, host profile, and quirks | No | Tests pass. A wrong declaration fails with a clear message |
-| 3 | Kernel tools with channel order, row direction, and 16-bit range | No | CPU and Metal results agree within a stated tolerance |
+| 3 | Kernel tools with channel order, row direction, and 16-bit range, and the render frame. Done 2026-12-26 | No | CPU and Metal results agree within a stated tolerance: 1e-5 for 32-bit frames, 1e-3 for 16-bit float frames and through a transfer curve |
 | 4 | The bridge and the After Effects profile of the mini host. PiPL step | After Effects | The sample renders through its real entry point, on several threads |
 | 5 | Premiere's software path and GPU filter, and the Premiere profile | Both | The sample's four paths agree within a stated tolerance |
 | 6 | User interface | After Effects | Events and drawing pass in the mini host |

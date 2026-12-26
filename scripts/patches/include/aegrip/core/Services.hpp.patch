@@ -66,7 +66,7 @@ diff --git a/include/aegrip/core/Services.hpp b/include/aegrip/core/Services.hpp
  	virtual Error setPersistentMessage(MessageKind kind, std::string_view id, std::string_view text) = 0;
  	virtual Error clearPersistentMessage() = 0;
  	/*! Whether the host asked the render to stop. Render loops poll this per band. */
-@@ -172,11 +147,6 @@ public:
+@@ -172,13 +147,8 @@ public:
  		timing.name = std::string(clip);
  		return timing;
  	}
@@ -75,6 +75,9 @@ diff --git a/include/aegrip/core/Services.hpp b/include/aegrip/core/Services.hpp
 -	    states as full. Returns false where the adapter infers none. Introduced in AEGrip
 -	    0.1.0. */
 -	virtual bool resetProjectReference() { return false; }
+ 	/*! Moves the host's playhead. `Unsupported` where the host cannot, which the default answers.
+-	    DaVinci Resolve 21 cannot. Introduced in AEGrip 0.1.0. */
++	    Introduced in AEGrip 0.1.0. */
+ 	virtual Error movePlayhead(Time time) { (void)time; return Error::make(ErrorCode::Unsupported, "This host does not let a plug-in move the playhead"); }
  };
  
- AEGRIP_NAMESPACE_END

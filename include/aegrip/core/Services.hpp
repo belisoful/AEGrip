@@ -147,6 +147,9 @@ public:
 		timing.name = std::string(clip);
 		return timing;
 	}
+	/*! Moves the host's playhead. `Unsupported` where the host cannot, which the default answers.
+	    Introduced in AEGrip 0.1.0. */
+	virtual Error movePlayhead(Time time) { (void)time; return Error::make(ErrorCode::Unsupported, "This host does not let a plug-in move the playhead"); }
 };
 
 AEGRIP_NAMESPACE_END

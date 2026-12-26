@@ -1,0 +1,25 @@
+diff --git a/tests/core/GradientTests.cpp b/tests/core/GradientTests.cpp
+--- a/tests/core/GradientTests.cpp
++++ b/tests/core/GradientTests.cpp
+@@ -2,7 +2,6 @@
+ // Copyright © 2026 Belisoful
+ #include <aegrip/core/Gradient.hpp>
+ 
+-#include <aegrip/core/CustomInterpolation.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+@@ -86,13 +85,3 @@ TEST(Gradient, RoundTripsThroughTheCodecAndText)
+ 	EXPECT_TRUE(decoded.empty());
+ 	EXPECT_FALSE(GradientData::fromText("not base64!", decoded).ok());
+ }
+-
+-TEST(Gradient, CustomInterpolationBlendsTwoGradients)
+-{
+-	const std::string left = redToBlue().toText();
+-	const std::string right = GradientData::blackToWhite().toText();
+-	EXPECT_EQ(customValueKind(left), CustomValueKind::Gradient);
+-	GradientData mid;
+-	ASSERT_TRUE(GradientData::fromText(interpolateCustomText(left, right, 0.5), mid).ok());
+-	EXPECT_EQ(mid, redToBlue().interpolated(GradientData::blackToWhite(), 0.5));
+-}

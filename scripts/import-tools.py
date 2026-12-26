@@ -8,8 +8,9 @@
   scripts/import-tools.py check    Fail when an imported file differs from its recorded state.
   scripts/import-tools.py status   List what changed in OfxGrip since the pin, and tools not taken.
 
-scripts/tools.json lists the commit, the units, the tests, and the files of a unit to omit. scripts/patches/ holds one patch per
-changed file. scripts/tools.lock.json holds the digest of each imported file, so `check` needs no
+scripts/tools.json lists the commit, the units, the tests, single files under "files", and files that
+keep every byte and their path under "verbatim". A name there that ends in a slash is a whole folder.
+"omit" names the files to leave out. scripts/patches/ holds one patch per changed file. scripts/tools.lock.json holds the digest of each imported file, so `check` needs no
 OfxGrip checkout. With one present, `check` also builds each file again and compares it.
 """
 import argparse
@@ -85,9 +86,25 @@ class Importer:
             if path not in tree:
                 raise ImportProblem(f"{path} is not in OfxGrip at {self.config['commit']}")
             pairs.append((path, path))
+        pairs += [(path, rename(path)) for path in self.listed("files", tree)]
+        pairs += [(path, path) for path in self.listed("verbatim", tree)]
         return pairs
 
+    def listed(self, key, tree):
+        out = []
+        for name in self.config.get(key, []):
+            found = sorted(path for path in tree if path == name or (name.endswith("/") and path.startswith(name)))
+            if not found:
+                raise ImportProblem(f"{name} is not in OfxGrip at {self.config['commit']}")
+            out += [path for path in found if path not in self.config.get("omit", [])]
+        return out
+
+    def is_verbatim(self, source_path):
+        return any(source_path == name or (name.endswith("/") and source_path.startswith(name)) for name in self.config.get("verbatim", []))
+
     def renamed(self, source_path):
+        if self.is_verbatim(source_path):
+            return self.git("show", f"{self.config['commit']}:{source_path}")
         return rename(self.git("show", f"{self.config['commit']}:{source_path}").decode("utf-8")).encode("utf-8")
 
     # ---- patches ----
@@ -166,7 +183,11 @@ class Importer:
         for source, path in self.pairs():
             file = self.root / path
             if not file.exists():
-                raise ImportProblem(f"{path} is missing. Run `import` first")
+                if path in self.lock.get("files", {}):
+                    raise ImportProblem(f"{path} is missing. Run `import` first")
+                # A file added to tools.json arrives with the next import.
+                print(f"not imported yet: {path}")
+                continue
             current, base = file.read_bytes(), self.renamed(source)
             files[path] = digest(current)
             patch = self.patch_path(path)

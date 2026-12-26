@@ -1,0 +1,12 @@
+diff --git a/src/gpu/MetalBackend.cpp b/src/gpu/MetalBackend.cpp
+--- a/src/gpu/MetalBackend.cpp
++++ b/src/gpu/MetalBackend.cpp
+@@ -185,6 +185,8 @@ MetalPixelFormat metalPixelFormatFor(BitDepth depth, Components components) noex
+ 	case BitDepth::Half: return rgba ? MetalPixelFormat::RGBA16Float : MetalPixelFormat::R16Float;
+ 	case BitDepth::UInt16: return rgba ? MetalPixelFormat::RGBA16Unorm : MetalPixelFormat::R16Unorm;
+ 	case BitDepth::UInt8: return rgba ? MetalPixelFormat::RGBA8Unorm : MetalPixelFormat::R8Unorm;
++	// The 16-bit formats normalize by 65535.
++	case BitDepth::UInt15:
+ 	case BitDepth::None: break;
+ 	}
+ 	return MetalPixelFormat::Invalid;

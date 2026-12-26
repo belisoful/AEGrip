@@ -25,6 +25,15 @@ if(NOT AEGRIP_FULL_DEBUG_INFO)
   endif()
 endif()
 
+# CMake repeats a static library that several others need, and Apple's linker warns about it.
+if(APPLE)
+  include(CheckLinkerFlag)
+  check_linker_flag(CXX "-Wl,-no_warn_duplicate_libraries" AEGRIP_LINKER_HAS_NO_WARN_DUPLICATES)
+  if(AEGRIP_LINKER_HAS_NO_WARN_DUPLICATES)
+    target_link_options(aegrip_options INTERFACE "-Wl,-no_warn_duplicate_libraries")
+  endif()
+endif()
+
 if(AEGRIP_SANITIZER)
   if(MSVC)
     message(WARNING "AEGRIP_SANITIZER is ignored on MSVC")

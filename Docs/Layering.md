@@ -232,6 +232,7 @@ One pair of hooks serves four paths:
 | Area | The requested rectangle | The requested rectangle | The whole frame, or one field | The whole frame |
 | Frame | ARGB 8, 16, 32 float | BGRA 32 float | BGRA 8, 32 float | BGRA 16, 32 float |
 
+- **`render`** gets a `RenderFrame`. It is constant, and its functions are safe on several threads.
 - **`preRender`** reads parameters, requests layers, and states the output's rectangles. A request names
   a layer, a time, and an area, and returns a token. `render` reads pixels with the token only. That is
   Adobe's own rule: a layer not requested in pre-render is not available in render.
@@ -254,8 +255,12 @@ sequence data still reaches the GPU path through the effect node's opaque data.
 **Pixels.** AEGrip presents Adobe's pixels as they are and offers conversions:
 
 - After Effects frames and Premiere's GPU frames start at the top row. Points and rectangles are y down.
-- A 16-bit After Effects channel runs from 0 to 32768, not 65535.
-- `PixelFormat` names the channel order and depth. `frame.forEachPixel` hands the author float RGBA.
+- A 16-bit After Effects channel runs from 0 to 32768, not 65535. The tools name this depth
+  `BitDepth::UInt15`.
+- `PixelFormat` names the channel order and depth. `frame.forEachPixel` hands the author float RGBA, a
+  `PixelF`. Rows run on the host's threads and stop when the host cancels.
+- Color is straight, not multiplied by alpha. Adobe's samples and macros call the host's own transforms
+  with straight alpha. `FrameImage::sample` weights by alpha. A live probe confirms it.
 - Premiere also offers YUV frames. 0.1 declares BGRA only, and the host converts. YUV avoids that
   conversion and comes later.
 - The Premiere guide says uncompressed frames start at the lower left. It does not say whether that holds
@@ -272,7 +277,11 @@ Conversions are exact, and the frame number is derived.
 - Metal serves both hosts on the Mac. CUDA and DirectX 12 follow on Windows.
 - GPU frames start at the top row, so the tile's `kGripTileRowsAscend` flag stays clear, as in FxGrip.
 - Metal has no 32-bit float texture format with BGRA order, and a kernel writes a texture. An embedded
-  pass changes the order before and after the kernel. It joins the color conversion pass where both run.
+  pass changes the order before and after the kernel. It joins the color conversion pass where both run:
+  every channel has the same transfer curve, so the swap of red and blue is part of the gamut matrix.
+- The engine reads GPU frames in RGBA and BGRA order. An ARGB GPU frame fails, and no Adobe host has one.
+- `RenderFrame::bind` fills a dispatch from the frame. A kernel works with y up. Every image shares one
+  space whose origin is the lower left corner of the effect's layer.
 - Work goes onto the host's queue. Device memory comes from the host's suite, as Adobe requires.
 
 ### 3.8 User interface
@@ -323,7 +332,7 @@ class Soften final : public aegrip::Effect {
 		pre.resultFrom(kSource, radius);
 		return Error::none();
 	}
-	Error render(RenderFrame& frame) const override;  // reads frame.layer(kSource) and frame.value(radius_)
+	Error render(const RenderFrame& frame) const override;  // reads frame.layer(kSource) and frame.value(radius_)
 
 	static constexpr LayerRequest kSource{1}, kMatte{2};
 	FloatSliderParam radius_;
@@ -333,8 +342,7 @@ class Soften final : public aegrip::Effect {
 AEGRIP_EFFECT(Soften)
 ```
 
-The names up to `preRender` are settled and tested. `render`, `RenderFrame`, and `AEGRIP_EFFECT` arrive
-with steps 3 and 4.
+The names up to `render` are settled and tested. `AEGRIP_EFFECT` arrives with step 4.
 
 ## 4. What an adapter is
 
@@ -414,10 +422,12 @@ does not take them all at once:
 | Licensing | Provider interface, built-in providers, text, watermark (5 units) | about 2,200 | 0.1, with the feature |
 | Others | Gradients, curve editors, windows, inference, tracking, Space | — | With the feature or adapter that needs them |
 
-The unit counts are the include closure at OfxGrip commit `80fc85a`.
+The unit counts are the include closure at OfxGrip commit `80fc85a`. `KernelManifest` is not taken. It
+lowers a kernel's metadata to a manifest, which belongs to the FxGrip adapter.
 
 **How.** `scripts/import-tools.py` copies a listed unit and its tests from a pinned OfxGrip commit,
-renames the namespace and the prefixes, and applies AEGrip's patch for that unit if one exists. A check
+renames the namespace and the prefixes, and applies AEGrip's patch for that unit if one exists. The kernel
+contract, compiled kernels, and vendored headers keep every byte. A check
 fails when an imported file differs from what the script writes.
 
 **The port is ongoing, in both directions** (decided 2026-12-26).
@@ -434,9 +444,9 @@ OfxGrip:
 
 | Tool | Change |
 | --- | --- |
-| `Types`, `Image` | A channel order (RGBA, ARGB, BGRA), and a 16-bit depth whose white is 32768 |
-| `KernelPixels`, CPU and Metal backends | Read and write the channel order |
-| `KernelEngine` | The row direction as a value of the dispatch. OfxGrip sets the rows-ascend flag on every one |
+| `Types`, `Image` | Done: a channel order (RGBA, ARGB, BGRA), and a 16-bit depth whose white is 32768 |
+| `KernelPixels`, CPU backend | Done: read and write the channel order and both row directions |
+| `KernelEngine`, Metal backend | Done: the order pass for BGRA frames, and the row direction as a value of the dispatch. OfxGrip sets the rows-ascend flag on every one |
 | `Services` | Done: OpenFX's action phases are left out. The phases of Adobe's selectors belong to `ae/` |
 
 The build scripts for warnings, sanitizers, coverage, kernels, and the layer check follow OfxGrip's.

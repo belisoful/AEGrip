@@ -1,0 +1,84 @@
+diff --git a/src/gpu/MetalKernelBackend.cpp b/src/gpu/MetalKernelBackend.cpp
+--- a/src/gpu/MetalKernelBackend.cpp
++++ b/src/gpu/MetalKernelBackend.cpp
+@@ -29,9 +29,22 @@ metal::MetalDataType dataTypeFor(KernelScalarType type) noexcept
+ 	return metal::MetalDataType::Float;
+ }
+ 
++/*! What keeps a frame from being copied between its buffer and a texture. Metal takes a row length in
++    whole pixels, and reads another one as the next lower without an error. */
++Error problemWithRows(const GpuImage& frame, metal::MetalPixelFormat format)
++{
++	if (frame.rowBytes > 0 && static_cast<std::size_t>(frame.rowBytes) % metal::metalPixelBytes(format) == 0) {
++		return Error::none();
++	}
++	return Error::make(ErrorCode::Format, "The frame's row length is no whole number of pixels").with("rowBytes", std::to_string(frame.rowBytes));
++}
++
+ /*! A frame as a texture: over its buffer when aligned, else an intermediate filled by a blit. */
+ Error textureForFrame(metal::MetalContext& context, metal::MetalCommandBuffer& command, const GpuImage& frame, bool shaderWrite, bool upload, metal::MetalTexture& out, bool& direct)
+ {
++	if (frame.desc.componentOf(0) != 0) {
++		return Error::make(ErrorCode::Format, "The Metal backend binds RGBA frames; the engine changes the order of others").with("order", std::string(toString(frame.desc.channelOrder)));
++	}
+ 	const metal::MetalPixelFormat format = metal::metalPixelFormatFor(frame.desc.depth, frame.desc.components);
+ 	if (format == metal::MetalPixelFormat::Invalid) {
+ 		return Error::make(ErrorCode::Format, "Metal has no texture format for this frame layout").with("components", std::string(toString(frame.desc.components)));
+@@ -44,6 +57,9 @@ Error textureForFrame(metal::MetalContext& context, metal::MetalCommandBuffer& c
+ 	if (direct) {
+ 		return context.textureOverBuffer(frame.handle, 0, rowBytes, width, height, format, shaderWrite, out);
+ 	}
++	if (Error e = problemWithRows(frame, format)) {
++		return e;
++	}
+ 	if (Error e = context.newTexture(width, height, format, shaderWrite, out)) {
+ 		return e;
+ 	}
+@@ -93,6 +109,7 @@ Error MetalKernelBackend::makeScratch(const KernelImage& like, const RectI& boun
+ 	out.gpu.desc.regionOfDefinition = bounds;
+ 	out.gpu.desc.depth = BitDepth::Float;
+ 	out.gpu.desc.components = Components::RGBA;
++	out.gpu.desc.channelOrder = ChannelOrder::RGBA;
+ 	out.gpu.rowBytes = static_cast<std::ptrdiff_t>(rowBytes);
+ 	out.owner = std::make_shared<metal::MetalBuffer>(std::move(buffer));
+ 	return Error::none();
+@@ -100,7 +117,7 @@ Error MetalKernelBackend::makeScratch(const KernelImage& like, const RectI& boun
+ 
+ Error MetalKernelBackend::uploadImage(const KernelImage& like, const ImageView& pixels, KernelImage& out)
+ {
+-	if (!pixels.valid() || pixels.desc.depth != BitDepth::Float || pixels.desc.components != Components::RGBA) {
++	if (!pixels.valid() || pixels.desc.depth != BitDepth::Float || pixels.desc.components != Components::RGBA || pixels.desc.channelOrder != ChannelOrder::RGBA) {
+ 		return Error::make(ErrorCode::InvalidParameter, "A Metal upload needs a 32-bit float RGBA image");
+ 	}
+ 	if (Error e = makeScratch(like, pixels.desc.bounds, out)) {
+@@ -229,10 +246,13 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
+ 			return e;
+ 		}
+ 	} else {
+-		const metal::MetalPixelFormat format = metal::metalPixelFormatFor(out.desc.depth, out.desc.components);
++		const metal::MetalPixelFormat format = out.desc.componentOf(0) == 0 ? metal::metalPixelFormatFor(out.desc.depth, out.desc.components) : metal::MetalPixelFormat::Invalid;
+ 		if (format == metal::MetalPixelFormat::Invalid) {
+ 			return Error::make(ErrorCode::Format, "Metal has no texture format for this frame layout");
+ 		}
++		if (Error e = problemWithRows(out, format)) {
++			return e;
++		}
+ 		if (Error e = context->newTexture(static_cast<unsigned>(window.width()), static_cast<unsigned>(window.height()), format, true, target)) {
+ 			return e;
+ 		}
+@@ -263,12 +283,13 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
+ 	}
+ 	if (!direct) {
+ 		const std::size_t pixelBytes = metal::metalPixelBytes(target.format());
+-		const std::size_t offset = static_cast<std::size_t>(window.y1 - out.desc.bounds.y1) * static_cast<std::size_t>(out.rowBytes) + static_cast<std::size_t>(window.x1 - out.desc.bounds.x1) * pixelBytes;
++		const int firstRow = d.rowsAscend ? window.y1 - out.desc.bounds.y1 : out.desc.bounds.y2 - window.y2;
++		const std::size_t offset = static_cast<std::size_t>(firstRow) * static_cast<std::size_t>(out.rowBytes) + static_cast<std::size_t>(window.x1 - out.desc.bounds.x1) * pixelBytes;
+ 		if (Error e = command.copyTextureToBuffer(target, out.handle, offset, static_cast<std::size_t>(out.rowBytes))) {
+ 			return e;
+ 		}
+ 	}
+-	// Commit without waiting, as ofxGPURender.h asks; the host synchronizes the queue.
++	// Commit without waiting; the host synchronizes the queue.
+ 	return command.commit();
+ }
+ 

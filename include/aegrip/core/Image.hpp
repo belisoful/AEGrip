@@ -32,7 +32,12 @@ struct ImageDesc {
 	double pixelAspect{1.0};
 	Field field{Field::None};
 	Point2D renderScale{1, 1};
+	/*! The order of an RGBA pixel's channels. Introduced in AEGrip 0.1.0. */
+	ChannelOrder channelOrder{ChannelOrder::RGBA};
 
+	/*! The component that holds a channel: red, green, blue, alpha from 0. Images that are not RGBA
+	    store their channels in turn. Introduced in AEGrip 0.1.0. */
+	std::size_t componentOf(std::size_t channel) const noexcept { return components == Components::RGBA ? channelIndex(channelOrder, channel) : channel; }
 	std::size_t pixelBytes() const noexcept { return bytesPerComponent(depth) * componentCount(components); }
 	std::size_t minimumRowBytes() const noexcept { return pixelBytes() * static_cast<std::size_t>(bounds.width()); }
 	bool operator==(const ImageDesc&) const = default;
@@ -111,6 +116,12 @@ float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t compo
 /*! Writes one component from a float, clamping and rounding for integer depths. */
 void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component, float value) noexcept;
 
+/*! A number that differs for images that differ in their pixels or their description, up to the
+    chance of 64 bits. Zero for an image without pixels. Introduced in AEGrip 0.1.0.
+    @discussion It reads several bytes per cycle, so a render can afford it for each frame. It is no
+    digest to save or to exchange: the value depends on the machine's byte order. */
+std::uint64_t pixelFingerprint(const ImageView& image) noexcept;
+
 /*! Composites `overlay` over `destination` with source-over: FxGrip's
     `fxg_compositeCIImage:opacity:`. Introduced in AEGrip 0.1.0.
     @discussion Both images hold premultiplied color. The overlay's bounds
@@ -122,6 +133,12 @@ void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component, 
     - Only pixels inside both images and `window` change. An empty window means the destination's
       bounds. */
 void compositeOver(const ImageView& overlay, float opacity, const ImageView& destination, const RectI& window = {});
+
+/*! The mean of an image's stored values over `window`, the whole image when it is empty: FxGrip's
+    `averageColorOfImageTile:`. The color of a premultiplied image stays premultiplied. An RGB image
+    counts as opaque, and an Alpha image as black. An image without pixels in the window gives zeros.
+    Introduced in AEGrip 0.1.0. */
+RGBA averageColor(const ImageView& image, const RectI& window = {});
 
 /*! Splits a window into horizontal bands and runs `work` on each through the threading
     callback, polling `abort` between bands. Returns `Cancelled` when aborted. */

@@ -3,7 +3,7 @@
 AEGrip is a C++20 framework for After Effects and Premiere Pro effects. It is the Adobe counterpart of
 FxGrip (FxPlug) and OfxGrip (OpenFX).
 
-Status: early work on 0.1. The build, the base tools, and the declaration side of the effect API exist. No effect can be built yet.
+Status: early work on 0.1. The build, the base and kernel tools, and the effect API up to the render exist. The connection to Adobe's hosts does not, so no effect can be built yet.
 
 - [Plan](Docs/Plan.md)
 - [Layering](Docs/Layering.md)
@@ -25,4 +25,4 @@ CMake 3.24, Ninja, and a C++20 compiler are required.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The headers under [external](external/README.md) have their own licenses.

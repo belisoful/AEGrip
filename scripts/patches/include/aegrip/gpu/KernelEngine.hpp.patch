@@ -1,0 +1,45 @@
+diff --git a/include/aegrip/gpu/KernelEngine.hpp b/include/aegrip/gpu/KernelEngine.hpp
+--- a/include/aegrip/gpu/KernelEngine.hpp
++++ b/include/aegrip/gpu/KernelEngine.hpp
+@@ -16,6 +16,10 @@
+ 	each color source into a scratch image, runs the kernel into a scratch destination, and
+ 	converts the result into the real destination. The conversion is the embedded
+ 	`GripColorConvert` kernel (`KernelColor.hpp`), so it runs on the frame's own backend.
++
++	A GPU frame can hold BGRA pixels. The same pass changes the channel order, joined with the
++	colourspace conversion where a dispatch carries one. The CPU backend reads and writes every
++	order in place.
+ */
+ #pragma once
+ 
+@@ -85,6 +89,11 @@ struct KernelDispatch {
+ 	    region of definition. Introduced in AEGrip 0.1.0. */
+ 	RectI imageBounds;
+ 	Point2D pixelScale{1, 1};
++	/*! Whether row 0 of every texture is the bottom row. A GPU frame's rows lie in this order, and
++	    the CPU backend presents its views in it whatever their memory order. The tile's
++	    `kGripTileRowsAscend` flag carries it to the kernel. Clear for frames that start at the top
++	    row. Introduced in AEGrip 0.1.0. */
++	bool rowsAscend{true};
+ 	KernelImage destination;
+ 	/*! The backend that runs a dispatch whose destination is a CPU view. `None` is the CPU
+ 	    backend; `Vulkan` uploads the frames to AEGrip's own device and reads the result back.
+@@ -161,7 +170,8 @@ public:
+ 	    destination is a CPU view. Fails with `MissingHostFeature` when no backend serves that
+ 	    API, and `InvalidParameter` when the dispatch lacks a layout, an implementation, or a
+ 	    plan. A dispatch with an active `color` fails with `Unsupported` where
+-	    `convertsColorOn` is false. */
++	    `convertsColorOn` is false, and so does one with a BGRA GPU frame. An ARGB GPU frame fails
++	    with `Format`. */
+ 	Error run(const KernelDispatch& dispatch);
+ 	/*! Whether a colourspace conversion runs on frames of an API on this machine: the backend
+ 	    is available, the conversion kernel has a build for it, and the backend accepts that
+@@ -181,7 +191,7 @@ const KernelImage* kernelImageFor(const KernelDispatch& dispatch, const KernelBi
+ RectI kernelImageBounds(const KernelDispatch& dispatch) noexcept;
+ 
+ /*! The tile a backend hands the kernel. `bounds[i]` is the bounds of the texture at map index `i`. The
+-    rows of every texture ascend, as an OpenFX frame's do. Introduced in AEGrip 0.1.0. */
++    rows run as the dispatch says. Introduced in AEGrip 0.1.0. */
+ GripTile makeKernelTile(const KernelDispatch& dispatch, const RectI& window, const std::vector<std::optional<RectI>>& bounds) noexcept;
+ 
+ AEGRIP_NAMESPACE_END

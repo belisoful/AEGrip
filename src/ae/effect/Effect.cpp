@@ -13,6 +13,11 @@ Error Effect::preRender(PreRender& pre) const
 	return Error::none();
 }
 
+Error Effect::render(const RenderFrame& frame) const
+{
+	return frame.copy(kInput);
+}
+
 std::shared_ptr<const EffectDeclaration> EffectDeclaration::make(std::unique_ptr<Effect> effect, std::vector<Error>& problems)
 {
 	std::shared_ptr<EffectDeclaration> declaration(new EffectDeclaration);

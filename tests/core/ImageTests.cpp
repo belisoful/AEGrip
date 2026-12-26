@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
 #include <thread>
+#include <vector>
 
 using namespace aegrip;
 
@@ -204,4 +206,64 @@ TEST(ImageComposite, ComponentLayoutsMix)
 	fill(opaque.view(), {0.3f, 0.3f, 0.3f});
 	compositeOver(opaque.view(), 0.5f, alphaFrame.view());
 	EXPECT_FLOAT_EQ(at(alphaFrame.view(), 0, 0, 0), 0.75f) << "an RGB overlay is opaque";
+}
+
+TEST(PixelFingerprint, FollowsThePixelsAndTheDescriptionAndNotThePadding)
+{
+	EXPECT_EQ(pixelFingerprint(ImageView{}), 0u);
+	// 7 pixels of 3 bytes leave a tail after the blocks of 32 bytes, and 13 fill one.
+	for (const int width : {1, 7, 13}) {
+		ImageDesc desc;
+		desc.bounds = {2, 1, 2 + width, 4};
+		desc.regionOfDefinition = desc.bounds;
+		desc.depth = BitDepth::UInt8;
+		desc.components = Components::RGB;
+		ImageBuffer image(desc);
+		const std::uint64_t blank = pixelFingerprint(image.view());
+		EXPECT_NE(blank, 0u);
+		std::set<std::uint64_t> seen{blank};
+		for (int y = 1; y < 4; ++y) {
+			for (std::size_t byte = 0; byte < desc.minimumRowBytes(); ++byte) {
+				std::uint8_t& value = image.view().pixel(2, y)[byte];
+				value = 1;
+				EXPECT_TRUE(seen.insert(pixelFingerprint(image.view())).second) << width << " " << y << " " << byte;
+				value = 0;
+			}
+		}
+		EXPECT_EQ(pixelFingerprint(image.view()), blank);
+
+		ImageView moved = image.view();
+		moved.desc.bounds = {3, 1, 3 + width, 4};
+		EXPECT_NE(pixelFingerprint(moved), blank);
+
+		// The same rows, top down, with a gap after each.
+		const std::size_t rowBytes = desc.minimumRowBytes();
+		std::vector<std::uint8_t> padded(3 * (rowBytes + 5), 0xEE);
+		ImageView gaps{desc, padded.data() + 2 * (rowBytes + 5), -static_cast<std::ptrdiff_t>(rowBytes + 5)};
+		ASSERT_TRUE(gaps.copyFrom(image.view()).ok());
+		EXPECT_EQ(pixelFingerprint(gaps), blank);
+	}
+}
+
+TEST(ImageAverage, IsTheMeanOfTheStoredValuesInAWindow)
+{
+	for (const BitDepth depth : {BitDepth::UInt8, BitDepth::UInt16, BitDepth::Half, BitDepth::Float}) {
+		ImageBuffer image(desc(4, 2, depth));
+		for (int x = 0; x < 4; ++x) {
+			for (int y = 0; y < 2; ++y) {
+				writeComponent(image.view().pixel(x, y), depth, 0, x < 2 ? 1.0f : 0.0f);
+				writeComponent(image.view().pixel(x, y), depth, 2, y == 0 ? 1.0f : 0.0f);
+				writeComponent(image.view().pixel(x, y), depth, 3, 1.0f);
+			}
+		}
+		EXPECT_EQ(averageColor(image.view()), (RGBA{0.5, 0, 0.5, 1}));
+		EXPECT_EQ(averageColor(image.view(), {1, 1, 9, 9}), (RGBA{1.0 / 3, 0, 0, 1}));
+		EXPECT_EQ(averageColor(image.view(), {8, 8, 9, 9}), (RGBA{0, 0, 0, 0}));
+	}
+	ImageBuffer rgb(desc(1, 1, BitDepth::Float, Components::RGB));
+	EXPECT_EQ(averageColor(rgb.view()), (RGBA{0, 0, 0, 1}));
+	ImageBuffer alpha(desc(1, 1, BitDepth::Float, Components::Alpha));
+	writeComponent(alpha.view().pixel(0, 0), BitDepth::Float, 0, 0.5f);
+	EXPECT_EQ(averageColor(alpha.view()), (RGBA{0, 0, 0, 0.5}));
+	EXPECT_EQ(averageColor(ImageView{}), (RGBA{0, 0, 0, 0}));
 }

@@ -182,6 +182,9 @@ enum class BitDepth : std::uint8_t {
 	UInt16,
 	Half,
 	Float,
+	/*! A 16-bit integer whose white is 32768, the depth After Effects and Photoshop call 16-bit.
+	    Introduced in AEGrip 0.1.0. */
+	UInt15,
 };
 
 /*! The bytes one component occupies. */
@@ -192,6 +195,7 @@ constexpr std::size_t bytesPerComponent(BitDepth depth) noexcept
 		return 1;
 	case BitDepth::UInt16:
 	case BitDepth::Half:
+	case BitDepth::UInt15:
 		return 2;
 	case BitDepth::Float:
 		return 4;
@@ -211,6 +215,29 @@ enum class Components : std::uint8_t {
 	    color with blue 0 and alpha 1. A GPU frame has none. Introduced in AEGrip 0.1.0. */
 	XY,
 };
+
+/*! The order an RGBA pixel stores its channels in. Images of other components have one order.
+    Introduced in AEGrip 0.1.0. */
+enum class ChannelOrder : std::uint8_t {
+	RGBA = 0,
+	ARGB,
+	BGRA,
+};
+
+/*! Where a pixel stores a channel. The channels count red, green, blue, alpha from 0. Introduced in
+    AEGrip 0.1.0. */
+constexpr std::size_t channelIndex(ChannelOrder order, std::size_t channel) noexcept
+{
+	switch (order) {
+	case ChannelOrder::ARGB:
+		return (channel + 1) % 4;
+	case ChannelOrder::BGRA:
+		return channel < 3 ? 2 - channel : channel;
+	case ChannelOrder::RGBA:
+		break;
+	}
+	return channel;
+}
 
 /*! The number of components. */
 constexpr std::size_t componentCount(Components c) noexcept
@@ -290,9 +317,9 @@ enum class EffectKind : std::uint8_t {
 /*! The concurrency an effect's render paths support. Every AEGrip render path is thread-safe
     (D-003), so the default is FullySafe. */
 enum class ThreadSafety : std::uint8_t {
-	Unsafe = 0,
-	InstanceSafe,
-	FullySafe,
+	Unsafe = 0,    /*!< One render at a time in all instances of the plug-in. */
+	InstanceSafe,  /*!< One render at a time in each instance. */
+	FullySafe,     /*!< Any number of renders. */
 };
 
 /*! The reason a parameter changed. */
@@ -308,6 +335,8 @@ std::string_view toString(EffectKind kind) noexcept;
 std::string_view toString(BitDepth depth) noexcept;
 /*! The name of a `Components`. */
 std::string_view toString(Components components) noexcept;
+/*! The name of a `ChannelOrder`. Introduced in AEGrip 0.1.0. */
+std::string_view toString(ChannelOrder order) noexcept;
 /*! The name of a `Field`. */
 std::string_view toString(Field field) noexcept;
 /*! Parses the names `toString` produces. Returns false when the text matches none. */

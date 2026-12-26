@@ -25,11 +25,22 @@ add_custom_target(aegrip_layers DEPENDS "${_layers_stamp}")
 add_library(aegrip_tools STATIC
   core/Codec.cpp
   core/ColorGamut.cpp
+  core/Curve.cpp
   core/Digest.cpp
   core/Error.cpp
   core/FlatType.cpp
+  core/Gradient.cpp
   core/Image.cpp
   core/JsonValue.cpp
+  core/KernelCatalog.cpp
+  core/KernelGeometry.cpp
+  core/KernelLayout.cpp
+  core/KernelMetadata.cpp
+  core/KernelTile.cpp
+  core/KernelValues.cpp
+  core/ParameterType.cpp
+  core/Plist.cpp
+  core/Rules.cpp
   core/SharedCache.cpp
   core/StringTable.cpp
   core/Timecode.cpp
@@ -44,6 +55,41 @@ target_link_libraries(aegrip_tools PUBLIC AEGrip::options PRIVATE nlohmann_json:
 target_compile_features(aegrip_tools PUBLIC cxx_std_20)
 find_package(Threads REQUIRED)
 target_link_libraries(aegrip_tools PUBLIC Threads::Threads)
+if(APPLE)
+  target_link_libraries(aegrip_tools PUBLIC "-framework CoreFoundation")
+endif()
+
+# ---- aegrip_kernels: the kernel engine and the CPU backend over the Slang C++ prelude ---------------
+
+add_library(aegrip_kernels STATIC
+  gpu/CpuKernelBackend.cpp
+  gpu/KernelBuilds.cpp
+  gpu/KernelColor.cpp
+  gpu/KernelCpu.cpp
+  gpu/KernelEngine.cpp)
+add_library(AEGrip::kernels ALIAS aegrip_kernels)
+target_link_libraries(aegrip_kernels PUBLIC AEGrip::tools)
+target_include_directories(aegrip_kernels SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/slang-prelude")
+# The conversion of color and channel order that the engine runs around a kernel.
+aegrip_add_kernels(TARGET aegrip_kernels KERNELS "${PROJECT_SOURCE_DIR}/kernels/GripColorConvert.slang" ENTRY gripColorConvert)
+
+# ---- aegrip_gpu_metal: the Metal backend over metal-cpp ----------------------------------------------
+# One static library holds metal-cpp's implementation, so a binary links it once.
+
+if(APPLE)
+  add_library(aegrip_metal_cpp INTERFACE)
+  add_library(AEGrip::metal_cpp ALIAS aegrip_metal_cpp)
+  target_include_directories(aegrip_metal_cpp SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/external/metal-cpp")
+  target_link_libraries(aegrip_metal_cpp INTERFACE "-framework Metal" "-framework Foundation")
+
+  add_library(aegrip_gpu_metal STATIC
+    gpu/MetalBackend.cpp
+    gpu/MetalCppImpl.cpp
+    gpu/MetalKernelBackend.cpp)
+  add_library(AEGrip::gpu_metal ALIAS aegrip_gpu_metal)
+  target_link_libraries(aegrip_gpu_metal PUBLIC AEGrip::kernels PRIVATE AEGrip::metal_cpp)
+  target_compile_definitions(aegrip_gpu_metal PUBLIC AEGRIP_HAS_METAL=1)
+endif()
 
 # ---- aegrip_ae: the native API. Only the bridge, a later target, includes Adobe's headers ------------
 
@@ -55,8 +101,9 @@ add_library(aegrip_ae STATIC
   ae/effect/ParamEdit.cpp
   ae/effect/Parameters.cpp
   ae/effect/PreRender.cpp
+  ae/effect/RenderFrame.cpp
   ae/effect/RenderSnapshot.cpp
   ae/host/HostProfile.cpp
   ae/host/Quirks.cpp)
 add_library(AEGrip::ae ALIAS aegrip_ae)
-target_link_libraries(aegrip_ae PUBLIC AEGrip::tools)
+target_link_libraries(aegrip_ae PUBLIC AEGrip::kernels)

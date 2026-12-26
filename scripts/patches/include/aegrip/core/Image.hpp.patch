@@ -10,7 +10,20 @@ diff --git a/include/aegrip/core/Image.hpp b/include/aegrip/core/Image.hpp
  */
  #pragma once
  
-@@ -98,7 +98,7 @@ struct GpuImage {
+@@ -32,7 +32,12 @@ struct ImageDesc {
+ 	double pixelAspect{1.0};
+ 	Field field{Field::None};
+ 	Point2D renderScale{1, 1};
++	/*! The order of an RGBA pixel's channels. Introduced in AEGrip 0.1.0. */
++	ChannelOrder channelOrder{ChannelOrder::RGBA};
+ 
++	/*! The component that holds a channel: red, green, blue, alpha from 0. Images that are not RGBA
++	    store their channels in turn. Introduced in AEGrip 0.1.0. */
++	std::size_t componentOf(std::size_t channel) const noexcept { return components == Components::RGBA ? channelIndex(channelOrder, channel) : channel; }
+ 	std::size_t pixelBytes() const noexcept { return bytesPerComponent(depth) * componentCount(components); }
+ 	std::size_t minimumRowBytes() const noexcept { return pixelBytes() * static_cast<std::size_t>(bounds.width()); }
+ 	bool operator==(const ImageDesc&) const = default;
+@@ -98,7 +103,7 @@ struct GpuImage {
  	void* handle{nullptr};
  	ImageDesc desc;
  	std::ptrdiff_t rowBytes{0};
@@ -19,7 +32,7 @@ diff --git a/include/aegrip/core/Image.hpp b/include/aegrip/core/Image.hpp
  };
  
  /*! Converts an IEEE 754 half to a float. */
-@@ -113,7 +113,7 @@ void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component,
+@@ -119,7 +124,7 @@ std::uint64_t pixelFingerprint(const ImageView& image) noexcept;
  
  /*! Composites `overlay` over `destination` with source-over: FxGrip's
      `fxg_compositeCIImage:opacity:`. Introduced in AEGrip 0.1.0.

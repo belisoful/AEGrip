@@ -16,6 +16,7 @@
 #include <aegrip/ae/effect/ParamEdit.hpp>
 #include <aegrip/ae/effect/Parameters.hpp>
 #include <aegrip/ae/effect/PreRender.hpp>
+#include <aegrip/ae/effect/RenderFrame.hpp>
 #include <aegrip/ae/effect/RenderSnapshot.hpp>
 #include <aegrip/core/Error.hpp>
 
@@ -69,6 +70,8 @@ public:
 	/*! Names the layers and the output of a render. Any thread, beside other renders. The default
 	    requests the requested part of the input as `kInput`. */
 	virtual Error preRender(PreRender& pre) const;
+	/*! Writes the output. Any thread, beside other renders. The default copies `kInput`. */
+	virtual Error render(const RenderFrame& frame) const;
 };
 
 /*! A checked effect: the object, its descriptor, and its parameters. Constant after it is made. */

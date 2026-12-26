@@ -3,7 +3,9 @@
 #include <aegrip/core/Image.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -53,7 +55,7 @@ Error ImageView::copyFrom(const ImageView& source) const
 	if (!valid() || !source.valid()) {
 		return Error::make(ErrorCode::Value, "Cannot copy an empty image");
 	}
-	if (source.desc.depth != desc.depth || source.desc.components != desc.components) {
+	if (source.desc.depth != desc.depth || source.desc.components != desc.components || source.desc.componentOf(0) != desc.componentOf(0)) {
 		return Error::make(ErrorCode::Format, "Image layouts differ");
 	}
 	const RectI overlap = desc.bounds.intersect(source.desc.bounds);
@@ -177,6 +179,11 @@ float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t compo
 		std::memcpy(&v, pixel + component * 2, 2);
 		return static_cast<float>(v) / 65535.0f;
 	}
+	case BitDepth::UInt15: {
+		std::uint16_t v = 0;
+		std::memcpy(&v, pixel + component * 2, 2);
+		return static_cast<float>(v) / 32768.0f;
+	}
 	case BitDepth::Half: {
 		std::uint16_t v = 0;
 		std::memcpy(&v, pixel + component * 2, 2);
@@ -193,17 +200,33 @@ float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t compo
 	return 0.0f;
 }
 
+namespace {
+
+/*! A value inside 0 through 1. A NaN gives 0, as it does on a GPU. */
+constexpr float unit(float value) noexcept
+{
+	return value > 0.0f ? std::min(value, 1.0f) : 0.0f;
+}
+
+}  // namespace
+
 void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component, float value) noexcept
 {
 	switch (depth) {
 	case BitDepth::UInt8: {
-		const float clamped = std::clamp(value, 0.0f, 1.0f);
+		const float clamped = unit(value);
 		pixel[component] = static_cast<std::uint8_t>(std::lround(clamped * 255.0f));
 		break;
 	}
 	case BitDepth::UInt16: {
-		const float clamped = std::clamp(value, 0.0f, 1.0f);
+		const float clamped = unit(value);
 		const std::uint16_t v = static_cast<std::uint16_t>(std::lround(clamped * 65535.0f));
+		std::memcpy(pixel + component * 2, &v, 2);
+		break;
+	}
+	case BitDepth::UInt15: {
+		const float clamped = unit(value);
+		const std::uint16_t v = static_cast<std::uint16_t>(std::lround(clamped * 32768.0f));
 		std::memcpy(pixel + component * 2, &v, 2);
 		break;
 	}
@@ -249,22 +272,107 @@ void compositeOver(const ImageView& overlay, float opacity, const ImageView& des
 				alpha = readComponent(source, overlay.desc.depth, 0);
 			} else {
 				for (std::size_t c = 0; c < fromColor; ++c) {
-					color[c] = readComponent(source, overlay.desc.depth, c);
+					color[c] = readComponent(source, overlay.desc.depth, overlay.desc.componentOf(c));
 				}
 				if (from == Components::RGBA) {
-					alpha = readComponent(source, overlay.desc.depth, 3);
+					alpha = readComponent(source, overlay.desc.depth, overlay.desc.componentOf(3));
 				}
 			}
 			alpha *= scale;
 			const float keep = 1.0f - alpha;
 			for (std::size_t c = 0; c < toColor; ++c) {
-				writeComponent(target, destination.desc.depth, c, color[c] * scale + readComponent(target, destination.desc.depth, c) * keep);
+				const std::size_t at = destination.desc.componentOf(c);
+				writeComponent(target, destination.desc.depth, at, color[c] * scale + readComponent(target, destination.desc.depth, at) * keep);
 			}
 			if (toAlpha < 4) {
-				writeComponent(target, destination.desc.depth, toAlpha, alpha + readComponent(target, destination.desc.depth, toAlpha) * keep);
+				const std::size_t at = destination.desc.componentOf(toAlpha);
+				writeComponent(target, destination.desc.depth, at, alpha + readComponent(target, destination.desc.depth, at) * keep);
 			}
 		}
 	}
+}
+
+namespace {
+
+/*! One step of a fingerprint. Two states, or two words, that differ still differ after it. */
+constexpr std::uint64_t mixed(std::uint64_t state, std::uint64_t word) noexcept
+{
+	const std::uint64_t product = (state ^ word) * 0x9E3779B97F4A7C15u;
+	return product ^ (product >> 32);
+}
+
+}  // namespace
+
+std::uint64_t pixelFingerprint(const ImageView& image) noexcept
+{
+	if (!image.valid()) {
+		return 0;
+	}
+	const ImageDesc& desc = image.desc;
+	std::uint64_t head = 1;
+	for (const RectI& rect : {desc.bounds, desc.regionOfDefinition}) {
+		for (const int edge : {rect.x1, rect.y1, rect.x2, rect.y2}) {
+			head = mixed(head, static_cast<std::uint64_t>(edge));
+		}
+	}
+	for (const std::uint64_t kind : {static_cast<std::uint64_t>(desc.depth), static_cast<std::uint64_t>(desc.components), static_cast<std::uint64_t>(desc.premultiplication), static_cast<std::uint64_t>(desc.field), static_cast<std::uint64_t>(desc.channelOrder)}) {
+		head = mixed(head, kind);
+	}
+	for (const double number : {desc.pixelAspect, desc.renderScale.x, desc.renderScale.y}) {
+		head = mixed(head, std::bit_cast<std::uint64_t>(number));
+	}
+	// Four lanes, because one step waits for the step before it in its lane.
+	std::array<std::uint64_t, 4> lanes{head, head + 1, head + 2, head + 3};
+	const std::size_t rowBytes = desc.minimumRowBytes();
+	for (int y = desc.bounds.y1; y < desc.bounds.y2; ++y) {
+		const std::uint8_t* row = image.pixel(desc.bounds.x1, y);
+		std::size_t at = 0;
+		std::array<std::uint64_t, 4> words{};
+		for (; at + sizeof(words) <= rowBytes; at += sizeof(words)) {
+			std::memcpy(words.data(), row + at, sizeof(words));
+			for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
+				lanes[lane] = mixed(lanes[lane], words[lane]);
+			}
+		}
+		if (at < rowBytes) {
+			words = {};
+			std::memcpy(words.data(), row + at, rowBytes - at);
+			for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
+				lanes[lane] = mixed(lanes[lane], words[lane]);
+			}
+		}
+	}
+	std::uint64_t out = head;
+	for (const std::uint64_t lane : lanes) {
+		out = mixed(out, lane);
+	}
+	return out == 0 ? 1 : out;
+}
+
+RGBA averageColor(const ImageView& image, const RectI& window)
+{
+	const RectI area = window.empty() ? image.desc.bounds : image.desc.bounds.intersect(window);
+	const std::size_t components = componentCount(image.desc.components);
+	if (area.empty() || components == 0 || image.pixel(area.x1, area.y1) == nullptr) {
+		return {0, 0, 0, 0};
+	}
+	std::array<double, 4> sum{};
+	for (int y = area.y1; y < area.y2; ++y) {
+		for (int x = area.x1; x < area.x2; ++x) {
+			const std::uint8_t* pixel = image.pixel(x, y);
+			for (std::size_t c = 0; c < std::min<std::size_t>(components, 4); ++c) {
+				sum[c] += static_cast<double>(readComponent(pixel, image.desc.depth, image.desc.componentOf(c)));
+			}
+		}
+	}
+	const double count = static_cast<double>(area.width()) * static_cast<double>(area.height());
+	for (double& channel : sum) {
+		channel /= count;
+	}
+	if (image.desc.components == Components::Alpha) {
+		return {0, 0, 0, sum[0]};
+	}
+	return {sum[0], sum[1], sum[2], components == 4 ? sum[3] : 1.0};
 }
 
 Error processBands(const RectI& window,

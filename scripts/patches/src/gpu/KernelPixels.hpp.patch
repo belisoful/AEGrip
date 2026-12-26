@@ -1,0 +1,30 @@
+diff --git a/src/gpu/KernelPixels.hpp b/src/gpu/KernelPixels.hpp
+--- a/src/gpu/KernelPixels.hpp
++++ b/src/gpu/KernelPixels.hpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-// The texel conversions the backends that work on CPU frames share. A kernel sees float RGBA:
++// The texel conversions the backends that work on CPU frames share. A kernel sees float RGBA in
++// whatever order the frame stores its channels:
+ // an RGB frame reads with alpha 1, and a one-component frame reads as (a, 0, 0, 1), as a Metal
+ // `R` format does. A one-component destination takes the kernel's alpha.
+ #pragma once
+@@ -20,7 +21,7 @@ inline std::array<float, 4> kernelTexel(const ImageView& view, int x, int y) noe
+ 	const BitDepth depth = view.desc.depth;
+ 	switch (view.desc.components) {
+ 	case Components::RGBA:
+-		return {readComponent(pixel, depth, 0), readComponent(pixel, depth, 1), readComponent(pixel, depth, 2), readComponent(pixel, depth, 3)};
++		return {readComponent(pixel, depth, view.desc.componentOf(0)), readComponent(pixel, depth, view.desc.componentOf(1)), readComponent(pixel, depth, view.desc.componentOf(2)), readComponent(pixel, depth, view.desc.componentOf(3))};
+ 	case Components::RGB:
+ 		return {readComponent(pixel, depth, 0), readComponent(pixel, depth, 1), readComponent(pixel, depth, 2), 1.0f};
+ 	case Components::Alpha:
+@@ -42,7 +43,7 @@ inline void writeKernelTexel(const ImageView& out, int x, int y, const float* te
+ 	const std::size_t n = componentCount(out.desc.components);
+ 	for (std::size_t c = 0; c < n; ++c) {
+ 		const float value = out.desc.components == Components::Alpha ? texel[3] : texel[c];
+-		writeComponent(pixel, out.desc.depth, c, value);
++		writeComponent(pixel, out.desc.depth, out.desc.componentOf(c), value);
+ 	}
+ }
+ 

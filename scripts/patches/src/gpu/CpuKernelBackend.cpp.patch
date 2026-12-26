@@ -1,0 +1,101 @@
+diff --git a/src/gpu/CpuKernelBackend.cpp b/src/gpu/CpuKernelBackend.cpp
+--- a/src/gpu/CpuKernelBackend.cpp
++++ b/src/gpu/CpuKernelBackend.cpp
+@@ -31,11 +31,11 @@ using Float4 = Vector<float, 4>;
+ #endif
+ 
+ /*! Reads a CPU view as a texture: bilinear clamp-to-edge sampling with normalized coordinates,
+-    row 0 at the bottom (the OpenFX orientation, `kGripTileRowsAscend`). A disconnected image
+-    reads transparent black. */
++    row 0 at the bottom when the rows ascend, else at the top (`KernelDispatch::rowsAscend`). A
++    disconnected image reads transparent black. */
+ class ViewTexture final : public ITexture {
+ public:
+-	explicit ViewTexture(const ImageView* view) : view_(view != nullptr && view->valid() ? view : nullptr) {}
++	ViewTexture(const ImageView* view, bool rowsAscend) : view_(view != nullptr && view->valid() ? view : nullptr), rowsAscend_(rowsAscend) {}
+ 
+ 	TextureDimensions GetDimensions(int) override
+ 	{
+@@ -54,10 +54,8 @@ public:
+ 		Float4 texel{0.0f, 0.0f, 0.0f, 0.0f};
+ 		if (view_ != nullptr) {
+ 			const RectI& b = view_->desc.bounds;
+-			const int x = b.x1 + v[0];
+-			const int y = b.y1 + v[1];
+-			if (b.contains(x, y)) {
+-				texel = fetch(x, y);
++			if (v[0] >= 0 && v[1] >= 0 && v[0] < b.width() && v[1] < b.height()) {
++				texel = fetch(v[0], v[1]);
+ 			}
+ 		}
+ 		std::memcpy(outData, &texel, std::min(dataSize, sizeof texel));
+@@ -76,9 +74,10 @@ public:
+ 	}
+ 
+ private:
+-	Float4 fetch(int x, int y) const noexcept
++	Float4 fetch(int column, int row) const noexcept
+ 	{
+-		const std::array<float, 4> texel = kernelTexel(*view_, x, y);
++		const RectI& b = view_->desc.bounds;
++		const std::array<float, 4> texel = kernelTexel(*view_, b.x1 + column, rowsAscend_ ? b.y1 + row : b.y2 - 1 - row);
+ 		return Float4{texel[0], texel[1], texel[2], texel[3]};
+ 	}
+ 
+@@ -110,16 +109,16 @@ private:
+ 		const int y0 = static_cast<int>(std::floor(fy));
+ 		const float tx = fx - static_cast<float>(x0);
+ 		const float ty = fy - static_cast<float>(y0);
+-		const Float4 a = fetch(b.x1 + x0, b.y1 + y0);
++		const Float4 a = fetch(x0, y0);
+ 		if (tx == 0.0f && ty == 0.0f) {
+ 			// A sample at a texel center is that texel, whatever its neighbors hold.
+ 			return a;
+ 		}
+ 		const int x1 = std::min(x0 + 1, b.width() - 1);
+ 		const int y1 = std::min(y0 + 1, b.height() - 1);
+-		const Float4 c = fetch(b.x1 + x1, b.y1 + y0);
+-		const Float4 d = fetch(b.x1 + x0, b.y1 + y1);
+-		const Float4 e = fetch(b.x1 + x1, b.y1 + y1);
++		const Float4 c = fetch(x1, y0);
++		const Float4 d = fetch(x0, y1);
++		const Float4 e = fetch(x1, y1);
+ 		Float4 out;
+ 		for (int i = 0; i < 4; ++i) {
+ 			const float top = a[static_cast<size_t>(i)] + (c[static_cast<size_t>(i)] - a[static_cast<size_t>(i)]) * tx;
+@@ -130,6 +129,7 @@ private:
+ 	}
+ 
+ 	const ImageView* view_;
++	bool rowsAscend_;
+ };
+ 
+ /*! The destination: a float tile the kernel writes through `refAt`. */
+@@ -200,6 +200,7 @@ Error CpuKernelBackend::makeScratch(const KernelImage& like, const RectI& bounds
+ 	desc.regionOfDefinition = bounds;
+ 	desc.depth = BitDepth::Float;
+ 	desc.components = Components::RGBA;
++	desc.channelOrder = ChannelOrder::RGBA;
+ 	auto buffer = std::make_shared<ImageBuffer>(desc);
+ 	out = KernelImage{};
+ 	out.connected = true;
+@@ -237,7 +238,7 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
+ 		if (image != nullptr && image->connected && image->isGpu()) {
+ 			return Error::make(ErrorCode::InvalidParameter, "The CPU backend reads CPU sources").with("texture", bound.name);
+ 		}
+-		textures.push_back(std::make_unique<ViewTexture>(view));
++		textures.push_back(std::make_unique<ViewTexture>(view, d.rowsAscend));
+ 		if (view != nullptr && bound.mapIndex < bounds.size()) {
+ 			bounds[bound.mapIndex] = view->desc.bounds;
+ 		}
+@@ -315,8 +316,9 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
+ 	}
+ 	// The float tile converts into the destination's depth.
+ 	for (int y = window.y1; y < window.y2; ++y) {
++		const unsigned row = static_cast<unsigned>(d.rowsAscend ? y - window.y1 : window.y2 - 1 - y);
+ 		for (int x = window.x1; x < window.x2; ++x) {
+-			const Float4& texel = tile.at(static_cast<unsigned>(x - window.x1), static_cast<unsigned>(y - window.y1));
++			const Float4& texel = tile.at(static_cast<unsigned>(x - window.x1), row);
+ 			const float rgba[4] = {texel[0], texel[1], texel[2], texel[3]};
+ 			writeKernelTexel(out, x, y, rgba);
+ 		}

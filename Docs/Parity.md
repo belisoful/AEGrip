@@ -21,11 +21,14 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Part | Status | Note |
 | --- | --- | --- |
 | Codec, Color gamut, Digest, Error, Image, JSON value, Services, String table, Timecode, Transform2D, Types, UUID, Value | Done | Step 1, taken from OfxGrip |
-| Kernel layout, tile, geometry, metadata, manifest, catalog, values, builds, and engine | Planned, step 3 | Channel order, row direction, and 16-bit range are new |
-| CPU and Metal kernel backends | Planned, step 3 | |
+| Kernel layout, tile, geometry, metadata, catalog, values, builds, and engine | Done | Step 3. Channel order, row direction, and 16-bit range are new |
+| Kernel manifest | Planned, step 7 | Part of the FxGrip adapter |
+| CPU and Metal kernel backends | Done | Step 3 |
 | CUDA, Vulkan, and OpenCL backends | Open | CUDA follows after 0.1. Neither Adobe host offers OpenCL or Vulkan frames |
 | Overlay model, overlay point and path | Planned, step 6 | |
-| Curve, gradient, histogram, divider, banner and view data | Planned, step 7 | |
+| Curve, gradient, parameter type, property list, rules | Done | Step 3. The kernel metadata uses them |
+| Pixel stage, resample stage | Planned, step 7 | The kernels of the blend and transform effects |
+| Histogram, divider, banner and view data | Planned, step 7 | |
 | Text image, watermark, live image, font catalog | Planned, step 7 | |
 | Image and frame compression, shared files, folder watching | Planned, step 7 | |
 | Value dictionary, frame data, path data | Planned, step 7 | |
@@ -39,14 +42,14 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Host probe | Planned, step 4 | The bridge fills `HostProfile` |
 | Effect descriptor | Done | `EffectDescriptor`, `deriveFlags` |
 | Plug-in registry, registration | Planned, step 4 | PiPL and entry point |
-| Effect base class (`ImageEffect`, `FxGripTileableEffect`) | Done for declaration, parameters, and pre-render | `Effect`. Render follows in step 3 |
+| Effect base class (`ImageEffect`, `FxGripTileableEffect`) | Done against a test host | `Effect` |
 | One object per instance | Replaced | `Instance` as an argument. The adapters supply the per-instance form |
 | Parameter declaration and set | Done | `ParamDeclarations`, `ParamTable` |
 | Parameter reading and writing | Done against a test host | `ParamReader`, `ParamWriter`, `ParamAppearance` |
 | Custom and interpolated values | Done | `ArbitraryType` |
 | Instance state codec, plug-in state coder | Done | `Instance`, `FlatType` |
 | Render snapshot | Done | `RenderSnapshot`, without a codec because it is never saved |
-| Render frame, input images | Planned, steps 3 and 4 | `RenderFrame` |
+| Render frame, input images | Done against a test host | `RenderFrame`, `FrameImage`. The bridge supplies the pixels in step 4 |
 | Clip preferences | Replaced | The descriptor's flags and Premiere's pixel formats |
 | Effect lock, host threading | Planned, step 4 | |
 | Versioning, upgrade hook | Planned, step 7 | `Instance::storedVersion` is its base |

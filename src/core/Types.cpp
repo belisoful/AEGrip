@@ -103,8 +103,23 @@ std::string_view toString(BitDepth depth) noexcept
 		return "16f";
 	case BitDepth::Float:
 		return "32f";
+	case BitDepth::UInt15:
+		return "15u";
 	}
 	return "none";
+}
+
+std::string_view toString(ChannelOrder order) noexcept
+{
+	switch (order) {
+	case ChannelOrder::RGBA:
+		return "rgba";
+	case ChannelOrder::ARGB:
+		return "argb";
+	case ChannelOrder::BGRA:
+		return "bgra";
+	}
+	return "rgba";
 }
 
 std::string_view toString(Components components) noexcept
@@ -156,7 +171,7 @@ bool parseEffectKind(std::string_view text, EffectKind& out) noexcept
 
 bool parseBitDepth(std::string_view text, BitDepth& out) noexcept
 {
-	for (BitDepth d : {BitDepth::None, BitDepth::UInt8, BitDepth::UInt16, BitDepth::Half, BitDepth::Float}) {
+	for (BitDepth d : {BitDepth::None, BitDepth::UInt8, BitDepth::UInt16, BitDepth::Half, BitDepth::Float, BitDepth::UInt15}) {
 		if (toString(d) == text) {
 			out = d;
 			return true;
