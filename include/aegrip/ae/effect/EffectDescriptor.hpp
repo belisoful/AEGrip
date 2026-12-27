@@ -124,6 +124,8 @@ struct EffectDescriptor {
 	bool optionsDialog{false};
 	/*! `Effect::render` handles a frame on the GPU, which a kernel does. It needs `DeepestDepth::Float`. */
 	bool rendersOnGpu{false};
+	/*! `Effect::createOverlay` makes a control over the layer. */
+	bool drawsOverlay{false};
 	/*! `Effect::externalDependencies` names files or fonts the project needs. */
 	bool externalDependencies{false};
 	/*! `Effect::dynamicFlags` narrows the flags by the current parameters. */
@@ -140,7 +142,7 @@ struct EffectDescriptor {
 
 /*! What the framework knows about an effect beyond its descriptor. */
 struct EffectFacts {
-	bool hasCustomUI{false};
+	bool hasCustomControl{false};
 	bool hasCollapsedTopic{false};
 };
 

@@ -4,8 +4,9 @@ AEGrip is a C++20 framework for After Effects and Premiere Pro effects. It is th
 FxGrip (FxPlug) and OfxGrip (OpenFX).
 
 Status: early work on 0.1. An effect builds as one plug-in for After Effects and Premiere Pro on the Mac. It
-passes in AEGrip's own test host for both, on the CPU and with Metal. No Adobe application has run it yet. The
-custom user interface and the adapters are not written.
+passes in AEGrip's own test host for both, on the CPU and with Metal. No Adobe application has run it yet. An
+effect draws controls over the layer and in the Effect Controls panel of After Effects. The adapters are not
+written.
 
 - [Plan](Docs/Plan.md)
 - [Layering](Docs/Layering.md)

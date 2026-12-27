@@ -38,7 +38,11 @@ add_library(aegrip_tools STATIC
   core/KernelMetadata.cpp
   core/KernelTile.cpp
   core/KernelValues.cpp
+  core/Overlay.cpp
+  core/OverlayPath.cpp
+  core/OverlayPoint.cpp
   core/ParameterType.cpp
+  core/Path.cpp
   core/Plist.cpp
   core/Rules.cpp
   core/SharedCache.cpp
@@ -106,7 +110,9 @@ add_library(aegrip_ae STATIC
   ae/effect/RenderFrame.cpp
   ae/effect/RenderSnapshot.cpp
   ae/host/HostProfile.cpp
-  ae/host/Quirks.cpp)
+  ae/host/Quirks.cpp
+  ae/ui/ControlSession.cpp
+  ae/ui/EffectControl.cpp)
 add_library(AEGrip::ae ALIAS aegrip_ae)
 target_link_libraries(aegrip_ae PUBLIC AEGrip::kernels)
 
@@ -115,7 +121,9 @@ target_link_libraries(aegrip_ae PUBLIC AEGrip::kernels)
 if(TARGET AEGrip::ae_sdk)
   add_library(aegrip_bridge STATIC
     ae/bridge/ArbitraryData.cpp
+    ae/bridge/Drawbot.cpp
     ae/bridge/EntryPoint.cpp
+    ae/bridge/Events.cpp
     ae/bridge/Flags.cpp
     ae/bridge/GpuFilter.cpp
     ae/bridge/Host.cpp

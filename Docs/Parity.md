@@ -1,6 +1,6 @@
 # AEGrip Port Matrix
 
-Date: 2026-12-26, after plan step 5. OfxGrip at the pin of `scripts/tools.json`.
+Date: 2026-12-26, after plan step 6. OfxGrip at the pin of `scripts/tools.json`.
 
 The matrix lists the parts of FxGrip and OfxGrip and what AEGrip does with each. Plan step 9 closes it:
 no row then reads Planned or Open. OfxGrip's `Docs/Parity.md` maps FxGrip's classes to OfxGrip's names, so
@@ -25,7 +25,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Kernel manifest | Planned, step 7 | Part of the FxGrip adapter |
 | CPU and Metal kernel backends | Done | Step 3 |
 | CUDA, Vulkan, and OpenCL backends | Open | CUDA follows after 0.1. Neither Adobe host offers OpenCL or Vulkan frames |
-| Overlay model, overlay point and path | Planned, step 6 | |
+| Overlay model, overlay point and path | Done | Step 6. Drawn with Drawbot, against the mini host. A path parameter's mask follows in step 7 |
 | Curve, gradient, parameter type, property list, rules | Done | Step 3. The kernel metadata uses them |
 | Pixel stage, resample stage | Planned, step 7 | The kernels of the blend and transform effects |
 | Histogram, divider, banner and view data | Planned, step 7 | |
@@ -79,7 +79,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Inference | Planned, step 7 | |
 | Space, SceneKit, RealityKit, physics bake | Open | OfxGrip's own port is partial. Take FxGrip's code at `116da82` or later. Earlier code transposes the host's matrices, draws upside down, gives the layer plane the wrong size, and reverses RealityKit's depth. Check OfxGrip's port for the same faults first |
 | Channel relay, native window | Planned, step 7 | |
-| Editors for curve, gradient, histogram, and tracker options | Planned, steps 6 and 7 | Drawbot, or a native window |
+| Editors for curve, gradient, histogram, and tracker options | Planned, step 7 | `EffectControl` in a parameter's row, or a native window |
 | Web view, video view | Open | Drawbot draws no native view. A native window can |
 
 ## 5. Archetypes

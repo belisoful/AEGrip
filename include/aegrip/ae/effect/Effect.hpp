@@ -19,6 +19,7 @@
 #include <aegrip/ae/effect/PreRender.hpp>
 #include <aegrip/ae/effect/RenderFrame.hpp>
 #include <aegrip/ae/effect/RenderSnapshot.hpp>
+#include <aegrip/ae/ui/EffectControl.hpp>
 #include <aegrip/core/Error.hpp>
 
 #include <memory>
@@ -94,6 +95,21 @@ public:
 	{
 		(void)instance;
 		return Error::none();
+	}
+	/*! Makes the control over the layer in the Composition and Layer panels, once for each panel. The
+	    descriptor states `drawsOverlay`. `params` outlives the control. Main thread. */
+	virtual std::unique_ptr<EffectControl> createOverlay(UiParameters& params) const
+	{
+		(void)params;
+		return nullptr;
+	}
+	/*! Makes the control in the row of a parameter that was declared with `control`, once for each panel.
+	    `params` outlives the control. Main thread. */
+	virtual std::unique_ptr<EffectControl> createControl(ParameterId parameter, UiParameters& params) const
+	{
+		(void)parameter;
+		(void)params;
+		return nullptr;
 	}
 	/*! Names what the project needs beside its footage, such as a font or a file, one name a line. An
 	    empty text names nothing. With `missingOnly` it names only what this machine lacks. The

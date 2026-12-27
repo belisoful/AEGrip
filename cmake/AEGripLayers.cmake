@@ -21,7 +21,11 @@ set(AEGRIP_LAYER_TOOLS
   core/KernelMetadata
   core/KernelTile
   core/KernelValues
+  core/Overlay
+  core/OverlayPath
+  core/OverlayPoint
   core/ParameterType
+  core/Path
   core/Plist
   core/Rules
   core/Services

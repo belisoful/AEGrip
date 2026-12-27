@@ -82,7 +82,7 @@ EffectFlags deriveFlags(const EffectDescriptor& descriptor, const EffectFacts& f
 	flags.set(EffectFlag::MixesDependencies, descriptor.mixesDependencies);
 	flags.set(EffectFlag::UpdatesParameterUI, descriptor.updatesParameterUI);
 	flags.set(EffectFlag::OptionsDialog, descriptor.optionsDialog);
-	flags.set(EffectFlag::CustomUI, facts.hasCustomUI);
+	flags.set(EffectFlag::CustomUI, descriptor.drawsOverlay || facts.hasCustomControl);
 	flags.set(EffectFlag::CollapsedTopics, facts.hasCollapsedTopic);
 	flags.set(EffectFlag::ExternalDependencies, descriptor.externalDependencies);
 	flags.set(EffectFlag::DynamicFlags, descriptor.dynamicFlags);

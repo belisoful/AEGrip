@@ -3,6 +3,7 @@
 #include "Params.hpp"
 
 #include "ArbitraryData.hpp"
+#include "Fixed.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,20 +15,6 @@ AEGRIP_NAMESPACE_BEGIN
 namespace bridge {
 
 namespace {
-
-constexpr double kFixedOne = 65536.0;
-
-/*! A number in Adobe's 16.16 form, clamped to its range of about ±32768. */
-PF_Fixed toFixed(double value) noexcept
-{
-	constexpr double kMost = static_cast<double>(std::numeric_limits<PF_Fixed>::max());
-	return static_cast<PF_Fixed>(std::llround(std::clamp(value * kFixedOne, -kMost, kMost)));
-}
-
-double fromFixed(PF_Fixed value) noexcept
-{
-	return static_cast<double>(value) / kFixedOne;
-}
 
 A_u_char toByte(double value) noexcept
 {
@@ -56,7 +43,7 @@ std::string popupText(const ParamSpec& spec)
 }
 
 /*! The definition of a parameter. `text` holds what it points at. */
-PF_ParamDef definitionOf(const PF_InData& in, const ParamSpec& spec, bool offered, std::string& text)
+PF_ParamDef definitionOf(const PF_InData& in, const ParamSpec& spec, bool offered, bool drawsControl, std::string& text)
 {
 	PF_ParamDef def{};
 	def.uu.id = static_cast<A_long>(spec.id);
@@ -68,6 +55,11 @@ PF_ParamDef definitionOf(const PF_InData& in, const ParamSpec& spec, bool offere
 	}
 	def.flags = (spec.notifies ? PF_ParamFlag_SUPERVISE : 0) | (spec.animates ? 0 : PF_ParamFlag_CANNOT_TIME_VARY) | (spec.collapsed ? PF_ParamFlag_START_COLLAPSED : 0);
 	def.ui_flags = spec.hidden ? PF_PUI_INVISIBLE : PF_PUI_NONE;
+	if (drawsControl) {
+		def.ui_flags |= PF_PUI_CONTROL;
+		def.ui_width = static_cast<A_short>(spec.controlWidth);
+		def.ui_height = static_cast<A_short>(spec.controlHeight);
+	}
 	switch (spec.type) {
 	case ParamType::FloatSlider: {
 		PF_FloatSliderDef& slider = def.u.fs_d;
@@ -131,8 +123,8 @@ PF_ParamDef definitionOf(const PF_InData& in, const ParamSpec& spec, bool offere
 		def.param_type = PF_Param_ARBITRARY_DATA;
 		def.u.arb_d.id = static_cast<A_short>(spec.id);
 		def.u.arb_d.dephault = newArbitrary(in, spec.arbitrary->make());
-		// A custom control comes with the user interface part. Without one the panel has nothing to show.
-		def.ui_flags |= PF_PUI_NO_ECW_UI;
+		// Without a control of the effect the panel has nothing to show.
+		def.ui_flags |= drawsControl ? PF_PUI_NONE : PF_PUI_NO_ECW_UI;
 		break;
 	case ParamType::TopicStart:
 		def.param_type = PF_Param_GROUP_START;
@@ -163,7 +155,8 @@ void addParams(const PF_InData& in, PF_OutData& out, const ParamTable& params, c
 {
 	for (const ParamSpec& spec : params.specs()) {
 		std::string text;
-		PF_ParamDef def = definitionOf(in, spec, spec.isOfferedBy(profile), text);
+		const bool takesControl = profile.supports(Capability::CustomUI) && (spec.type == ParamType::Arbitrary || profile.supports(Capability::CustomUIOnStandardParameters));
+		PF_ParamDef def = definitionOf(in, spec, spec.isOfferedBy(profile), spec.hasControl() && takesControl, text);
 		// The index -1 adds at the end. The host owns the default of an arbitrary parameter from here on.
 		if (Error error = hostError(in.inter.add_param(in.effect_ref, -1, &def), "add_param")) {
 			throw AEGripException(error.with("parameter", spec.name));

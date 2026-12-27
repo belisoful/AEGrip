@@ -19,6 +19,10 @@
     "core/Curve",
     "core/Gradient",
     "core/ParameterType",
+    "core/Path",
+    "core/Overlay",
+    "core/OverlayPath",
+    "core/OverlayPoint",
     "core/Rules",
     "core/KernelCatalog",
     "core/KernelGeometry",
@@ -56,7 +60,11 @@
     "core/PlistTests.cpp",
     "core/CurveTests.cpp",
     "core/GradientTests.cpp",
-    "core/RulesTests.cpp"
+    "core/RulesTests.cpp",
+    "core/PathTests.cpp",
+    "core/OverlayTests.cpp",
+    "core/OverlayPathTests.cpp",
+    "core/OverlayPointTests.cpp"
   ],
   "files": [
     "cmake/OfxGripKernels.cmake",

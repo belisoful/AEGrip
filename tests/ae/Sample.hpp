@@ -65,6 +65,8 @@ public:
 	/*! A test's own pre-render and descriptor changes. */
 	std::function<Error(const Everything&, PreRender&)> pre;
 	std::function<void(EffectDescriptor&)> describe;
+	/*! Makes the overlay, for no parameter, and the controls of two parameters. */
+	std::function<std::unique_ptr<EffectControl>(const Everything&, ParameterId, UiParameters&)> control;
 
 	void setup(EffectDescriptor& descriptor) override
 	{
@@ -90,10 +92,16 @@ public:
 		target = params.point3D(8, "Target");
 		matte = params.layer(9, "Matte");
 		path = params.path(10, "Path");
-		gradient = params.arbitrary<Gradient>(11, "Gradient");
+		auto edited = params.arbitrary<Gradient>(11, "Gradient");
+		if (control) {
+			edited.control(200, 80);
+		}
+		gradient = edited;
 		reset = params.button(12, "Reset");
 		params.retired(13);
 	}
+	std::unique_ptr<EffectControl> createOverlay(UiParameters& params) const override { return control ? control(*this, kParameterIdNone, params) : nullptr; }
+	std::unique_ptr<EffectControl> createControl(ParameterId id, UiParameters& params) const override { return control ? control(*this, id, params) : nullptr; }
 	Error preRender(PreRender& render) const override { return pre ? pre(*this, render) : Effect::preRender(render); }
 };
 

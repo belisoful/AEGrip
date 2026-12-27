@@ -36,6 +36,7 @@ EffectFlags EffectDeclaration::flags() const noexcept
 {
 	EffectFacts facts;
 	facts.hasCollapsedTopic = std::any_of(params_.specs().begin(), params_.specs().end(), [](const ParamSpec& spec) { return spec.collapsed; });
+	facts.hasCustomControl = std::any_of(params_.specs().begin(), params_.specs().end(), [](const ParamSpec& spec) { return spec.hasControl(); });
 	return deriveFlags(descriptor_, facts);
 }
 

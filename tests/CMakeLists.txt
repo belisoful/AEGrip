@@ -26,6 +26,10 @@ add_executable(aegrip_core_tests
   core/ImageTests.cpp
   core/JsonValueTests.cpp
   core/KernelTests.cpp
+  core/OverlayPathTests.cpp
+  core/OverlayPointTests.cpp
+  core/OverlayTests.cpp
+  core/PathTests.cpp
   core/PlistTests.cpp
   core/RulesTests.cpp
   core/ServicesTests.cpp
@@ -55,6 +59,7 @@ aegrip_add_kernels(TARGET aegrip_kernel_tests KERNELS fixtures/kernels/GripBlur.
 gtest_discover_tests(aegrip_kernel_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 
 add_executable(aegrip_ae_tests
+  ae/ControlSessionTests.cpp
   ae/DeclarationTests.cpp
   ae/HostProfileTests.cpp
   ae/HostTimeTests.cpp
@@ -75,6 +80,7 @@ if(TARGET Soften)
   add_library(aegrip_minihost STATIC
     minihost/AfterEffects.cpp
     minihost/Memory.cpp
+    minihost/Panels.cpp
     minihost/Pipl.cpp
     minihost/Premiere.cpp)
   target_link_libraries(aegrip_minihost PUBLIC AEGrip::ae AEGrip::ae_sdk)
@@ -84,6 +90,7 @@ if(TARGET Soften)
 
   add_executable(aegrip_bridge_tests
     bridge/BridgeTests.cpp
+    bridge/PanelTests.cpp
     bridge/PremiereTests.cpp
     bridge/SoftenTests.cpp)
   target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge aegrip_minihost aegrip_test_main)

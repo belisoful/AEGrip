@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-26. Status: in work. Steps 1 to 5 are done. `Layering.md` holds the design.
+Date: 2026-12-26. Status: in work. Steps 1 to 6 are done. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -54,7 +54,7 @@ render paths, an arbitrary value, and an overlay part.
 | 3 | Kernel tools with channel order, row direction, and 16-bit range, and the render frame. Done 2026-12-26 | No | CPU and Metal results agree within a stated tolerance: 1e-5 for 32-bit frames, 1e-3 for 16-bit float frames and through a transfer curve |
 | 4 | The bridge and the After Effects profile of the mini host. PiPL step. Done 2026-12-26 | After Effects | The sample renders through its real entry point, on several threads |
 | 5 | Premiere's software path and GPU filter, and the Premiere profile. Done 2026-12-26 | Both | The sample's four paths agree within a stated tolerance: 1e-4 for 32-bit float frames, 2e-3 for 16-bit float frames, 0.01 for 8-bit frames |
-| 6 | User interface | After Effects | Events and drawing pass in the mini host |
+| 6 | User interface. Done 2026-12-26 | After Effects | Events and drawing pass in the mini host |
 | 7 | Features the adapters need, and the FxGrip adapter | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
 | 8 | The OfxGrip adapter | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
 | 9 | The port matrix. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
@@ -65,8 +65,12 @@ one the build leaves out the bridge, the plug-ins, and the mini host. `AEGRIP_PP
 SDK's folder from step 5 on. Without one the build leaves out the GPU filter and the shared sequence data.
 
 After step 5 the sample blurs with its matte on After Effects' CPU and Metal paths, in Premiere's software
-path, and in Premiere's GPU filter on Metal. This is checked in the mini host. The overlay part follows in
-step 6. A path parameter is declared, and reading its mask
+path, and in Premiere's GPU filter on Metal. This is checked in the mini host.
+
+After step 6 a circle over the layer sets the sample's radius, and a curve in the Effect Controls panel sets
+its falloff. Events and drawing are checked in the mini host. Nothing has drawn on a real screen yet.
+
+A path parameter is declared, and reading its mask
 follows in step 7 with the path tools.
 
 The matrix of step 9 is `Parity.md`. It grows with each step.
@@ -115,6 +119,11 @@ repository of decision 7 exists. Publishing it waits for a yes.
 
 | Question | Until then |
 | --- | --- |
+| Does each applied effect get its own context in a panel? | Controls belong to the context. Two effects in one context would share a control |
+| Does After Effects draw the handle of a point parameter that is hidden? | An overlay part for a point stands down |
+| Does a drag make one undo step or many? | One is assumed |
+| Do drag and key events in the Effect Controls panel name the row? | The bridge uses the row of the last click |
+| Are the colors of Drawbot images right in both pixel layouts, and are texts at their estimated heights? | The mini host checks the bytes and the places only |
 | Does Premiere apply a parameter write from an effect? (Q-PPRO-001) | The write returns an error in the Premiere profile |
 | Does Premiere support Drawbot and overlays in its monitor? (Q-PPRO-005, Q-PPRO-006) | Treated as unavailable |
 | Which row comes first in Premiere's software frames? | `HostProfile` holds the order, and the mini host tests both |

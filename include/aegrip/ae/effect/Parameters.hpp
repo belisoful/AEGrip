@@ -139,12 +139,17 @@ struct ParamSpec {
 	LayerDefault layer{LayerDefault::None};
 	std::shared_ptr<const ArbitraryType> arbitrary;
 
+	int controlWidth{0};                       /*!< The size of the control the effect draws, or 0. */
+	int controlHeight{0};
+
 	bool notifies{false};                      /*!< A change calls `Effect::paramChanged`. */
 	bool animates{true};
 	bool collapsed{false};                     /*!< A topic starts closed. */
 	bool hidden{false};                        /*!< Starts hidden. */
 	std::optional<Capability> needs;           /*!< A host without it gets a hidden placeholder. */
 
+	/*! Whether the effect draws the parameter's control. */
+	bool hasControl() const noexcept { return controlWidth != 0 || controlHeight != 0; }
 	/*! Whether the parameter holds a value a render reads. */
 	bool hasValue() const noexcept;
 	/*! Whether the host shows this parameter. One it does not show keeps its index as a hidden
@@ -181,6 +186,16 @@ public:
 	ParamBuilder& notAnimated() { return with([](ParamSpec& s) { s.animates = false; }); }
 	/*! The parameter starts hidden. */
 	ParamBuilder& hidden() { return with([](ParamSpec& s) { s.hidden = true; }); }
+	/*! The effect draws the parameter's control in the Effect Controls panel. `Effect::createControl` makes
+	    it. The size is in the panel's pixels. A host without such controls shows its own one, and none for
+	    an arbitrary parameter. */
+	ParamBuilder& control(int width, int height) requires(!std::is_void_v<typename Handle::ValueType>)
+	{
+		return with([=](ParamSpec& s) {
+			s.controlWidth = width;
+			s.controlHeight = height;
+		});
+	}
 	/*! A host without the capability gets a hidden placeholder. */
 	ParamBuilder& needs(Capability capability) { return with([capability](ParamSpec& s) { s.needs = capability; }); }
 

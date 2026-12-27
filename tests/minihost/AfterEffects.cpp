@@ -4,6 +4,7 @@
 
 #include "HostCall.hpp"
 #include "Memory.hpp"
+#include "Panels.hpp"
 
 #if defined(AEGRIP_HAS_METAL)
 #include <aegrip/gpu/MetalBackend.hpp>
@@ -237,6 +238,18 @@ PF_Err addParam(PF_ProgPtr reference, PF_ParamIndex index, PF_ParamDef* def)
 	}
 	call.setup->params.push_back(*def);
 	call.setup->paramTexts.emplace_back(text == nullptr ? "" : text);
+	return PF_Err_NONE;
+}
+
+/*! Notes the panels whose events the effect wants. */
+PF_Err registerPanels(PF_ProgPtr reference, PF_CustomUIInfo* info)
+{
+	const Call& call = callOf(reference, "register_ui");
+	if (call.setup == nullptr || call.command != PF_Cmd_PARAMS_SETUP || !has(call.setup->flags, PF_OutFlag_CUSTOM_UI)) {
+		broken("register_ui was called outside PARAMS_SETUP or without PF_OutFlag_CUSTOM_UI");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	call.setup->panelEvents = info->events;
 	return PF_Err_NONE;
 }
 
@@ -539,32 +552,36 @@ const SuiteTable& suites()
 		fill(suite);
 		return new decltype(suite)(suite);
 	};
-	static const SuiteTable table{
-		{{kPFWorldSuite, 2}, make(PF_WorldSuite2{}, [](auto& s) { s.PF_GetPixelFormat = &pixelFormat; })},
-		{{kPFIterate8Suite, 2}, make(PF_Iterate8Suite2{}, [](auto& s) { s.iterate_generic = &iterateGeneric; })},
-		{{kPFColorParamSuite, 1}, make(PF_ColorParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointColorFromColorDef = &exactColor; })},
-		{{kPFPointParamSuite, 1}, make(PF_PointParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromPointDef = &exactPoint; })},
-		{{kPFAngleParamSuite, 1}, make(PF_AngleParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromAngleDef = &exactAngle; })},
-		{{kPFParamUtilsSuite, 3}, make(PF_ParamUtilsSuite3{}, [](auto& s) { s.PF_UpdateParamUI = &updateParamUI; })},
-		{{kPFEffectSequenceDataSuite, 1}, make(PF_EffectSequenceDataSuite1{}, [](auto& s) { s.PF_GetConstSequenceData = &constSequence; })},
+	static const SuiteTable table = [] {
+		SuiteTable all{
+			{{kPFWorldSuite, 2}, make(PF_WorldSuite2{}, [](auto& s) { s.PF_GetPixelFormat = &pixelFormat; })},
+			{{kPFIterate8Suite, 2}, make(PF_Iterate8Suite2{}, [](auto& s) { s.iterate_generic = &iterateGeneric; })},
+			{{kPFColorParamSuite, 1}, make(PF_ColorParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointColorFromColorDef = &exactColor; })},
+			{{kPFPointParamSuite, 1}, make(PF_PointParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromPointDef = &exactPoint; })},
+			{{kPFAngleParamSuite, 1}, make(PF_AngleParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromAngleDef = &exactAngle; })},
+			{{kPFParamUtilsSuite, 3}, make(PF_ParamUtilsSuite3{}, [](auto& s) { s.PF_UpdateParamUI = &updateParamUI; })},
+			{{kPFEffectSequenceDataSuite, 1}, make(PF_EffectSequenceDataSuite1{}, [](auto& s) { s.PF_GetConstSequenceData = &constSequence; })},
 #if defined(AEGRIP_HAS_METAL)
-		{{kPFGPUDeviceSuite, 1}, make(PF_GPUDeviceSuite1{}, [](auto& s) {
-			 s.GetDeviceInfo = &gpuDevice;
-			 s.GetGPUWorldData = &gpuData;
-		 })},
+			{{kPFGPUDeviceSuite, 1}, make(PF_GPUDeviceSuite1{}, [](auto& s) {
+				 s.GetDeviceInfo = &gpuDevice;
+				 s.GetGPUWorldData = &gpuData;
+			 })},
 #endif
-		{{kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6}, make(AEGP_UtilitySuite6{}, [](auto& s) { s.AEGP_RegisterWithAEGP = &registerPlugin; })},
-		{{kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1}, make(AEGP_PFInterfaceSuite1{}, [](auto& s) { s.AEGP_GetNewEffectForEffect = &effectReference; })},
-		{{kAEGPEffectSuite, kAEGPEffectSuiteVersion4}, make(AEGP_EffectSuite4{}, [](auto& s) { s.AEGP_DisposeEffect = &freeReference<AEGP_EffectRefH>; })},
-		{{kAEGPStreamSuite, kAEGPStreamSuiteVersion5}, make(AEGP_StreamSuite5{}, [](auto& s) {
-			 s.AEGP_GetNewEffectStreamByIndex = &streamReference;
-			 s.AEGP_DisposeStream = &freeReference<AEGP_StreamRefH>;
-		 })},
-		{{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4}, make(AEGP_DynamicStreamSuite4{}, [](auto& s) {
-			 s.AEGP_GetDynamicStreamFlags = &streamFlags;
-			 s.AEGP_SetDynamicStreamFlag = &setStreamFlag;
-		 })},
-	};
+			{{kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6}, make(AEGP_UtilitySuite6{}, [](auto& s) { s.AEGP_RegisterWithAEGP = &registerPlugin; })},
+			{{kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1}, make(AEGP_PFInterfaceSuite1{}, [](auto& s) { s.AEGP_GetNewEffectForEffect = &effectReference; })},
+			{{kAEGPEffectSuite, kAEGPEffectSuiteVersion4}, make(AEGP_EffectSuite4{}, [](auto& s) { s.AEGP_DisposeEffect = &freeReference<AEGP_EffectRefH>; })},
+			{{kAEGPStreamSuite, kAEGPStreamSuiteVersion5}, make(AEGP_StreamSuite5{}, [](auto& s) {
+				 s.AEGP_GetNewEffectStreamByIndex = &streamReference;
+				 s.AEGP_DisposeStream = &freeReference<AEGP_StreamRefH>;
+			 })},
+			{{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4}, make(AEGP_DynamicStreamSuite4{}, [](auto& s) {
+				 s.AEGP_GetDynamicStreamFlags = &streamFlags;
+				 s.AEGP_SetDynamicStreamFlag = &setStreamFlag;
+			 })},
+		};
+		all.insert(panelSuites().begin(), panelSuites().end());
+		return all;
+	}();
 	return table;
 }
 
@@ -607,6 +624,7 @@ Arguments::Arguments(Call& call)
 	in.inter.checkin_param = &checkinParam;
 	in.inter.add_param = &addParam;
 	in.inter.abort = &abortCheck;
+	in.inter.register_ui = &registerPanels;
 	in.utils = &utils;
 	in.effect_ref = reinterpret_cast<PF_ProgPtr>(&call);
 	in.quality = PF_Quality_HI;
@@ -968,7 +986,7 @@ PF_Err AppliedEffect::send(PF_Cmd command, void* extra)
 	Arguments arguments(context);
 	std::vector<PF_ParamDef> definitions;
 	std::vector<PF_ParamDef*> pointers;
-	if (command == PF_Cmd_USER_CHANGED_PARAM || command == PF_Cmd_UPDATE_PARAMS_UI || command == PF_Cmd_DO_DIALOG) {
+	if (command == PF_Cmd_USER_CHANGED_PARAM || command == PF_Cmd_UPDATE_PARAMS_UI || command == PF_Cmd_DO_DIALOG || command == PF_Cmd_EVENT) {
 		definitions = state.values;
 		for (std::size_t i = 0; i < definitions.size(); ++i) {
 			definitions[i].uu.change_flags = PF_ChangeFlag_NONE;
@@ -978,6 +996,8 @@ PF_Err AppliedEffect::send(PF_Cmd command, void* extra)
 	}
 	const Bytes before = state.sequence == nullptr ? Bytes{} : bytesOf(state.sequence);
 	arguments.in.sequence_data = state.sequence;
+	arguments.in.pixel_aspect_ratio = pixelAspect;
+	arguments.in.current_time = time;
 	// A stale pointer here crashes After Effects, so the command has to replace it.
 	int stale = 0;
 	arguments.out.sequence_data = command == PF_Cmd_GET_FLATTENED_SEQUENCE_DATA ? reinterpret_cast<PF_Handle>(&stale) : state.sequence;
@@ -1002,6 +1022,7 @@ PF_Err AppliedEffect::send(PF_Cmd command, void* extra)
 	for (std::size_t i = 0; i < definitions.size(); ++i) {
 		if ((definitions[i].uu.change_flags & PF_ChangeFlag_CHANGED_VALUE) != 0) {
 			state.values[i].u = definitions[i].u;
+			changedParams.insert(static_cast<int>(i));
 			state.colors.erase(static_cast<int>(i));
 		}
 	}

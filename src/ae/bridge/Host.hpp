@@ -75,6 +75,24 @@ template <>
 inline constexpr SuiteName kSuiteName<AEGP_StreamSuite5>{kAEGPStreamSuite, kAEGPStreamSuiteVersion5};
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_DynamicStreamSuite4>{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4};
+/*! The oldest version that redraws a part of a panel, which Adobe's own samples use. */
+template <>
+inline constexpr SuiteName kSuiteName<PFAppSuite4>{kPFAppSuite, kPFAppSuiteVersion4};
+/*! Version 2 adds asynchronous renders only, and Premiere Pro lacks it (Q-PPRO-005). */
+template <>
+inline constexpr SuiteName kSuiteName<PF_EffectCustomUISuite1>{kPFEffectCustomUISuite, kPFEffectCustomUISuiteVersion1};
+template <>
+inline constexpr SuiteName kSuiteName<PF_EffectCustomUIOverlayThemeSuite1>{kPFEffectCustomUIOverlayThemeSuite, kPFEffectCustomUIOverlayThemeSuiteVersion1};
+template <>
+inline constexpr SuiteName kSuiteName<DRAWBOT_DrawbotSuite1>{kDRAWBOT_DrawSuite, kDRAWBOT_DrawSuite_Version1};
+template <>
+inline constexpr SuiteName kSuiteName<DRAWBOT_SupplierSuite1>{kDRAWBOT_SupplierSuite, kDRAWBOT_SupplierSuite_Version1};
+template <>
+inline constexpr SuiteName kSuiteName<DRAWBOT_SurfaceSuite2>{kDRAWBOT_SurfaceSuite, kDRAWBOT_SurfaceSuite_Version2};
+template <>
+inline constexpr SuiteName kSuiteName<DRAWBOT_PathSuite1>{kDRAWBOT_PathSuite, kDRAWBOT_PathSuite_Version1};
+template <>
+inline constexpr SuiteName kSuiteName<DRAWBOT_PenSuite1>{kDRAWBOT_PenSuite, kDRAWBOT_PenSuite_Version1};
 template <>
 inline constexpr SuiteName kSuiteName<PF_PixelFormatSuite1>{kPFPixelFormatSuite, kPFPixelFormatSuiteVersion1};
 template <>

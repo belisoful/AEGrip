@@ -15,6 +15,8 @@ namespace {
 /*! The largest whole number up to which a 32-bit float holds every whole number. Adobe stores a
     slider's limits as 32-bit floats. */
 constexpr double kExactFloatLimit = 16777216.0;
+/*! A control's longest side. */
+constexpr int kMostControlPixels = 4096;
 
 Error problem(const ParamSpec& spec, std::string why)
 {
@@ -105,6 +107,9 @@ void checkSpec(const ParamSpec& spec, std::vector<Error>& problems)
 	}
 	if (!isFinite(spec.defaultValue)) {
 		problems.push_back(problem(spec, "the default is not a finite number"));
+	}
+	if (spec.hasControl() && (spec.controlWidth < 1 || spec.controlHeight < 1 || spec.controlWidth > kMostControlPixels || spec.controlHeight > kMostControlPixels)) {
+		problems.push_back(problem(spec, "the control's size is not 1 to 4096 pixels"));
 	}
 	switch (spec.type) {
 	case ParamType::FloatSlider:

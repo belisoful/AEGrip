@@ -134,6 +134,7 @@ public:
 	std::string message;                   /*!< The last message for the user. */
 	PF_OutFlags lastFlags{0};              /*!< The flags of the last command. */
 	void* gpuData{nullptr};
+	PF_CustomEventFlags panelEvents{0};    /*!< The panels whose events the effect asked for. */
 
 	const Options& options() const noexcept { return options_; }
 	std::int32_t call(PF_Cmd command, PF_InData& in, PF_OutData& out, PF_ParamDef** definitions, void* extra, PF_LayerDef* output = nullptr) const;
@@ -207,6 +208,9 @@ public:
 	std::string message;
 	PF_OutFlags lastFlags{0};
 	PF_OutFlags2 lastFlags2{0};
+	std::set<int> changedParams;       /*!< The parameters the last command changed. */
+	PF_RationalScale pixelAspect{1, 1};
+	A_long time{0};
 	int renderCopies{0};              /*!< How often the render threads got new sequence data. */
 	std::map<int, PF_ParamDef> shown;  /*!< What the effect changed in the panel. */
 	std::set<int> hidden;              /*!< The parameters whose stream is hidden. */

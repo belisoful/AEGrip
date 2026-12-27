@@ -3,6 +3,7 @@
 #include <aegrip/ae/bridge/EntryPoint.hpp>
 
 #include "ArbitraryData.hpp"
+#include "Events.hpp"
 #include "Flags.hpp"
 #include "GpuFilter.hpp"
 #include "Host.hpp"
@@ -121,6 +122,7 @@ struct EffectModule::State {
 	std::vector<Error> problems;
 	HostProfile profile;
 	AEGP_PluginID plugin{0};
+	bridge::PanelControls panels;
 
 	/*! Two of the host's entry points can be the first call, and only one makes the effect. */
 	std::mutex making;
@@ -138,6 +140,8 @@ struct EffectModule::State {
 	/*! Runs a hook that may change the sequence data, and stores the change. */
 	template <typename Hook>
 	Error editSequence(const raw::EntryArguments& call, const Hook& hook);
+	void storeEdited(const raw::EntryArguments& call, const bridge::SharedSequence& shared, const Instance& instance) const;
+	Error event(const raw::EntryArguments& call);
 	Error userChangedParam(const raw::EntryArguments& call);
 	Error updateParamsUI(const raw::EntryArguments& call);
 	Error externalDependencies(const raw::EntryArguments& call);
@@ -249,6 +253,7 @@ Error EffectModule::State::dispatch(const raw::EntryArguments& call)
 		return globalSetdown();
 	case Command::ParamsSetup:
 		bridge::addParams(*call.in, *call.out, effect.params(), profile);
+		bridge::registerPanels(*call.in, effect, profile);
 		return Error::none();
 	case Command::SequenceSetup:
 	case Command::SequenceResetup:
@@ -272,6 +277,8 @@ Error EffectModule::State::dispatch(const raw::EntryArguments& call)
 		return userChangedParam(call);
 	case Command::UpdateParamsUI:
 		return updateParamsUI(call);
+	case Command::Event:
+		return event(call);
 	case Command::ArbitraryCallback:
 		return bridge::answerArbitrary(*call.in, effect.params(), extraOf<PF_ArbParamsExtra>(call));
 	case Command::GetExternalDependencies:
@@ -321,6 +328,9 @@ Error EffectModule::State::globalSetup(const raw::EntryArguments& call)
 	if (profile.supports(Capability::GpuFilter)) {
 		flags.set(EffectFlag::GpuFloat, false);
 	}
+	if (!profile.supports(Capability::CustomUI)) {
+		flags.set(EffectFlag::CustomUI, false);
+	}
 	const bridge::OutFlags words = bridge::outFlags(flags);
 	call.out->my_version = bridge::packedVersion(declaration->descriptor().version);
 	call.out->out_flags = words.first;
@@ -331,6 +341,7 @@ Error EffectModule::State::globalSetup(const raw::EntryArguments& call)
 
 Error EffectModule::State::globalSetdown()
 {
+	panels.clear();
 	declaration->tearDown();
 	KernelEngine::shared().releaseDeviceState();
 	const std::lock_guard lock(making);
@@ -432,12 +443,39 @@ Error EffectModule::State::editSequence(const raw::EntryArguments& call, const H
 	if (Error error = hook(instance)) {
 		return error;
 	}
+	storeEdited(call, shared, instance);
+	return Error::none();
+}
+
+void EffectModule::State::storeEdited(const raw::EntryArguments& call, const bridge::SharedSequence& shared, const Instance& instance) const
+{
 	if (bridge::storeSequence(*call.in, *call.out, bridge::encodeSequence(instance, bridge::Identity::Kept, bridge::referenceIn(*call.in)))) {
 		shared.publish(bridge::encodeSequence(instance));
 		// After Effects copies the data to its render threads for this flag only.
 		call.out->out_flags |= PF_OutFlag_FORCE_RERENDER;
 	}
-	return Error::none();
+}
+
+Error EffectModule::State::event(const raw::EntryArguments& call)
+{
+	if (!profile.supports(Capability::CustomUI) || !declaration->flags().has(EffectFlag::CustomUI)) {
+		return Error::none();
+	}
+	const bridge::SharedSequence shared(*call.in, profile);
+	std::optional<Instance> instance;
+	const auto read = [&]() -> Instance& {
+		if (!instance) {
+			instance.emplace(bridge::decodeSequence(*call.in, shared, declaration->descriptor().sequenceType));
+		}
+		return *instance;
+	};
+	bridge::CommandParams host(*call.in, call.params, profile, plugin);
+	bool edited = false;
+	const Error error = panels.answer({*declaration, *call.in, host, read}, extraOf<PF_EventExtra>(call), edited);
+	if (!error && edited) {
+		storeEdited(call, shared, read());
+	}
+	return error;
 }
 
 Error EffectModule::State::userChangedParam(const raw::EntryArguments& call)

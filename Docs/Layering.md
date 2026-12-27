@@ -308,15 +308,31 @@ Conversions are exact, and the frame number is derived.
 
 ### 3.8 User interface
 
-- Adobe sends events: context, click, drag, draw, cursor, key, and mouse exit. `ui` turns them into
+- Adobe sends events: context, click, drag, draw, cursor, key, and mouse exit. The bridge turns them into
   the calls of the overlay model that comes from OfxGrip.
-- `Overlay` draws in the composition and layer windows. `EffectControl` draws in the Effect Controls
-  panel.
-- Drawing goes through a Drawbot kit, and only in the draw event (Guide).
-- The overlay model is y up. The kit and the event decoder flip it, so an overlay part works in every
-  library.
+- An `EffectControl` holds the parts. `Effect::createOverlay` makes the one over the layer, for the
+  Composition and Layer panels. `Effect::createControl` makes the one in a parameter's row of the Effect
+  Controls panel. The descriptor states `drawsOverlay`, and the parameter states `control(width, height)`.
+  The flags and the PiPL follow from both.
+- Each open panel has its own control objects. They live on the main thread until the panel closes. The host's
+  context stores a number for the panel and never a pointer.
+- The canvas is y up. An overlay's canvas is the layer at full resolution in square pixels. A row's canvas is
+  the row, in the panel's pixels. `CanvasMap` converts, so an overlay part works in every library.
+- `UiParameters` is what the control reads and writes. The parts see canvas points and radians. `value` and
+  `set` use layer pixels and degrees. A write outside a click, a drag, or a key returns an error, because the
+  host accepts none there (Guide).
+- After Effects draws a handle for each point parameter. A part for a point stands down over the layer.
+- Drawing goes through a Drawbot kit, and only in the draw event (Guide). The kit converts every point, so a
+  shape follows a layer that is turned or in perspective. An overlay gets the shadow of the host's theme. A
+  row is cut at its edge.
+- Drawbot gives no measure of a text. The kit estimates one from the font size.
+- A failed click, drag, or key shows a message. A failed drawing goes to the log once for each panel, because
+  the host draws again and again.
+- A change of the sequence data from a control has no undo step (Q-AE-011). `editInstance` stores the data and
+  renders again. Reading does neither.
 - Premiere: the registry reports version 1 of the custom UI suite and no custom control on a standard
-  parameter (Q-PPRO-005, Q-PPRO-006). The guide says nothing about Drawbot there. All of it is probed.
+  parameter (Q-PPRO-005, Q-PPRO-006). The guide says nothing about Drawbot there. `Capability::CustomUI`
+  is off for Premiere until a probe answers. An arbitrary parameter then shows no control.
 
 ### 3.9 Host modules
 
@@ -415,7 +431,7 @@ write an Adobe effect with that library's concepts and names. Both adapters are 
 | Extension bus and its events | The native hooks, posted in FxGrip's order |
 | Tags and meta | A hidden arbitrary parameter, disk ID 9995 as in FxGrip, in FxGrip's record format |
 | `.fxpreset` presets | Read and written unchanged. Point values convert to y down |
-| On-screen control parts | `Overlay` |
+| On-screen control parts | `Effect::createOverlay` |
 | Custom inspector views | `EffectControl` drawn with Drawbot, or a standard parameter. Adobe hosts no native view |
 | Generators | An effect that ignores its input |
 | Analysis | Frames read from a button. After Effects may supply preview resolution only (Q-AE-014) |
@@ -516,6 +532,10 @@ It does what a real host does and checks what a real host does not report:
 - **Frames.** Every depth, padded rows, downsampled sizes, fields, and non-square pixels.
 - **Arbitrary data.** Every callback, including damaged bytes.
 - **Checkouts.** Reports a parameter or a layer that is not checked in.
+- **Panels.** `minihost/Panels` opens the Composition, Layer, and Effect Controls panels with a zoom, a turned
+  layer, and pixels that are not square. It sends the events and records what Drawbot gets. It reports a drawing
+  outside the draw event, an object that is not released, a surface state that is not restored, and a value that
+  changes in the wrong event.
 - **GPU.** Metal frames for the After Effects GPU path and for Premiere's GPU filter.
 - **Premiere Pro.** `minihost/Premiere` has suites and an API version of its own. It renders whole frames and
   fields in BGRA 8 and 32 float and in ARGB 8, with rows in either direction, and with render clones that share their sequence

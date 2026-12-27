@@ -50,6 +50,7 @@ enum class Capability : std::uint8_t {
 	OutputLargerThanLayer,     /*!< An effect can grow its output. */
 	Point3DParameter,
 	ButtonParameter,
+	CustomUI,                  /*!< An effect draws an overlay, and the control of an arbitrary parameter. */
 	CustomUIOnStandardParameters,
 	ParameterEnabledState,     /*!< The host shows a parameter as disabled. */
 	UserInterface,             /*!< False in a render engine. */

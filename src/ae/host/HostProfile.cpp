@@ -10,11 +10,11 @@ AEGRIP_NAMESPACE_BEGIN
 namespace {
 
 constexpr std::array<std::string_view, static_cast<std::size_t>(Capability::Count)> kCapabilityNames{
-	"SmartRender",      "MultiFrameRendering", "Aegp",
-	"SixteenBitWorlds", "PixelFormatSuite",    "GpuFilter",
-	"ParameterWrites",  "OutputLargerThanLayer", "Point3DParameter",
-	"ButtonParameter",  "CustomUIOnStandardParameters", "ParameterEnabledState",
-	"UserInterface",    "SharedEffectData",
+	"SmartRender", "MultiFrameRendering", "Aegp",
+	"SixteenBitWorlds", "PixelFormatSuite", "GpuFilter",
+	"ParameterWrites", "OutputLargerThanLayer", "Point3DParameter",
+	"ButtonParameter", "CustomUI", "CustomUIOnStandardParameters",
+	"ParameterEnabledState", "UserInterface", "SharedEffectData",
 };
 
 /*! The identifier's four characters, with a dot for one that does not print. */
@@ -49,7 +49,7 @@ HostProfile HostProfile::forHost(std::uint32_t applicationId, ApiVersion api)
 	if (applicationId == kAfterEffectsId) {
 		profile.app_ = HostApp::AfterEffects;
 		offer({Capability::SmartRender, Capability::Aegp, Capability::SixteenBitWorlds, Capability::ParameterWrites, Capability::OutputLargerThanLayer,
-		       Capability::Point3DParameter, Capability::ButtonParameter, Capability::CustomUIOnStandardParameters, Capability::ParameterEnabledState,
+		       Capability::Point3DParameter, Capability::ButtonParameter, Capability::CustomUI, Capability::CustomUIOnStandardParameters, Capability::ParameterEnabledState,
 		       Capability::UserInterface});
 		profile.setCapability(Capability::MultiFrameRendering, api >= kOldestAfterEffectsApi);
 	} else if (applicationId == kPremiereProId) {

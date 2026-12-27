@@ -3,11 +3,13 @@
 // The sample plug-in, loaded from its bundle and driven through its exported entry points.
 #include "../minihost/AfterEffects.hpp"
 #include "../minihost/Memory.hpp"
+#include "../minihost/Panels.hpp"
 #include "../minihost/Pipl.hpp"
 #include "../minihost/Premiere.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <thread>
@@ -518,4 +520,65 @@ TEST_F(Soften, ADownsampledPremiereFrameBlursByTheSameShare)
 	gpu.downsample = 2;
 	check(instance.render(gpu), 1e-4f);
 #endif
+}
+
+// ---- user interface ---------------------------------------------------------------------------------
+
+TEST_F(Soften, TheCircleOverTheLayerSetsTheRadius)
+{
+	AppliedEffect effect(*plugin, layer());
+	View view;
+	view.zoom = 4;
+	view.origin = {200, 100};
+	Panel panel(effect, view);
+	const std::vector<Drawing> drawn = panel.draw();
+	const auto ring = std::find_if(drawn.begin(), drawn.end(), [](const Drawing& d) { return d.op == "stroke" && d.closed && d.runs[0].size() > 8 && d.color.red > 0.5f; });
+	ASSERT_NE(ring, drawn.end());
+	const Place center = panel.fromLayer({24, 16});
+	for (const Place& p : ring->runs[0]) {
+		ASSERT_NEAR(std::hypot(p.x - center.x, p.y - center.y), 40, 0.01);
+	}
+	EXPECT_FALSE(panel.click({center.x, center.y + 40}).handled()) << "only the handle takes a click";
+	EXPECT_EQ(panel.hover({center.x + 40, center.y}).cursor, PF_Cursor_FINGER_POINTER);
+	ASSERT_TRUE(panel.click({center.x + 40, center.y}).drags);
+	panel.drag({center.x + 60, center.y});
+	panel.drag({center.x, center.y + 20}, true);
+	EXPECT_EQ(effect.state.values[kRadius].u.fs_d.value, 5);
+	const Rendered frame = effect.render();
+	EXPECT_EQ(frame.result, (PixelRect{-5, -5, 53, 37}));
+}
+
+TEST_F(Soften, TheCurveInTheEffectControlsPanelSetsTheFalloff)
+{
+	EXPECT_TRUE(has(plugin->params[kFalloff].ui_flags, PF_PUI_CONTROL));
+	AppliedEffect effect(*plugin, layer());
+	View view;
+	view.window = PF_Window_EFFECT;
+	Panel panel(effect, view);
+	EXPECT_FALSE(panel.draw(kFalloff).empty());
+	const Place corner = panel.row(kFalloff);
+	// The plot is 64 high inside a margin of 8. The rim starts at 0.2, and the middle at 0.6.
+	const auto at = [&](double x, double weight) { return Place{corner.x + 8 + x * 184, corner.y + 72 - weight * 64}; };
+	ASSERT_TRUE(panel.click(at(1, 0.2), 1, PF_Mod_NONE, kFalloff).drags);
+	panel.drag(at(1, 0.5), true);
+	ASSERT_TRUE(panel.click(at(0.5, 0.75), 1, PF_Mod_NONE, kFalloff).drags);
+	panel.drag(at(0.5, 0.875), true);
+	Rendered frame = effect.render();
+	ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
+	EXPECT_LT(worst(frame.at(20, 12).premultiplied(), expected(20, 12, 10, 0.5, 2, false).premultiplied()), 2e-5f);
+	// A double click on the rim's handle brings its weight back.
+	panel.click(at(1, 0.5), 1, PF_Mod_NONE, kFalloff);
+	panel.drag(at(1, 0.5), true);
+	EXPECT_TRUE(panel.click(at(1, 0.5), 2, PF_Mod_NONE, kFalloff).handled());
+	frame = effect.render();
+	EXPECT_LT(worst(frame.at(20, 12).premultiplied(), expected(20, 12, 10, 0.2, 2, false).premultiplied()), 2e-5f);
+}
+
+TEST_F(Soften, PremiereProGetsNoControls)
+{
+	moveToPremiere();
+	EXPECT_EQ(plugin->panelEvents, 0);
+	EXPECT_FALSE(has(plugin->flags, PF_OutFlag_CUSTOM_UI));
+	EXPECT_FALSE(has(plugin->params[kFalloff].ui_flags, PF_PUI_CONTROL));
+	EXPECT_TRUE(has(plugin->params[kFalloff].ui_flags, PF_PUI_NO_ECW_UI));
 }

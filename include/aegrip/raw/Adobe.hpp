@@ -17,6 +17,8 @@
 #include <AE_EffectGPUSuites.h>
 #include <AE_EffectPixelFormat.h>
 #include <AE_EffectSuites.h>
+#include <AE_EffectUI.h>
 #include <AE_GeneralPlug.h>
 #include <AE_PluginData.h>
 #include <SPBasic.h>
+#include <adobesdk/DrawbotSuite.h>
