@@ -55,6 +55,9 @@ std::vector<Error> checkDescriptor(const EffectDescriptor& descriptor)
 	if (version.major > 127 || version.minor > 15 || version.bugfix > 15 || version.build > 511) {
 		problems.push_back(problem("a version field is above Adobe's limit of 127.15.15 build 511"));
 	}
+	if (descriptor.rendersOnGpu && descriptor.depth != DeepestDepth::Float) {
+		problems.push_back(problem("the effect renders on the GPU and does not render 32-bit float"));
+	}
 	return problems;
 }
 
@@ -80,8 +83,13 @@ EffectFlags deriveFlags(const EffectDescriptor& descriptor, const EffectFacts& f
 	flags.set(EffectFlag::UpdatesParameterUI, descriptor.updatesParameterUI);
 	flags.set(EffectFlag::OptionsDialog, descriptor.optionsDialog);
 	flags.set(EffectFlag::CustomUI, facts.hasCustomUI);
+	flags.set(EffectFlag::CollapsedTopics, facts.hasCollapsedTopic);
+	flags.set(EffectFlag::ExternalDependencies, descriptor.externalDependencies);
+	flags.set(EffectFlag::DynamicFlags, descriptor.dynamicFlags);
+	// Names, labels, and the text of an arbitrary value are UTF-8 throughout AEGrip.
+	flags.set(EffectFlag::Utf8Text);
 	// After Effects gives a GPU frame in 32-bit float only.
-	flags.set(EffectFlag::GpuFloat, facts.hasGpuPath && descriptor.depth == DeepestDepth::Float);
+	flags.set(EffectFlag::GpuFloat, descriptor.rendersOnGpu && descriptor.depth == DeepestDepth::Float);
 	return flags;
 }
 

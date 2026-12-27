@@ -16,7 +16,8 @@
 # compiles the emitted C++ against the vendored Slang prelude, defines the CPU entry, and embeds
 # the files as byte arrays. The plug-in names the kernel with AEGRIP_KERNEL(<kernel>) and
 # registers kernelRecordFor(...) with its catalog. The kernel files are also copied into the
-# bundle's Contents/Resources/Kernels/ when the target is a plug-in built by aegrip_add_plugin.
+# bundle's Contents/Resources/Kernels/ when the target has the property AEGRIP_BUNDLE_DIR. A plug-in
+# of aegrip_add_plugin embeds its kernels and copies no file.
 
 set(AEGRIP_SLANGC "" CACHE FILEPATH "The slangc executable; empty uses the checked-in kernel outputs")
 set(AEGRIP_NVCC "" CACHE FILEPATH "NVIDIA's nvcc, which compiles a kernel's emitted CUDA source to PTX; empty uses a checked-in .ptx when one exists")

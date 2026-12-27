@@ -107,11 +107,13 @@ instance handle that lives as long as the instance. Adobe does not.
 | `GET_EXTERNAL_DEPENDENCIES`, `COMPLETELY_GENERAL`, `QUERY_DYNAMIC_FLAGS` | A hook each | Main | — |
 | Audio selectors | None | — | Out of scope |
 
-- The bridge decodes a selector into a closed `Command` enum with typed arguments.
+- The bridge decodes a selector into a closed `Command` enum. `aegrip/raw/EntryArguments.hpp` gives an
+  author Adobe's own arguments.
 - Each entry point has one catch boundary. It turns an exception into an error code and a message for
   the host. A cancelled render returns the host's interrupt code and shows no message.
 - An unknown selector returns success without an action.
 - An author can see each command before the framework acts on it, through `Effect::command`.
+- A failure keeps the host's own error code where the host reported it. The message names the effect.
 
 ### 3.3 One declaration, and the PiPL
 
@@ -191,7 +193,9 @@ and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::
 | Results that can be computed again | Shared state, later the compute cache | No | — |
 
 - **Flat bytes only.** Sequence data in a host handle is a header and encoded bytes. The host may move
-  or copy it at any time (Q-ADOBE-ANY-011). The framework decodes it into the author's struct.
+  or copy it at any time (Q-ADOBE-ANY-011). The framework decodes it into the author's struct at each
+  command. A hook that changes the struct gets a new handle and a new render, because After Effects
+  copies the data to its render threads for that flag only.
 - **Versions.** The struct has a version, and `Instance::storedVersion` states the stored one.
 - **Unreadable data.** The effect starts with the default. The stored bytes stay until the author's code
   edits the data, so an older release does not destroy the data of a newer one.
@@ -200,7 +204,8 @@ and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::
   render clones.
 - **Shared state.** The instance ID is part of the sequence data. A duplicated layer starts with the
   same ID. An entry's key therefore includes a hash of the inputs, and a shared entry is correct for both
-  layers. The framework gives the duplicate its own ID at the first user change.
+  layers. The framework gives the duplicate its own ID at the first user change. A flag in
+  the data records that, and every copy the host saves starts without it.
 
 ### 3.6 Arbitrary data
 
@@ -273,7 +278,8 @@ Conversions are exact, and the frame number is derived.
 **GPU.** The kernel engine and the D-009 contract come from OfxGrip:
 
 - An effect that has a Slang kernel gets the CPU path, the After Effects GPU path, and the Premiere GPU
-  filter. The framework declares a GPU path only where every kernel has a build.
+  filter. The author states `rendersOnGpu`. `FrameKernel` runs the kernel's build for the frame's device,
+  and fails with a clear message where the kernel has none.
 - Metal serves both hosts on the Mac. CUDA and DirectX 12 follow on Windows.
 - GPU frames start at the top row, so the tile's `kGripTileRowsAscend` flag stays clear, as in FxGrip.
 - Metal has no 32-bit float texture format with BGRA order, and a kernel writes a texture. An embedded
@@ -282,7 +288,10 @@ Conversions are exact, and the frame number is derived.
 - The engine reads GPU frames in RGBA and BGRA order. An ARGB GPU frame fails, and no Adobe host has one.
 - `RenderFrame::bind` fills a dispatch from the frame. A kernel works with y up. Every image shares one
   space whose origin is the lower left corner of the effect's layer.
-- Work goes onto the host's queue. Device memory comes from the host's suite, as Adobe requires.
+- Work goes onto the host's queue. The engine's scratch memory comes from its own pool, not from the host's
+  device suite. A live run shows whether that matters (`Plan.md`, section 7).
+- After Effects allows its abort call on the render's own thread, and in its loop on the thread with index
+  0 (Guide). `RenderFrame::aborted` is safe everywhere: the other threads read the last answer.
 
 ### 3.8 User interface
 
@@ -342,7 +351,32 @@ class Soften final : public aegrip::Effect {
 AEGRIP_EFFECT(Soften)
 ```
 
-The names up to `render` are settled and tested. `AEGRIP_EFFECT` arrives with step 4.
+`plugins/Soften` holds the complete effect. `aegrip_add_plugin` builds the bundle:
+
+```cmake
+aegrip_add_plugin(NAME Soften
+  BUNDLE_ID org.belisoful.aegrip.soften
+  SOURCES SoftenEffect.cpp
+  KERNELS Soften.slang)
+```
+
+A kernel's generated files stand beside it, among them `Soften.cpp`. An effect's source therefore takes
+another name than its kernel.
+
+### 3.11 The mini host
+
+`tests/minihost` is a small host for tests. It loads a built bundle, reads its resource, and sends the
+commands through the exported entry point. It implements the callbacks and suites that the bridge uses,
+and it records each broken rule:
+
+- a handle that leaks, is freed twice, or is read after its lock ends. Memory moves when a lock ends
+- a parameter, a layer, an AEGP reference, or a suite that is not given back
+- a callback on a wrong thread
+- a write to a layer, to the padding of a row, or outside the result
+- a result that leaves the request or the largest result
+- sequence data that changes without a new render
+
+It follows Adobe's documentation. It cannot prove how After Effects behaves.
 
 ## 4. What an adapter is
 

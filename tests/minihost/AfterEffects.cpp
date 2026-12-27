@@ -1,0 +1,1240 @@
+// SPDX-License-Identifier: MIT
+// Copyright © 2026 Belisoful
+#include "AfterEffects.hpp"
+
+#include "Memory.hpp"
+
+#if defined(AEGRIP_HAS_METAL)
+#include <aegrip/gpu/MetalBackend.hpp>
+#endif
+
+#include <dlfcn.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+#include <thread>
+
+namespace minihost {
+
+namespace {
+
+constexpr std::uint8_t kUntouched = 0xA5;
+constexpr std::size_t kRowPadding = 16;
+
+/*! The thread's index in a loop of the host, or -1 outside one. */
+thread_local A_long loopIndex = -1;
+
+PixelRect fromHost(const PF_LRect& r)
+{
+	return {r.left, r.top, r.right, r.bottom};
+}
+
+PF_LRect toHost(const PixelRect& r)
+{
+	return {r.left, r.top, r.right, r.bottom};
+}
+
+// ---- worlds -----------------------------------------------------------------------------------------
+
+std::size_t pixelBytes(int bits)
+{
+	return static_cast<std::size_t>(bits) / 2;
+}
+
+/*! Adobe's software pixels hold alpha, red, green, and blue. A GPU frame holds blue, green, red, and
+    alpha as floats. */
+void encode(int bits, bool gpu, const PixelF& color, std::uint8_t* out)
+{
+	const float channels[4] = {gpu ? color.b : color.a, gpu ? color.g : color.r, gpu ? color.r : color.g, gpu ? color.a : color.b};
+	for (int c = 0; c < 4; ++c) {
+		if (bits == 8) {
+			out[c] = static_cast<std::uint8_t>(std::lround(channels[c] * 255.0f));
+		} else if (bits == 16) {
+			reinterpret_cast<std::uint16_t*>(out)[c] = static_cast<std::uint16_t>(std::lround(channels[c] * 32768.0f));
+		} else {
+			reinterpret_cast<float*>(out)[c] = channels[c];
+		}
+	}
+}
+
+PixelF decode(int bits, bool gpu, const std::uint8_t* in)
+{
+	float channels[4];
+	for (int c = 0; c < 4; ++c) {
+		channels[c] = bits == 8 ? static_cast<float>(in[c]) / 255.0f : bits == 16 ? static_cast<float>(reinterpret_cast<const std::uint16_t*>(in)[c]) / 32768.0f : reinterpret_cast<const float*>(in)[c];
+	}
+	return gpu ? PixelF{channels[2], channels[1], channels[0], channels[3]} : PixelF{channels[1], channels[2], channels[3], channels[0]};
+}
+
+/*! A frame of the host. Adobe's structure comes first, so its address leads back here. */
+struct World {
+	PF_EffectWorld world{};
+	Bytes bytes;
+	PixelRect bounds;
+	int bits{8};
+	bool gpu{false};
+#if defined(AEGRIP_HAS_METAL)
+	aegrip::metal::MetalBuffer buffer;
+#endif
+
+	World(int depth, bool onGpu, const PixelRect& place) : bounds(place), bits(depth), gpu(onGpu)
+	{
+		const std::size_t row = pixelBytes(bits) * static_cast<std::size_t>(bounds.width()) + kRowPadding;
+		bytes.assign(row * static_cast<std::size_t>(bounds.height()), kUntouched);
+		world.reserved0 = this;
+		world.world_flags = bits == 8 ? 0 : PF_WorldFlag_DEEP;
+		world.data = gpu ? nullptr : reinterpret_cast<PF_PixelPtr>(bytes.data());
+		world.rowbytes = static_cast<A_long>(row);
+		world.width = bounds.width();
+		world.height = bounds.height();
+		world.pix_aspect_ratio = {1, 1};
+		world.origin_x = bounds.left;
+		world.origin_y = bounds.top;
+	}
+	World(const World&) = delete;
+	World& operator=(const World&) = delete;
+
+	std::uint8_t* pixel(int x, int y)
+	{
+		return bytes.data() + static_cast<std::size_t>(y - bounds.top) * static_cast<std::size_t>(world.rowbytes) + static_cast<std::size_t>(x - bounds.left) * pixelBytes(bits);
+	}
+	/*! Puts the finished bytes where a GPU kernel finds them. */
+	void upload()
+	{
+#if defined(AEGRIP_HAS_METAL)
+		if (gpu) {
+			buffer = aegrip::metal::MetalContext::systemDefault()->newBuffer(bytes.size(), bytes.data());
+		}
+#endif
+	}
+	/*! Waits for the GPU and takes its result. */
+	void download()
+	{
+#if defined(AEGRIP_HAS_METAL)
+		if (gpu) {
+			if (!aegrip::metal::MetalContext::systemDefault()->waitIdle().ok()) {
+				broken("a command buffer on the host's queue failed");
+			}
+			std::memcpy(bytes.data(), buffer.contents(), bytes.size());
+		}
+#endif
+	}
+};
+
+World& worldOf(const PF_EffectWorld* world)
+{
+	return *static_cast<World*>(world->reserved0);
+}
+
+// ---- calls ------------------------------------------------------------------------------------------
+
+/*! A layer request and, in the render, its pixels. */
+struct LayerJob {
+	Checkout checkout;
+	const Picture* picture{nullptr};
+	PixelRect given;
+	std::unique_ptr<World> world;
+	Bytes before;
+	bool checkedIn{false};
+};
+
+struct Job {
+	const RenderSettings& settings;
+	PixelRect layer;
+	PixelRect requested;
+	std::map<A_long, LayerJob> layers;
+	std::unique_ptr<World> output;
+	PixelRect result;
+	Bytes dependencies;
+	std::vector<double> parameterTimes;
+	int abortCalls{0};
+	int bits{32};
+	bool gpu{false};
+};
+
+/*! What `effect_ref` points at during a command. */
+struct Call {
+	const Plugin* plugin{nullptr};
+	Plugin* setup{nullptr};
+	const Scene* scene{nullptr};
+	AppliedEffect* effect{nullptr};
+	Job* job{nullptr};
+	PF_Cmd command{PF_Cmd_ABOUT};
+	std::thread::id thread{std::this_thread::get_id()};
+	/*! The definitions the plug-in holds, with their parameters. */
+	std::map<const PF_ParamDef*, int> definitions;
+	std::set<const PF_ParamDef*> checkedOut;
+	int references{0};
+};
+
+Call& callOf(PF_ProgPtr reference, const char* function)
+{
+	static Call none;
+	if (reference == nullptr) {
+		broken(std::string(function) + " got no effect_ref");
+		return none;
+	}
+	Call& call = *reinterpret_cast<Call*>(reference);
+	if (std::string(function) != "abort" && call.thread != std::this_thread::get_id()) {
+		broken(std::string(function) + " was called on another thread than its command");
+	}
+	return call;
+}
+
+PF_Err checkoutParam(PF_ProgPtr reference, PF_ParamIndex index, A_long time, A_long step, A_u_long scale, PF_ParamDef* out)
+{
+	Call& call = callOf(reference, "checkout_param");
+	if (call.scene == nullptr || index < 0 || static_cast<std::size_t>(index) >= call.scene->values.size()) {
+		return PF_Err_INVALID_INDEX;
+	}
+	static_cast<void>(step);
+	if (scale == 0) {
+		broken("checkout_param got a time without a scale");
+	}
+	if (call.scene->values[static_cast<std::size_t>(index)].param_type == PF_Param_LAYER) {
+		broken("checkout_param got a layer; smart render has its own call for it");
+	}
+	const double seconds = static_cast<double>(time) / static_cast<double>(scale);
+	if (call.job != nullptr) {
+		call.job->parameterTimes.push_back(seconds);
+	}
+	call.definitions[out] = index;
+	call.checkedOut.insert(out);
+	return call.scene->valueAt(index, seconds, *out);
+}
+
+PF_Err checkinParam(PF_ProgPtr reference, PF_ParamDef* def)
+{
+	Call& call = callOf(reference, "checkin_param");
+	if (call.checkedOut.erase(def) == 0) {
+		broken("checkin_param got a definition that is not checked out");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	call.definitions.erase(def);
+	call.scene->release(*def);
+	return PF_Err_NONE;
+}
+
+PF_Err addParam(PF_ProgPtr reference, PF_ParamIndex index, PF_ParamDef* def)
+{
+	Call& call = callOf(reference, "add_param");
+	if (call.command != PF_Cmd_PARAMS_SETUP || index != -1) {
+		broken("add_param was called outside the parameter setup or with an index");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	for (const PF_ParamDef& other : call.setup->params) {
+		if (other.uu.id == def->uu.id) {
+			broken("two parameters have one ID");
+		}
+	}
+	const char* text = def->param_type == PF_Param_POPUP ? def->u.pd.u.PF_DEF_NAMESPTR
+		: def->param_type == PF_Param_CHECKBOX           ? def->u.bd.u.PF_DEF_NAMEPTR
+		: def->param_type == PF_Param_BUTTON             ? def->u.button_d.u.PF_DEF_NAMESPTR
+														 : "";
+	if (def->param_type == PF_Param_ARBITRARY_DATA) {
+		if (def->u.arb_d.dephault == nullptr || def->u.arb_d.value != nullptr) {
+			broken("an arbitrary parameter needs a default and no value");
+		}
+		if (!has(def->ui_flags, PF_PUI_CONTROL | PF_PUI_TOPIC | PF_PUI_NO_ECW_UI)) {
+			broken("an arbitrary parameter needs a control or the flag for none");
+		}
+	}
+	call.setup->params.push_back(*def);
+	call.setup->paramTexts.emplace_back(text == nullptr ? "" : text);
+	return PF_Err_NONE;
+}
+
+PF_Err abortCheck(PF_ProgPtr reference)
+{
+	Call& call = callOf(reference, "abort");
+	const bool mayAsk = loopIndex == 0 || (loopIndex == -1 && call.thread == std::this_thread::get_id());
+	if (!mayAsk || call.job == nullptr) {
+		broken("abort was called on a thread that may not call it");
+		return PF_Err_NONE;
+	}
+	const int limit = call.job->settings.cancelAfter;
+	return limit >= 0 && call.job->abortCalls++ >= limit ? PF_Interrupt_CANCEL : PF_Err_NONE;
+}
+
+// ---- smart render -----------------------------------------------------------------------------------
+
+PF_Err checkoutLayer(PF_ProgPtr reference, PF_ParamIndex index, A_long id, const PF_RenderRequest* request, A_long time, A_long, A_u_long scale, PF_CheckoutResult* out)
+{
+	Call& call = callOf(reference, "checkout_layer");
+	Job& job = *call.job;
+	*out = {};
+	if (id <= 0 || job.layers.count(id) != 0) {
+		broken("checkout_layer got an ID that is not positive or not new");
+	}
+	if (index != 0 && call.scene->values.at(static_cast<std::size_t>(index)).param_type != PF_Param_LAYER) {
+		broken("checkout_layer got a parameter that is no layer");
+		return PF_Err_INVALID_INDEX;
+	}
+	LayerJob& layer = job.layers[id];
+	layer.checkout = {index, id, fromHost(request->rect), static_cast<double>(time) / static_cast<double>(scale), *request};
+	const auto found = call.scene->layers.find(index);
+	if (found == call.scene->layers.end()) {
+		return PF_Err_NONE;
+	}
+	layer.picture = &found->second;
+	const PixelRect all{0, 0, (found->second.width + job.settings.downsampleX - 1) / job.settings.downsampleX, (found->second.height + job.settings.downsampleY - 1) / job.settings.downsampleY};
+	layer.given = all.intersect(layer.checkout.asked);
+	out->result_rect = toHost(layer.given);
+	out->max_result_rect = toHost(all);
+	out->par = job.settings.pixelAspect;
+	out->ref_width = found->second.width;
+	out->ref_height = found->second.height;
+	return PF_Err_NONE;
+}
+
+PF_Err mixGuid(PF_ProgPtr reference, A_u_long size, const void* bytes)
+{
+	Job& job = *callOf(reference, "GuidMixInPtr").job;
+	const auto* first = static_cast<const std::uint8_t*>(bytes);
+	job.dependencies.insert(job.dependencies.end(), first, first + size);
+	return PF_Err_NONE;
+}
+
+PF_Err checkoutPixels(PF_ProgPtr reference, A_long id, PF_EffectWorld** out)
+{
+	Job& job = *callOf(reference, "checkout_layer_pixels").job;
+	const auto found = job.layers.find(id);
+	if (found == job.layers.end() || found->second.world != nullptr) {
+		broken("checkout_layer_pixels got an ID that is unknown or already used");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	LayerJob& layer = found->second;
+	*out = nullptr;
+	if (layer.given.empty()) {
+		return PF_Err_NONE;
+	}
+	layer.world = std::make_unique<World>(job.bits, job.gpu, layer.given.grownBy(job.settings.margin));
+	for (int y = layer.world->bounds.top; y < layer.world->bounds.bottom; ++y) {
+		for (int x = layer.world->bounds.left; x < layer.world->bounds.right; ++x) {
+			const double fullX = (x + 0.5) * job.settings.downsampleX;
+			const double fullY = (y + 0.5) * job.settings.downsampleY;
+			const bool inside = fullX >= 0 && fullY >= 0 && fullX < layer.picture->width && fullY < layer.picture->height;
+			encode(job.bits, job.gpu, inside ? layer.picture->color(fullX, fullY, layer.checkout.seconds) : PixelF{}, layer.world->pixel(x, y));
+		}
+	}
+	layer.before = layer.world->bytes;
+	layer.world->upload();
+	*out = &layer.world->world;
+	return PF_Err_NONE;
+}
+
+PF_Err checkinPixels(PF_ProgPtr reference, A_long id)
+{
+	Job& job = *callOf(reference, "checkin_layer_pixels").job;
+	const auto found = job.layers.find(id);
+	if (found == job.layers.end() || found->second.checkedIn) {
+		broken("checkin_layer_pixels got an ID that is not checked out");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	LayerJob& layer = found->second;
+	layer.checkedIn = true;
+	if (layer.world != nullptr) {
+		layer.world->download();
+		if (layer.world->bytes != layer.before) {
+			broken("the render wrote to a layer");
+		}
+	}
+	return PF_Err_NONE;
+}
+
+PF_Err checkoutOutput(PF_ProgPtr reference, PF_EffectWorld** out)
+{
+	Job& job = *callOf(reference, "checkout_output").job;
+	const bool hasLayer = job.layers.empty() || std::any_of(job.layers.begin(), job.layers.end(), [](const auto& entry) { return entry.second.world != nullptr || entry.second.given.empty(); });
+	if (!hasLayer || job.output != nullptr) {
+		broken("checkout_output was called before a layer or twice");
+	}
+	job.output = std::make_unique<World>(job.bits, job.gpu, job.result.grownBy(job.settings.margin));
+	job.output->upload();
+	*out = &job.output->world;
+	return PF_Err_NONE;
+}
+
+// ---- suites -----------------------------------------------------------------------------------------
+
+PF_Err pixelFormat(const PF_EffectWorld* world, PF_PixelFormat* out)
+{
+	const World& host = worldOf(world);
+	*out = host.gpu ? PF_PixelFormat_GPU_BGRA128 : host.bits == 8 ? PF_PixelFormat_ARGB32 : host.bits == 16 ? PF_PixelFormat_ARGB64 : PF_PixelFormat_ARGB128;
+	return PF_Err_NONE;
+}
+
+/*! Runs the work on threads of the host. The calling thread only waits. */
+PF_Err iterateGeneric(A_long count, void* context, PF_Err (*work)(void*, A_long, A_long, A_long))
+{
+	std::atomic<A_long> next{0};
+	std::atomic<PF_Err> error{PF_Err_NONE};
+	std::vector<std::thread> threads;
+	for (A_long thread = 0; thread < std::min<A_long>(count, 4); ++thread) {
+		threads.emplace_back([&, thread] {
+			loopIndex = thread;
+			for (A_long i = next++; i < count && error == PF_Err_NONE; i = next++) {
+				if (const PF_Err failed = work(context, thread, i, count)) {
+					error = failed;
+				}
+			}
+		});
+	}
+	for (std::thread& thread : threads) {
+		thread.join();
+	}
+	return error;
+}
+
+int parameterOf(Call& call, const PF_ParamDef* def)
+{
+	const auto found = call.definitions.find(def);
+	if (found == call.definitions.end()) {
+		broken("a suite got a definition that is not the host's");
+		return 0;
+	}
+	return found->second;
+}
+
+PF_Err exactColor(PF_ProgPtr reference, const PF_ParamDef* def, PF_PixelFloat* out)
+{
+	Call& call = callOf(reference, "PF_GetFloatingPointColorFromColorDef");
+	const auto exact = call.scene->colors.find(parameterOf(call, def));
+	const auto& color = def->u.cd.value;
+	*out = exact != call.scene->colors.end() ? exact->second : PF_PixelFloat{1.0f, static_cast<float>(color.red) / 255.0f, static_cast<float>(color.green) / 255.0f, static_cast<float>(color.blue) / 255.0f};
+	return PF_Err_NONE;
+}
+
+PF_Err exactPoint(PF_ProgPtr reference, const PF_ParamDef* def, A_FloatPoint* out)
+{
+	parameterOf(callOf(reference, "PF_GetFloatingPointValueFromPointDef"), def);
+	*out = {def->u.td.x_value / 65536.0, def->u.td.y_value / 65536.0};
+	return PF_Err_NONE;
+}
+
+PF_Err exactAngle(PF_ProgPtr reference, const PF_ParamDef* def, A_FpLong* out)
+{
+	parameterOf(callOf(reference, "PF_GetFloatingPointValueFromAngleDef"), def);
+	*out = def->u.ad.value / 65536.0;
+	return PF_Err_NONE;
+}
+
+PF_Err updateParamUI(PF_ProgPtr reference, PF_ParamIndex index, const PF_ParamDef* def)
+{
+	Call& call = callOf(reference, "PF_UpdateParamUI");
+	if (call.effect == nullptr || (call.command != PF_Cmd_UPDATE_PARAMS_UI && call.command != PF_Cmd_USER_CHANGED_PARAM)) {
+		broken("PF_UpdateParamUI was called outside a command of the user interface");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	if (index < 1 || call.definitions.count(def) != 0) {
+		broken("PF_UpdateParamUI got the input layer or the host's own definition");
+	}
+	PF_ParamDef& shown = call.effect->state.values.at(static_cast<std::size_t>(index));
+	shown.ui_flags = def->ui_flags;
+	std::memcpy(shown.PF_DEF_NAME, def->PF_DEF_NAME, sizeof shown.PF_DEF_NAME);
+	call.effect->shown[index] = shown;
+	return PF_Err_NONE;
+}
+
+PF_Err constSequence(PF_ProgPtr reference, PF_ConstHandle* out)
+{
+	const Call& call = callOf(reference, "PF_GetConstSequenceData");
+	const bool flat = call.job != nullptr && call.job->settings.flatSequence;
+	*out = const_cast<PF_ConstHandle>(reinterpret_cast<void**>(flat ? call.scene->flatSequence : call.scene->sequence));
+	return PF_Err_NONE;
+}
+
+#if defined(AEGRIP_HAS_METAL)
+
+PF_Err gpuDevice(PF_ProgPtr, A_u_long, PF_GPUDeviceInfo* out)
+{
+	const auto context = aegrip::metal::MetalContext::systemDefault();
+	*out = {};
+	out->device_framework = PF_GPU_Framework_METAL;
+	out->compatibleB = TRUE;
+	out->devicePV = context->device();
+	out->command_queuePV = context->queue();
+	return PF_Err_NONE;
+}
+
+PF_Err gpuData(PF_ProgPtr, PF_EffectWorld* world, void** out)
+{
+	*out = worldOf(world).buffer.handle();
+	return PF_Err_NONE;
+}
+
+#endif
+
+/*! A reference the plug-in has to free. */
+struct Reference {
+	Call* call;
+	int index;
+};
+
+A_Err registerPlugin(AEGP_GlobalRefcon, const A_char* name, AEGP_PluginID* out)
+{
+	*out = 77;
+	static_cast<void>(name);
+	return A_Err_NONE;
+}
+
+A_Err effectReference(AEGP_PluginID plugin, PF_ProgPtr reference, AEGP_EffectRefH* out)
+{
+	Call& call = callOf(reference, "AEGP_GetNewEffectForEffect");
+	if (plugin != 77 || call.effect == nullptr) {
+		broken("an AEGP suite got a wrong plug-in ID or no effect");
+	}
+	++call.references;
+	*out = reinterpret_cast<AEGP_EffectRefH>(new Reference{&call, 0});
+	return A_Err_NONE;
+}
+
+A_Err streamReference(AEGP_PluginID, AEGP_EffectRefH effect, PF_ParamIndex index, AEGP_StreamRefH* out)
+{
+	Call* call = reinterpret_cast<Reference*>(effect)->call;
+	++call->references;
+	*out = reinterpret_cast<AEGP_StreamRefH>(new Reference{call, index});
+	return A_Err_NONE;
+}
+
+template <typename Handle>
+A_Err freeReference(Handle handle)
+{
+	auto* reference = reinterpret_cast<Reference*>(handle);
+	--reference->call->references;
+	delete reference;
+	return A_Err_NONE;
+}
+
+A_Err streamFlags(AEGP_StreamRefH stream, AEGP_DynStreamFlags* out)
+{
+	const auto& reference = *reinterpret_cast<const Reference*>(stream);
+	*out = reference.call->effect->hidden.count(reference.index) != 0 ? AEGP_DynStreamFlag_HIDDEN : 0;
+	return A_Err_NONE;
+}
+
+A_Err setStreamFlag(AEGP_StreamRefH stream, AEGP_DynStreamFlags flag, A_Boolean undoable, A_Boolean on)
+{
+	const auto& reference = *reinterpret_cast<const Reference*>(stream);
+	if (flag != AEGP_DynStreamFlag_HIDDEN || undoable != FALSE) {
+		broken("AEGP_SetDynamicStreamFlag got another flag than hidden, or an undoable change");
+	}
+	std::set<int>& hidden = reference.call->effect->hidden;
+	if ((hidden.count(reference.index) != 0) == (on != FALSE)) {
+		broken("AEGP_SetDynamicStreamFlag changed nothing");
+	}
+	if (on != FALSE) {
+		hidden.insert(reference.index);
+	} else {
+		hidden.erase(reference.index);
+	}
+	return A_Err_NONE;
+}
+
+std::atomic<int> suitesHeld{0};
+const Options* suiteOptions = nullptr;
+
+using SuiteTable = std::map<std::pair<std::string, int>, const void*>;
+
+const SuiteTable& suites()
+{
+	static const auto make = [](auto suite, const auto& fill) {
+		fill(suite);
+		return new decltype(suite)(suite);
+	};
+	static const SuiteTable table{
+		{{kPFWorldSuite, 2}, make(PF_WorldSuite2{}, [](auto& s) { s.PF_GetPixelFormat = &pixelFormat; })},
+		{{kPFIterate8Suite, 2}, make(PF_Iterate8Suite2{}, [](auto& s) { s.iterate_generic = &iterateGeneric; })},
+		{{kPFColorParamSuite, 1}, make(PF_ColorParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointColorFromColorDef = &exactColor; })},
+		{{kPFPointParamSuite, 1}, make(PF_PointParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromPointDef = &exactPoint; })},
+		{{kPFAngleParamSuite, 1}, make(PF_AngleParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromAngleDef = &exactAngle; })},
+		{{kPFParamUtilsSuite, 3}, make(PF_ParamUtilsSuite3{}, [](auto& s) { s.PF_UpdateParamUI = &updateParamUI; })},
+		{{kPFEffectSequenceDataSuite, 1}, make(PF_EffectSequenceDataSuite1{}, [](auto& s) { s.PF_GetConstSequenceData = &constSequence; })},
+#if defined(AEGRIP_HAS_METAL)
+		{{kPFGPUDeviceSuite, 1}, make(PF_GPUDeviceSuite1{}, [](auto& s) {
+			 s.GetDeviceInfo = &gpuDevice;
+			 s.GetGPUWorldData = &gpuData;
+		 })},
+#endif
+		{{kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6}, make(AEGP_UtilitySuite6{}, [](auto& s) { s.AEGP_RegisterWithAEGP = &registerPlugin; })},
+		{{kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1}, make(AEGP_PFInterfaceSuite1{}, [](auto& s) { s.AEGP_GetNewEffectForEffect = &effectReference; })},
+		{{kAEGPEffectSuite, kAEGPEffectSuiteVersion4}, make(AEGP_EffectSuite4{}, [](auto& s) { s.AEGP_DisposeEffect = &freeReference<AEGP_EffectRefH>; })},
+		{{kAEGPStreamSuite, kAEGPStreamSuiteVersion5}, make(AEGP_StreamSuite5{}, [](auto& s) {
+			 s.AEGP_GetNewEffectStreamByIndex = &streamReference;
+			 s.AEGP_DisposeStream = &freeReference<AEGP_StreamRefH>;
+		 })},
+		{{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4}, make(AEGP_DynamicStreamSuite4{}, [](auto& s) {
+			 s.AEGP_GetDynamicStreamFlags = &streamFlags;
+			 s.AEGP_SetDynamicStreamFlag = &setStreamFlag;
+		 })},
+	};
+	return table;
+}
+
+SPErr acquireSuite(const char* name, int32 version, const void** out)
+{
+	const auto found = suites().find({name, version});
+	if (found == suites().end() || suiteOptions->missingSuites.count(name) != 0) {
+		*out = nullptr;
+		return kSPSuiteNotFoundError;
+	}
+	++suitesHeld;
+	*out = found->second;
+	return kSPNoError;
+}
+
+SPErr releaseSuite(const char*, int32)
+{
+	--suitesHeld;
+	return kSPNoError;
+}
+
+/*! The arguments of a command, as the host fills them in. */
+struct Arguments {
+	PF_InData in{};
+	PF_OutData out{};
+	_PF_UtilCallbacks utils{handleFunctions()};
+	SPBasicSuite basic{};
+
+	explicit Arguments(Call& call)
+	{
+		const Options& options = call.plugin->options();
+		basic.AcquireSuite = &acquireSuite;
+		basic.ReleaseSuite = &releaseSuite;
+		in.inter.checkout_param = &checkoutParam;
+		in.inter.checkin_param = &checkinParam;
+		in.inter.add_param = &addParam;
+		in.inter.abort = &abortCheck;
+		in.utils = &utils;
+		in.effect_ref = reinterpret_cast<PF_ProgPtr>(&call);
+		in.quality = PF_Quality_HI;
+		in.version = options.version;
+		in.appl_id = options.application;
+		in.num_params = static_cast<A_long>(call.plugin->params.size());
+		in.time_step = in.local_time_step = 1001;
+		in.time_scale = 24000;
+		in.total_time = 240240;
+		in.downsample_x = in.downsample_y = in.pixel_aspect_ratio = {1, 1};
+		in.pica_basicP = &basic;
+		if (call.scene != nullptr && call.scene->layers.count(0) != 0) {
+			in.width = call.scene->layers.at(0).width;
+			in.height = call.scene->layers.at(0).height;
+		}
+	}
+};
+
+/*! What every command has to leave behind. */
+void checkAfter(const Call& call)
+{
+	if (!call.checkedOut.empty()) {
+		broken("a parameter was not checked in");
+	}
+	if (call.references != 0) {
+		broken("an AEGP reference was not freed");
+	}
+}
+
+std::string messageOf(const PF_OutData& out)
+{
+	return {out.return_msg, strnlen(out.return_msg, sizeof out.return_msg)};
+}
+
+}  // namespace
+
+// ---- Plugin -----------------------------------------------------------------------------------------
+
+Plugin::Plugin(EntryPoint entry, Options options) : entry_(std::move(entry)), options_(std::move(options))
+{
+	suiteOptions = &options_;
+}
+
+Plugin::~Plugin()
+{
+	tearDown();
+}
+
+std::int32_t Plugin::call(PF_Cmd command, PF_InData& in, PF_OutData& out, PF_ParamDef** definitions, void* extra) const
+{
+	return entry_(static_cast<std::int32_t>(command), &in, &out, reinterpret_cast<void**>(definitions), nullptr, extra);
+}
+
+PF_Err Plugin::send(PF_Cmd command, void* extra)
+{
+	Call context;
+	context.plugin = this;
+	context.setup = this;
+	context.command = command;
+	Arguments arguments(context);
+	const PF_Err error = call(command, arguments.in, arguments.out, nullptr, extra);
+	message = messageOf(arguments.out);
+	lastFlags = arguments.out.out_flags;
+	if (command == PF_Cmd_GLOBAL_SETUP) {
+		flags = arguments.out.out_flags;
+		flags2 = arguments.out.out_flags2;
+		version = arguments.out.my_version;
+	}
+	if (command == PF_Cmd_GPU_DEVICE_SETUP && !has(arguments.out.out_flags2, PF_OutFlag2_SUPPORTS_GPU_RENDER_F32)) {
+		static_cast<PF_GPUDeviceSetupExtra*>(extra)->output->gpu_data = nullptr;
+	}
+	if (command == PF_Cmd_PARAMS_SETUP && error == PF_Err_NONE && arguments.out.num_params != static_cast<A_long>(params.size())) {
+		broken("num_params differs from the number of parameters");
+	}
+	checkAfter(context);
+	return error;
+}
+
+PF_Err Plugin::setUp()
+{
+	if (const PF_Err error = send(PF_Cmd_GLOBAL_SETUP)) {
+		return error;
+	}
+	isSetUp_ = true;
+	PF_ParamDef input{};
+	input.param_type = PF_Param_LAYER;
+	params.push_back(input);
+	paramTexts.emplace_back();
+	return send(PF_Cmd_PARAMS_SETUP);
+}
+
+PF_Err Plugin::tearDown()
+{
+	if (!isSetUp_) {
+		return PF_Err_NONE;
+	}
+	isSetUp_ = false;
+	tearDownGpu();
+	for (std::size_t i = 0; i < params.size(); ++i) {
+		if (params[i].param_type == PF_Param_ARBITRARY_DATA) {
+			Arbitrary(*this, static_cast<int>(i)).dispose(params[i].u.arb_d.dephault);
+		}
+	}
+	const PF_Err error = send(PF_Cmd_GLOBAL_SETDOWN);
+	if (suitesHeld != 0) {
+		broken("a suite was not released");
+		suitesHeld = 0;
+	}
+	return error;
+}
+
+bool Plugin::setUpGpu()
+{
+#if defined(AEGRIP_HAS_METAL)
+	if (aegrip::metal::MetalContext::systemDefault() == nullptr) {
+		return false;
+	}
+	PF_GPUDeviceSetupInput input{PF_GPU_Framework_METAL, 0};
+	PF_GPUDeviceSetupOutput output{};
+	PF_GPUDeviceSetupExtra extra{&input, &output};
+	if (send(PF_Cmd_GPU_DEVICE_SETUP, &extra) == PF_Err_NONE) {
+		gpuData = output.gpu_data;
+	}
+#endif
+	return gpuData != nullptr;
+}
+
+void Plugin::tearDownGpu()
+{
+	if (gpuData != nullptr) {
+		PF_GPUDeviceSetdownInput input{std::exchange(gpuData, nullptr), PF_GPU_Framework_METAL, 0};
+		PF_GPUDeviceSetdownExtra extra{&input};
+		send(PF_Cmd_GPU_DEVICE_SETDOWN, &extra);
+	}
+}
+
+// ---- Scene ------------------------------------------------------------------------------------------
+
+Scene::~Scene()
+{
+	for (std::size_t i = 0; i < values.size(); ++i) {
+		release(values[i]);
+	}
+	for (const auto& [index, key] : secondKeys) {
+		Arbitrary(plugin_, index).dispose(key);
+	}
+	if (sequence != nullptr) {
+		Call context;
+		context.plugin = &plugin_;
+		context.scene = this;
+		context.command = PF_Cmd_SEQUENCE_SETDOWN;
+		Arguments arguments(context);
+		arguments.in.sequence_data = arguments.out.sequence_data = sequence;
+		plugin_.call(PF_Cmd_SEQUENCE_SETDOWN, arguments.in, arguments.out, nullptr, nullptr);
+		if (arguments.out.sequence_data != nullptr) {
+			broken("the sequence setdown left the data");
+		}
+	}
+	if (flatSequence != nullptr) {
+		dispose(flatSequence);
+	}
+}
+
+PF_Err Scene::valueAt(int index, double seconds, PF_ParamDef& out) const
+{
+	out = values.at(static_cast<std::size_t>(index));
+	if (out.param_type == PF_Param_ARBITRARY_DATA) {
+		const Arbitrary arbitrary(plugin_, index);
+		const auto second = secondKeys.find(index);
+		out.u.arb_d.value = second == secondKeys.end() ? arbitrary.copy(out.u.arb_d.value) : arbitrary.interpolate(out.u.arb_d.value, second->second, std::clamp(seconds, 0.0, 1.0));
+		return PF_Err_NONE;
+	}
+	const auto moving = animated.find(index);
+	if (moving != animated.end()) {
+		moving->second(seconds, out);
+	}
+	return PF_Err_NONE;
+}
+
+void Scene::release(PF_ParamDef& def) const
+{
+	if (def.param_type != PF_Param_ARBITRARY_DATA) {
+		return;
+	}
+	for (std::size_t i = 0; i < plugin_.params.size(); ++i) {
+		if (plugin_.params[i].param_type == PF_Param_ARBITRARY_DATA && plugin_.params[i].u.arb_d.id == def.u.arb_d.id) {
+			Arbitrary(plugin_, static_cast<int>(i)).dispose(def.u.arb_d.value);
+			def.u.arb_d.value = nullptr;
+			return;
+		}
+	}
+}
+
+Rendered Scene::render(const RenderSettings& settings) const
+{
+	const Picture& input = layers.at(0);
+	Job job{settings, {}, {}, {}, {}, {}, {}, {}};
+	job.layer = {0, 0, (input.width + settings.downsampleX - 1) / settings.downsampleX, (input.height + settings.downsampleY - 1) / settings.downsampleY};
+	job.requested = settings.requested.value_or(job.layer.grownBy(64));
+	job.bits = settings.bits;
+	job.gpu = settings.gpu && plugin_.gpuData != nullptr;
+
+	Call context;
+	context.plugin = &plugin_;
+	context.scene = this;
+	context.job = &job;
+	const auto prepare = [&](Arguments& arguments) {
+		PF_InData& in = arguments.in;
+		in.quality = settings.quality;
+		in.current_time = settings.time;
+		in.time_step = in.local_time_step = settings.timeStep;
+		in.time_scale = settings.timeScale;
+		in.field = settings.field;
+		in.downsample_x = {1, static_cast<A_u_long>(settings.downsampleX)};
+		in.downsample_y = {1, static_cast<A_u_long>(settings.downsampleY)};
+		in.pixel_aspect_ratio = settings.pixelAspect;
+		in.sequence_data = settings.sequenceSuite ? nullptr : settings.flatSequence ? flatSequence : sequence;
+	};
+
+	Rendered out;
+	PF_PreRenderInput preInput{};
+	preInput.output_request.rect = toHost(job.requested);
+	preInput.output_request.field = settings.field;
+	preInput.output_request.channel_mask = PF_ChannelMask_ARGB;
+	preInput.bitdepth = static_cast<short>(settings.bits);
+	PF_PreRenderCallbacks preCallbacks{&checkoutLayer, &mixGuid};
+	PF_PreRenderOutput preOutput{};
+	const auto forget = [&preOutput] {
+		if (preOutput.pre_render_data != nullptr) {
+			preOutput.delete_pre_render_data_func(preOutput.pre_render_data);
+		}
+		preOutput = {};
+	};
+	// The host asks for the GPU first, and again for the CPU when the effect does not take the frame.
+	for (;;) {
+		job.layers.clear();
+		job.dependencies.clear();
+		job.parameterTimes.clear();
+		preInput.gpu_data = job.gpu ? plugin_.gpuData : nullptr;
+		preInput.what_gpu = job.gpu ? PF_GPU_Framework_METAL : PF_GPU_Framework_NONE;
+		PF_PreRenderExtra extra{&preInput, &preOutput, &preCallbacks};
+		context.command = PF_Cmd_SMART_PRE_RENDER;
+		Arguments arguments(context);
+		prepare(arguments);
+		out.preRenderError = plugin_.call(PF_Cmd_SMART_PRE_RENDER, arguments.in, arguments.out, nullptr, &extra);
+		out.message = messageOf(arguments.out);
+		checkAfter(context);
+		if (out.preRenderError != PF_Err_NONE || !job.gpu || has(preOutput.flags, PF_RenderOutputFlag_GPU_RENDER_POSSIBLE)) {
+			break;
+		}
+		forget();
+		job.gpu = false;
+	}
+	for (const auto& [id, layer] : job.layers) {
+		out.checkouts.push_back(layer.checkout);
+	}
+	out.dependencies = job.dependencies;
+	out.parameterTimes = job.parameterTimes;
+	out.gpu = job.gpu;
+	if (out.preRenderError != PF_Err_NONE) {
+		forget();
+		return out;
+	}
+	job.result = fromHost(preOutput.result_rect);
+	out.result = job.result;
+	out.largest = fromHost(preOutput.max_result_rect);
+	out.width = job.result.width();
+	if (!job.requested.contains(job.result) || !out.largest.contains(job.result)) {
+		broken("the result leaves the request or the largest result");
+	}
+	if (job.result.empty()) {
+		forget();
+		return out;
+	}
+
+	PF_SmartRenderInput renderInput{};
+	renderInput.output_request = preInput.output_request;
+	renderInput.bitdepth = preInput.bitdepth;
+	renderInput.pre_render_data = preOutput.pre_render_data;
+	renderInput.gpu_data = preInput.gpu_data;
+	renderInput.what_gpu = preInput.what_gpu;
+	PF_SmartRenderCallbacks renderCallbacks{&checkoutPixels, &checkinPixels, &checkoutOutput};
+	PF_SmartRenderExtra extra{&renderInput, &renderCallbacks};
+	context.command = job.gpu ? PF_Cmd_SMART_RENDER_GPU : PF_Cmd_SMART_RENDER;
+	Arguments arguments(context);
+	prepare(arguments);
+	out.error = plugin_.call(context.command, arguments.in, arguments.out, nullptr, &extra);
+	out.message = messageOf(arguments.out);
+	checkAfter(context);
+	forget();
+	for (const auto& [id, layer] : job.layers) {
+		if (layer.world != nullptr && !layer.checkedIn) {
+			broken("a layer's pixels were not checked in");
+		}
+	}
+	if (job.output == nullptr) {
+		return out;
+	}
+	World& frame = *job.output;
+	frame.download();
+	for (int y = job.result.top; y < job.result.bottom; ++y) {
+		for (int x = job.result.left; x < job.result.right; ++x) {
+			std::uint8_t* pixel = frame.pixel(x, y);
+			out.pixels.push_back(decode(frame.bits, frame.gpu, pixel));
+			std::memset(pixel, kUntouched, pixelBytes(frame.bits));
+		}
+	}
+	if (std::any_of(frame.bytes.begin(), frame.bytes.end(), [](std::uint8_t byte) { return byte != kUntouched; })) {
+		broken("the render wrote outside its result");
+	}
+	return out;
+}
+
+bool Rendered::operator==(const Rendered& other) const
+{
+	return error == other.error && result == other.result && std::equal(pixels.begin(), pixels.end(), other.pixels.begin(), other.pixels.end(), [](const PixelF& a, const PixelF& b) {
+		return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+	});
+}
+
+// ---- AppliedEffect ----------------------------------------------------------------------------------
+
+AppliedEffect::AppliedEffect(const Plugin& plugin, Picture layer) : state(plugin), plugin_(plugin)
+{
+	state.layers[0] = std::move(layer);
+	for (std::size_t i = 0; i < plugin.params.size(); ++i) {
+		PF_ParamDef def = plugin.params[i];
+		if (def.param_type == PF_Param_ARBITRARY_DATA) {
+			def.u.arb_d.value = Arbitrary(plugin, static_cast<int>(i)).copy(def.u.arb_d.dephault);
+		}
+		// The defaults of a point are percent of the layer, and its values are pixels.
+		if (def.param_type == PF_Param_POINT) {
+			def.u.td.x_value = static_cast<PF_Fixed>(def.u.td.x_dephault / 100 * state.layers[0].width);
+			def.u.td.y_value = static_cast<PF_Fixed>(def.u.td.y_dephault / 100 * state.layers[0].height);
+		}
+		state.values.push_back(def);
+	}
+	send(PF_Cmd_SEQUENCE_SETUP);
+}
+
+AppliedEffect::AppliedEffect(const Plugin& plugin, Picture layer, const Bytes& saved) : AppliedEffect(plugin, std::move(layer))
+{
+	if (state.sequence != nullptr) {
+		send(PF_Cmd_SEQUENCE_SETDOWN);
+	}
+	state.sequence = newHandle(saved, 8);
+	send(PF_Cmd_SEQUENCE_RESETUP);
+}
+
+AppliedEffect::~AppliedEffect() = default;
+
+PF_Err AppliedEffect::send(PF_Cmd command, void* extra)
+{
+	Call context;
+	context.plugin = &plugin_;
+	context.scene = &state;
+	context.effect = this;
+	context.command = command;
+	Arguments arguments(context);
+	std::vector<PF_ParamDef> definitions;
+	std::vector<PF_ParamDef*> pointers;
+	if (command == PF_Cmd_USER_CHANGED_PARAM || command == PF_Cmd_UPDATE_PARAMS_UI || command == PF_Cmd_DO_DIALOG) {
+		definitions = state.values;
+		for (std::size_t i = 0; i < definitions.size(); ++i) {
+			definitions[i].uu.change_flags = PF_ChangeFlag_NONE;
+			pointers.push_back(&definitions[i]);
+			context.definitions[&definitions[i]] = static_cast<int>(i);
+		}
+	}
+	const Bytes before = state.sequence == nullptr ? Bytes{} : bytesOf(state.sequence);
+	arguments.in.sequence_data = state.sequence;
+	// A stale pointer here crashes After Effects, so the command has to replace it.
+	int stale = 0;
+	arguments.out.sequence_data = command == PF_Cmd_GET_FLATTENED_SEQUENCE_DATA ? reinterpret_cast<PF_Handle>(&stale) : state.sequence;
+	const PF_Err error = plugin_.call(command, arguments.in, arguments.out, pointers.empty() ? nullptr : pointers.data(), extra);
+	message = messageOf(arguments.out);
+	lastFlags = arguments.out.out_flags;
+	lastFlags2 = arguments.out.out_flags2;
+	checkAfter(context);
+	if (command == PF_Cmd_GET_FLATTENED_SEQUENCE_DATA) {
+		if (arguments.out.sequence_data == reinterpret_cast<PF_Handle>(&stale)) {
+			broken("GET_FLATTENED_SEQUENCE_DATA left the output as it was");
+			return error;
+		}
+		renderData_.clear();
+		if (arguments.out.sequence_data != nullptr) {
+			renderData_ = bytesOf(arguments.out.sequence_data);
+			dispose(arguments.out.sequence_data);
+		}
+		return error;
+	}
+	state.sequence = arguments.out.sequence_data;
+	for (std::size_t i = 0; i < definitions.size(); ++i) {
+		if ((definitions[i].uu.change_flags & PF_ChangeFlag_CHANGED_VALUE) != 0) {
+			state.values[i].u = definitions[i].u;
+			state.colors.erase(static_cast<int>(i));
+		}
+	}
+	const bool rerender = has(lastFlags, PF_OutFlag_FORCE_RERENDER);
+	const bool isSetup = command == PF_Cmd_SEQUENCE_SETUP || command == PF_Cmd_SEQUENCE_RESETUP || command == PF_Cmd_SEQUENCE_FLATTEN || command == PF_Cmd_SEQUENCE_SETDOWN;
+	renderDataIsOld_ = renderDataIsOld_ || rerender || isSetup;
+	if (!isSetup && !rerender && state.sequence != nullptr && bytesOf(state.sequence) != before) {
+		broken("the sequence data changed without FORCE_RERENDER, so the render threads keep the old one");
+	}
+	return error;
+}
+
+Bytes AppliedEffect::save()
+{
+	const Bytes kept = std::exchange(renderData_, {});
+	send(PF_Cmd_GET_FLATTENED_SEQUENCE_DATA);
+	return std::exchange(renderData_, kept);
+}
+
+Bytes AppliedEffect::flatten()
+{
+	send(PF_Cmd_SEQUENCE_FLATTEN);
+	const Bytes saved = state.sequence == nullptr ? Bytes{} : bytesOf(state.sequence);
+	send(PF_Cmd_SEQUENCE_RESETUP);
+	return saved;
+}
+
+PF_Err AppliedEffect::change(int index, const std::function<void(PF_ParamDef&)>& edit)
+{
+	PF_ParamDef& def = state.values.at(static_cast<std::size_t>(index));
+	if (edit) {
+		edit(def);
+	}
+	if (!has(def.flags, PF_ParamFlag_SUPERVISE)) {
+		return PF_Err_NONE;
+	}
+	PF_UserChangedParamExtra extra{};
+	extra.param_index = index;
+	return send(PF_Cmd_USER_CHANGED_PARAM, &extra);
+}
+
+PF_Err AppliedEffect::updateUI()
+{
+	return !has(plugin_.flags, PF_OutFlag_SEND_UPDATE_PARAMS_UI) ? PF_Err_NONE : send(PF_Cmd_UPDATE_PARAMS_UI);
+}
+
+std::shared_ptr<const Scene> AppliedEffect::scene()
+{
+	if (renderDataIsOld_) {
+		send(PF_Cmd_GET_FLATTENED_SEQUENCE_DATA);
+		renderDataIsOld_ = false;
+		++renderCopies;
+	}
+	auto copy = std::make_shared<Scene>(plugin_);
+	copy->animated = state.animated;
+	copy->colors = state.colors;
+	copy->layers = state.layers;
+	for (std::size_t i = 0; i < state.values.size(); ++i) {
+		PF_ParamDef def = state.values[i];
+		if (def.param_type == PF_Param_ARBITRARY_DATA) {
+			def.u.arb_d.value = Arbitrary(plugin_, static_cast<int>(i)).copy(def.u.arb_d.value);
+		}
+		copy->values.push_back(def);
+	}
+	for (const auto& [index, key] : state.secondKeys) {
+		copy->secondKeys[index] = Arbitrary(plugin_, index).copy(key);
+	}
+	if (!renderData_.empty()) {
+		copy->flatSequence = newHandle(renderData_);
+		Call context;
+		context.plugin = &plugin_;
+		context.scene = copy.get();
+		context.command = PF_Cmd_SEQUENCE_RESETUP;
+		Arguments arguments(context);
+		arguments.in.sequence_data = arguments.out.sequence_data = newHandle(renderData_, 8);
+		plugin_.call(PF_Cmd_SEQUENCE_RESETUP, arguments.in, arguments.out, nullptr, nullptr);
+		copy->sequence = arguments.out.sequence_data;
+	}
+	return copy;
+}
+
+// ---- Arbitrary --------------------------------------------------------------------------------------
+
+Arbitrary::Arbitrary(const Plugin& plugin, int index) : plugin_(plugin), id_(plugin.params.at(static_cast<std::size_t>(index)).u.arb_d.id) {}
+
+PF_Err Arbitrary::send(PF_ArbParamsExtra& extra) const
+{
+	Call context;
+	context.plugin = &plugin_;
+	Arguments arguments(context);
+	// After Effects leaves this empty in some of the callbacks.
+	arguments.in.effect_ref = nullptr;
+	return plugin_.call(PF_Cmd_ARBITRARY_CALLBACK, arguments.in, arguments.out, nullptr, &extra);
+}
+
+namespace {
+
+PF_ArbParamsExtra request(A_short id, PF_FunctionSelector function)
+{
+	PF_ArbParamsExtra extra{};
+	extra.id = id;
+	extra.which_function = function;
+	return extra;
+}
+
+/*! Sends a callback that has to succeed. */
+void sendGood(const Arbitrary& arbitrary, PF_ArbParamsExtra& extra)
+{
+	if (arbitrary.send(extra) != PF_Err_NONE) {
+		broken("an arbitrary data callback failed");
+	}
+}
+
+}  // namespace
+
+PF_ArbitraryH Arbitrary::make() const
+{
+	PF_ArbitraryH out = nullptr;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_NEW_FUNC);
+	extra.u.new_func_params.arbPH = &out;
+	sendGood(*this, extra);
+	return out;
+}
+
+PF_ArbitraryH Arbitrary::copy(PF_ArbitraryH source) const
+{
+	PF_ArbitraryH out = nullptr;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_COPY_FUNC);
+	extra.u.copy_func_params.src_arbH = source;
+	extra.u.copy_func_params.dst_arbPH = &out;
+	sendGood(*this, extra);
+	return out;
+}
+
+PF_ArbitraryH Arbitrary::interpolate(PF_ArbitraryH left, PF_ArbitraryH right, double t) const
+{
+	PF_ArbitraryH out = nullptr;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_INTERP_FUNC);
+	extra.u.interp_func_params.left_arbH = left;
+	extra.u.interp_func_params.right_arbH = right;
+	extra.u.interp_func_params.tF = t;
+	extra.u.interp_func_params.interpPH = &out;
+	sendGood(*this, extra);
+	return out;
+}
+
+Bytes Arbitrary::flatten(PF_ArbitraryH value) const
+{
+	A_u_long size = 0;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_FLAT_SIZE_FUNC);
+	extra.u.flat_size_func_params.arbH = value;
+	extra.u.flat_size_func_params.flat_data_sizePLu = &size;
+	sendGood(*this, extra);
+	Bytes out(size);
+	extra = request(id_, PF_Arbitrary_FLATTEN_FUNC);
+	extra.u.flatten_func_params.arbH = value;
+	extra.u.flatten_func_params.buf_sizeLu = size;
+	extra.u.flatten_func_params.flat_dataPV = out.data();
+	sendGood(*this, extra);
+	return out;
+}
+
+PF_ArbitraryH Arbitrary::unflatten(const Bytes& bytes) const
+{
+	PF_ArbitraryH out = nullptr;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_UNFLATTEN_FUNC);
+	extra.u.unflatten_func_params.buf_sizeLu = static_cast<A_u_long>(bytes.size());
+	extra.u.unflatten_func_params.flat_dataPV = bytes.data();
+	extra.u.unflatten_func_params.arbPH = &out;
+	sendGood(*this, extra);
+	return out;
+}
+
+PF_ArbCompareResult Arbitrary::compare(PF_ArbitraryH a, PF_ArbitraryH b) const
+{
+	PF_ArbCompareResult out = -1;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_COMPARE_FUNC);
+	extra.u.compare_func_params.a_arbH = a;
+	extra.u.compare_func_params.b_arbH = b;
+	extra.u.compare_func_params.compareP = &out;
+	sendGood(*this, extra);
+	return out;
+}
+
+std::string Arbitrary::print(PF_ArbitraryH value) const
+{
+	A_u_long size = 0;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_PRINT_SIZE_FUNC);
+	extra.u.print_size_func_params.arbH = value;
+	extra.u.print_size_func_params.print_sizePLu = &size;
+	sendGood(*this, extra);
+	std::vector<char> text(size, 'x');
+	extra = request(id_, PF_Arbitrary_PRINT_FUNC);
+	extra.u.print_func_params.arbH = value;
+	extra.u.print_func_params.print_sizeLu = size;
+	extra.u.print_func_params.print_bufferPC = text.data();
+	sendGood(*this, extra);
+	return {text.data(), strnlen(text.data(), size)};
+}
+
+PF_ArbitraryH Arbitrary::scan(const std::string& text) const
+{
+	PF_ArbitraryH out = nullptr;
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_SCAN_FUNC);
+	extra.u.scan_func_params.bufPC = text.c_str();
+	extra.u.scan_func_params.bytes_to_scanLu = static_cast<A_u_long>(text.size() + 1);
+	extra.u.scan_func_params.arbPH = &out;
+	return send(extra) == PF_Err_NONE ? out : nullptr;
+}
+
+void Arbitrary::dispose(PF_ArbitraryH value) const
+{
+	PF_ArbParamsExtra extra = request(id_, PF_Arbitrary_DISPOSE_FUNC);
+	extra.u.dispose_func_params.arbH = value;
+	sendGood(*this, extra);
+}
+
+// ---- Bundle -----------------------------------------------------------------------------------------
+
+Bundle::Bundle(const std::filesystem::path& bundle)
+{
+	const std::string name = bundle.stem().string();
+	resource = bundle / "Contents" / "Resources" / (name + ".rsrc");
+	library = dlopen((bundle / "Contents" / "MacOS" / name).c_str(), RTLD_NOW | RTLD_LOCAL);
+	if (library == nullptr) {
+		throw std::runtime_error(dlerror());
+	}
+}
+
+void* Bundle::symbol(const std::string& name) const
+{
+	return dlsym(library, name.c_str());
+}
+
+}  // namespace minihost

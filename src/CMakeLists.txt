@@ -94,8 +94,10 @@ endif()
 # ---- aegrip_ae: the native API. Only the bridge, a later target, includes Adobe's headers ------------
 
 add_library(aegrip_ae STATIC
+  ae/effect/Command.cpp
   ae/effect/Effect.cpp
   ae/effect/EffectDescriptor.cpp
+  ae/effect/FrameKernel.cpp
   ae/effect/HostTime.cpp
   ae/effect/Instance.cpp
   ae/effect/ParamEdit.cpp
@@ -107,3 +109,22 @@ add_library(aegrip_ae STATIC
   ae/host/Quirks.cpp)
 add_library(AEGrip::ae ALIAS aegrip_ae)
 target_link_libraries(aegrip_ae PUBLIC AEGrip::kernels)
+
+# ---- aegrip_bridge: Adobe's entry point. The one library that includes Adobe's headers ---------------
+
+if(TARGET AEGrip::ae_sdk)
+  add_library(aegrip_bridge STATIC
+    ae/bridge/ArbitraryData.cpp
+    ae/bridge/EntryPoint.cpp
+    ae/bridge/Flags.cpp
+    ae/bridge/Host.cpp
+    ae/bridge/HostThreads.cpp
+    ae/bridge/Params.cpp
+    ae/bridge/SequenceData.cpp
+    ae/bridge/SmartRender.cpp)
+  add_library(AEGrip::bridge ALIAS aegrip_bridge)
+  target_link_libraries(aegrip_bridge PUBLIC AEGrip::ae AEGrip::ae_sdk)
+  if(TARGET AEGrip::gpu_metal)
+    target_link_libraries(aegrip_bridge PUBLIC AEGrip::gpu_metal)
+  endif()
+endif()

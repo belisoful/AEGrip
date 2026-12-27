@@ -70,6 +70,10 @@ enum class EffectFlag : std::uint8_t {
 	CustomUI,                   /*!< `CUSTOM_UI` */
 	OptionsDialog,              /*!< `I_DO_DIALOG` */
 	GpuFloat,                   /*!< `SUPPORTS_GPU_RENDER_F32` */
+	CollapsedTopics,            /*!< `PARAM_GROUP_START_COLLAPSED_FLAG` */
+	ExternalDependencies,       /*!< `I_HAVE_EXTERNAL_DEPENDENCIES` */
+	DynamicFlags,               /*!< `SUPPORTS_QUERY_DYNAMIC_FLAGS` */
+	Utf8Text,                   /*!< `STRINGS_ARE_UTF8` */
 	Count,
 };
 
@@ -118,6 +122,12 @@ struct EffectDescriptor {
 	bool updatesParameterUI{false};
 	/*! `Effect::options` shows a dialog. */
 	bool optionsDialog{false};
+	/*! `Effect::render` handles a frame on the GPU, which a kernel does. It needs `DeepestDepth::Float`. */
+	bool rendersOnGpu{false};
+	/*! `Effect::externalDependencies` names files or fonts the project needs. */
+	bool externalDependencies{false};
+	/*! `Effect::dynamicFlags` narrows the flags by the current parameters. */
+	bool dynamicFlags{false};
 
 	/*! Declares the type of the data each applied effect keeps in its sequence data. */
 	template <FlatValue T>
@@ -131,7 +141,7 @@ struct EffectDescriptor {
 /*! What the framework knows about an effect beyond its descriptor. */
 struct EffectFacts {
 	bool hasCustomUI{false};
-	bool hasGpuPath{false};
+	bool hasCollapsedTopic{false};
 };
 
 /*! Every problem of a descriptor. Empty when it is valid. */

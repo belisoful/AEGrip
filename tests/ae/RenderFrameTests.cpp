@@ -2,6 +2,7 @@
 // Copyright © 2026 Belisoful
 #include "Sample.hpp"
 
+#include <aegrip/ae/effect/FrameKernel.hpp>
 #include <aegrip/ae/effect/RenderFrame.hpp>
 #include <aegrip/gpu/KernelCpu.hpp>
 
@@ -384,8 +385,9 @@ TEST(RenderFrame, RefusesPixelsItCannotUse)
 	EXPECT_EQ(codeWith([](HostPixels& i, HostPixels&) { i.rowBytes = 40; }), ErrorCode::HostCall);
 	EXPECT_EQ(codeWith([](HostPixels& i, HostPixels&) { i.api = GpuApi::Metal; }), ErrorCode::HostCall);
 	EXPECT_EQ(codeWith([](HostPixels&, HostPixels& o) { o.api = GpuApi::Metal; o.rows = RowOrder::BottomFirst; }), ErrorCode::HostCall);
-	// An output outside the result needs no render, and the layers are not fetched.
-	EXPECT_EQ(codeWith([](HostPixels& i, HostPixels& o) { o.bounds = {0, 0, 10, 10}; i.data = nullptr; }), ErrorCode::None);
+	// An output outside the result needs no render. The layers are fetched first, as After Effects asks.
+	EXPECT_EQ(codeWith([](HostPixels&, HostPixels& o) { o.bounds = {0, 0, 10, 10}; }), ErrorCode::None);
+	EXPECT_EQ(codeWith([](HostPixels& i, HostPixels& o) { o.bounds = {0, 0, 10, 10}; i.data = nullptr; }), ErrorCode::HostCall);
 }
 
 namespace {
@@ -454,6 +456,37 @@ TEST(RenderFrame, AKernelSeesTheLayerWithYUp)
 			expectNear(stored(out, 60, 30), colorAt(60, 30), 1e-6f, std::string(toString(format)));
 		}
 	}
+}
+
+TEST(FrameKernel, GivesTheKernelItsValuesInTheFramesPixels)
+{
+	// The kernel's center, declared as a place in the image.
+	EmbeddedKernel embedded = AEGRIP_KERNEL(GripInspect);
+	std::string source(reinterpret_cast<const char*>(embedded.slangSource), embedded.slangLength);
+	const std::string plain = R"(key: "center")";
+	source.replace(source.find(plain), plain.size(), R"(key: "center", pixelUnits: true)");
+	embedded.slangSource = reinterpret_cast<const unsigned char*>(source.data());
+	embedded.slangLength = source.size();
+	const FrameKernel kernel(embedded);
+	EXPECT_TRUE(kernel.runsOn(GpuApi::None));
+	EXPECT_FALSE(kernel.runsOn(GpuApi::Cuda));
+
+	World input = colored(PixelFormat::Argb32f, kLayer);
+	World out(PixelFormat::Argb32f, kPart);
+	TestHost host(out);
+	host.layers[1] = &input;
+	const auto run = [&](int mode) {
+		const Error error = render(host, [&](const RenderFrame& frame) {
+			return kernel.run(frame, {{"radius", 8.0}, {"gain", 2.0}, {"center", Point2D{30, 10}}, {"invert", true}, {"count", 6}, {"level", 0.5}, {"small", 1}, {"byte", 2}, {"MODE", mode}, {"TAPS", 4}, {"FILL", 0.0}});
+		}, {}, true, {0.5, 0.5});
+		EXPECT_TRUE(error.ok()) << error.describe();
+		return stored(out, 60, 30);
+	};
+	EXPECT_EQ(run(0), (PixelF{4, 2, 2, 1})) << "a length follows the frame's scale";
+	EXPECT_EQ(run(4), (PixelF{30, 90, 1, 6})) << "a point is in the frame's pixels already, and y counts up";
+
+	EXPECT_EQ(misuseOf(host, [&](const RenderFrame& frame) { return kernel.run(frame, {{"radios", 8.0}}); }), "the kernel has no key radios");
+	EXPECT_EQ(misuseOf(host, [&](const RenderFrame& frame) { return kernel.run(frame, {{"radius", 8.0}}); }), "the kernel gets no value for gain");
 }
 
 #if defined(AEGRIP_HAS_METAL)

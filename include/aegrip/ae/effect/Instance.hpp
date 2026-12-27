@@ -72,6 +72,11 @@ public:
 	/*! Gives a restored instance an identifier of its own. The framework calls it on the first change by
 	    the user, because a duplicated layer starts with its source's identifier. */
 	void takeOwnId();
+	/*! States that the identifier already belongs to this effect alone, so `takeOwnId` keeps it. The
+	    bridge decodes the data for each command and remembers this between them. */
+	void confirmId() noexcept { restored_ = false; }
+	/*! Whether the identifier belongs to this effect alone. */
+	bool ownsId() const noexcept { return !restored_; }
 
 private:
 	explicit Instance(std::shared_ptr<const FlatType> type);

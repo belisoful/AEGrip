@@ -31,8 +31,13 @@ endif()
 
 include(AEGripCompiler)
 include(AEGripKernels)
+include(AEGripSDK)
+include(AEGripPlugin)
 
 add_subdirectory(src)
+if(TARGET AEGrip::bridge AND APPLE)
+  add_subdirectory(plugins)
+endif()
 
 if(AEGRIP_BUILD_TESTS)
   enable_testing()

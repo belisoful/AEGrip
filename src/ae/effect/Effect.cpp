@@ -2,6 +2,7 @@
 // Copyright © 2026 Belisoful
 #include <aegrip/ae/effect/Effect.hpp>
 
+#include <algorithm>
 #include <utility>
 
 AEGRIP_NAMESPACE_BEGIN
@@ -29,6 +30,13 @@ std::shared_ptr<const EffectDeclaration> EffectDeclaration::make(std::unique_ptr
 	problems = checkDescriptor(declaration->descriptor_);
 	declaration->params_ = ParamTable::build(std::move(params), problems);
 	return problems.empty() ? declaration : nullptr;
+}
+
+EffectFlags EffectDeclaration::flags() const noexcept
+{
+	EffectFacts facts;
+	facts.hasCollapsedTopic = std::any_of(params_.specs().begin(), params_.specs().end(), [](const ParamSpec& spec) { return spec.collapsed; });
+	return deriveFlags(descriptor_, facts);
 }
 
 AEGRIP_NAMESPACE_END

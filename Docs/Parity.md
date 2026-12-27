@@ -1,6 +1,6 @@
 # AEGrip Port Matrix
 
-Date: 2026-12-26, after plan step 2. OfxGrip at the pin of `scripts/tools.json`.
+Date: 2026-12-26, after plan step 4. OfxGrip at the pin of `scripts/tools.json`.
 
 The matrix lists the parts of FxGrip and OfxGrip and what AEGrip does with each. Plan step 9 closes it:
 no row then reads Planned or Open. OfxGrip's `Docs/Parity.md` maps FxGrip's classes to OfxGrip's names, so
@@ -10,7 +10,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 
 | Status | Meaning |
 | --- | --- |
-| Done | The part exists in AEGrip and has unit tests. No Adobe host has run it. |
+| Done | The part exists in AEGrip and has unit tests. No Adobe host has run it. "Against the mini host" names the parts that AEGrip's own test host drives. |
 | Planned | The part has a plan step. |
 | Replaced | Adobe's API or an AEGrip part answers the need another way. |
 | Impossible | Adobe hosts offer no way to do it. The row states why. |
@@ -39,19 +39,20 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Part | Status | AEGrip's counterpart |
 | --- | --- | --- |
 | Quirks registry, host profile | Done | `Quirk`, `HostProfile`, `Capability` |
-| Host probe | Planned, step 4 | The bridge fills `HostProfile` |
+| Host probe | Done against the mini host | The bridge fills `HostProfile` at global setup |
 | Effect descriptor | Done | `EffectDescriptor`, `deriveFlags` |
-| Plug-in registry, registration | Planned, step 4 | PiPL and entry point |
-| Effect base class (`ImageEffect`, `FxGripTileableEffect`) | Done against a test host | `Effect` |
+| Plug-in registry, registration | Done against the mini host | `AEGRIP_EFFECT`, `aegrip_add_plugin`, and the PiPL step. One effect per binary |
+| Effect base class (`ImageEffect`, `FxGripTileableEffect`) | Done against the mini host | `Effect` |
 | One object per instance | Replaced | `Instance` as an argument. The adapters supply the per-instance form |
 | Parameter declaration and set | Done | `ParamDeclarations`, `ParamTable` |
-| Parameter reading and writing | Done against a test host | `ParamReader`, `ParamWriter`, `ParamAppearance` |
+| Parameter reading and writing | Done against the mini host | `ParamReader`, `ParamWriter`, `ParamAppearance` |
 | Custom and interpolated values | Done | `ArbitraryType` |
 | Instance state codec, plug-in state coder | Done | `Instance`, `FlatType` |
 | Render snapshot | Done | `RenderSnapshot`, without a codec because it is never saved |
-| Render frame, input images | Done against a test host | `RenderFrame`, `FrameImage`. The bridge supplies the pixels in step 4 |
+| Render frame, input images | Done against the mini host | `RenderFrame`, `FrameImage`, `FrameKernel` |
 | Clip preferences | Replaced | The descriptor's flags and Premiere's pixel formats |
-| Effect lock, host threading | Planned, step 4 | |
+| Host threading | Done against the mini host | `ThreadingService` on After Effects' iterate suite |
+| Effect lock | Replaced | Hooks are `const`, and an `Instance` belongs to one command |
 | Versioning, upgrade hook | Planned, step 7 | `Instance::storedVersion` is its base |
 | Data shared among instances' renders | Done | `SharedCache`, new in AEGrip |
 
@@ -64,7 +65,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Color with alpha | Planned, step 7 | A color and a slider, as in FxGrip's linked form (Q-ADOBE-ANY-008) |
 | String, font menu, gradient, curve, histogram | Planned, step 7 | An arbitrary value with an effect control |
 | Image reference | Replaced | A layer parameter |
-| Path | Done for the declaration | Reading a mask follows in step 4 |
+| Path | Done for the declaration | Reading a mask follows in step 7, with the path tools |
 | Hidden parameter mirror, flag cache | Replaced | The host answers for its parameters |
 
 ## 4. Features

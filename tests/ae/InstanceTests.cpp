@@ -122,4 +122,10 @@ TEST(Instance, ADuplicateTakesItsOwnIdentifierOnce)
 	EXPECT_NE(own, source.id());
 	duplicate.takeOwnId();
 	EXPECT_EQ(duplicate.id(), own);
+
+	Instance known = Instance::restore(source.flatten(), noteType());
+	EXPECT_FALSE(known.ownsId());
+	known.confirmId();
+	known.takeOwnId();
+	EXPECT_EQ(known.id(), source.id()) << "the identifier was already this effect's own";
 }

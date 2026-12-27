@@ -11,6 +11,7 @@
 */
 #pragma once
 
+#include <aegrip/ae/effect/Command.hpp>
 #include <aegrip/ae/effect/EffectDescriptor.hpp>
 #include <aegrip/ae/effect/Instance.hpp>
 #include <aegrip/ae/effect/ParamEdit.hpp>
@@ -21,9 +22,19 @@
 #include <aegrip/core/Error.hpp>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
+
+/*! The declared answers that `Effect::dynamicFlags` can change for the current parameters. Each starts
+    as the descriptor states it. */
+struct DynamicFlags {
+	bool readsOtherTimes{false};
+	bool variesOverTime{false};
+	bool everyPixelIndependent{false};
+	bool operator==(const DynamicFlags&) const = default;
+};
 
 /*! An effect. */
 class Effect {
@@ -40,6 +51,13 @@ public:
 	virtual void setup(EffectDescriptor& descriptor) = 0;
 	/*! Declares the parameters and keeps their handles. Main thread, once. */
 	virtual void declareParams(ParamDeclarations& params) { (void)params; }
+	/*! The host is about to unload the effect. Main thread, once. */
+	virtual void teardown() {}
+
+	/*! Sees each command before the framework answers it. It cannot change the answer. The
+	    arguments are Adobe's, and `aegrip/raw/EntryArguments.hpp` gives access to them. The thread is
+	    the command's own. */
+	virtual void command(const CommandCall& call) const { (void)call; }
 
 	/*! The effect was applied to a layer. Any thread. */
 	virtual Error sequenceCreated(Instance& instance) const
@@ -53,6 +71,9 @@ public:
 		(void)instance;
 		return Error::none();
 	}
+	/*! The host is about to free an effect's data: the effect was removed, a project closes, or a
+	    render thread drops its copy. Shared state outlives it. Any thread. */
+	virtual void sequenceDestroyed(const Instance& instance) const { (void)instance; }
 	/*! The user changed a parameter that notifies, or clicked a button. Main thread. */
 	virtual Error paramChanged(ParamChange& change) const
 	{
@@ -65,6 +86,38 @@ public:
 	{
 		(void)params;
 		(void)instance;
+		return Error::none();
+	}
+	/*! The user clicked Options in the Effect Controls panel. The descriptor states `optionsDialog`.
+	    Main thread. */
+	virtual Error options(Instance& instance) const
+	{
+		(void)instance;
+		return Error::none();
+	}
+	/*! Names what the project needs beside its footage, such as a font or a file, one name a line. An
+	    empty text names nothing. With `missingOnly` it names only what this machine lacks. The
+	    descriptor states `externalDependencies`. Main thread. */
+	virtual std::string externalDependencies(const Instance& instance, bool missingOnly) const
+	{
+		(void)instance;
+		(void)missingOnly;
+		return {};
+	}
+	/*! Narrows the declared flags by the parameters at the current time, so the host caches more. The
+	    descriptor states `dynamicFlags` and every flag this can turn on. */
+	virtual Error dynamicFlags(const ParamReader& params, DynamicFlags& flags) const
+	{
+		(void)params;
+		(void)flags;
+		return Error::none();
+	}
+	/*! A message from another plug-in, sent through After Effects. Both sides agree on what `message`
+	    points at. Main thread. */
+	virtual Error messageReceived(Instance& instance, void* message) const
+	{
+		(void)instance;
+		(void)message;
 		return Error::none();
 	}
 	/*! Names the layers and the output of a render. Any thread, beside other renders. The default
@@ -84,6 +137,10 @@ public:
 	const Effect& effect() const noexcept { return *effect_; }
 	const EffectDescriptor& descriptor() const noexcept { return descriptor_; }
 	const ParamTable& params() const noexcept { return params_; }
+	/*! The flags the resource and the running effect both state. */
+	EffectFlags flags() const noexcept;
+	/*! Calls `Effect::teardown`. The framework calls this once, when no other command runs. */
+	void tearDown() const { effect_->teardown(); }
 
 private:
 	EffectDeclaration() = default;

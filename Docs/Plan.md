@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-26. Status: in work. Steps 1 and 2 are done. `Layering.md` holds the design.
+Date: 2026-12-26. Status: in work. Steps 1 to 4 are done. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -52,7 +52,7 @@ render paths, an arbitrary value, and an overlay part.
 | 1 | Build foundation and the import script. Base tools with their tests | No | Tests pass under each sanitizer |
 | 2 | Descriptor, parameters, state codec, snapshot, host profile, and quirks | No | Tests pass. A wrong declaration fails with a clear message |
 | 3 | Kernel tools with channel order, row direction, and 16-bit range, and the render frame. Done 2026-12-26 | No | CPU and Metal results agree within a stated tolerance: 1e-5 for 32-bit frames, 1e-3 for 16-bit float frames and through a transfer curve |
-| 4 | The bridge and the After Effects profile of the mini host. PiPL step | After Effects | The sample renders through its real entry point, on several threads |
+| 4 | The bridge and the After Effects profile of the mini host. PiPL step. Done 2026-12-26 | After Effects | The sample renders through its real entry point, on several threads |
 | 5 | Premiere's software path and GPU filter, and the Premiere profile | Both | The sample's four paths agree within a stated tolerance |
 | 6 | User interface | After Effects | Events and drawing pass in the mini host |
 | 7 | Features the adapters need, and the FxGrip adapter | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
@@ -60,7 +60,14 @@ render paths, an arbitrary value, and an overlay part.
 | 9 | The port matrix. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
 | 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
 
-Steps 1 to 3 need no SDK. The matrix of step 9 is `Parity.md`. It grows with each step.
+Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the SDK's folder from step 4 on. Without one the build
+leaves out the bridge, the plug-ins, and the mini host.
+
+After step 4 the sample blurs with its matte on After Effects' CPU and Metal paths. Premiere's two paths
+follow in step 5, and the overlay part in step 6. A path parameter is declared, and reading its mask
+follows in step 7 with the path tools.
+
+The matrix of step 9 is `Parity.md`. It grows with each step.
 
 ## 5. The live phase
 
@@ -111,4 +118,12 @@ repository of decision 7 exists. Publishing it waits for a yes.
 | Which row comes first in Premiere's software frames? | `HostProfile` holds the order, and the mini host tests both |
 | Does Premiere's registration call replace the PiPL? | Both are supplied |
 | Which threads does Premiere call the selectors on? The guide answers this for After Effects | Every hook except setup is treated as concurrent |
+| Does After Effects 22 load an effect whose resource and registration state API 13.27 while it is built with newer headers? | The mini host states 13.27 |
+| Is a world's origin the place of its first pixel in the layer, also for the output? | The bridge reads it so |
+| How does After Effects round the size of a downsampled layer? | Rounded up |
+| Does `checkout_output` work for an effect that requests no layer, or whose layers are all empty? The guide asks for a layer first | The bridge calls it |
+| Does a render copy of the sequence data arrive flat or set up again? | Both read the same |
+| Does After Effects show one dialog or two when a render fails with a message? | One is assumed |
+| Is color straight in every world, and on the GPU? | Read as straight |
+| Does Metal scratch memory outside the host's device suite cause a memory problem? | The kernel engine keeps its own pool |
 | Does every After Effects and Premiere quirk in the registry hold? | Each stays `reported` |

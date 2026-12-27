@@ -141,6 +141,11 @@ TEST(Declaration, WrongDescriptorsAreNamed)
 	EXPECT_EQ(problemsOf(Change([](auto& d) { d.name.clear(); })), Messages{"the name is empty"});
 	EXPECT_EQ(problemsOf(Change([](auto& d) { d.matchName = std::string(32, 'm'); })), Messages{"the match name is longer than 31 bytes"});
 	EXPECT_EQ(problemsOf(Change([](auto& d) { d.matchName = "Gl\xC3\xBChen"; })), Messages{"the match name holds a character outside ASCII"});
+	EXPECT_EQ(problemsOf(Change([](auto& d) {
+		          d.rendersOnGpu = true;
+		          d.depth = DeepestDepth::Sixteen;
+	          })),
+	          Messages{"the effect renders on the GPU and does not render 32-bit float"});
 	EXPECT_EQ(problemsOf(Change([](auto& d) { d.version.minor = 16; })), Messages{"a version field is above Adobe's limit of 127.15.15 build 511"});
 }
 
@@ -158,6 +163,7 @@ TEST(Declaration, FlagsFollowTheIntent)
 	descriptor.depth = DeepestDepth::Eight;
 	descriptor.multiFrameRendering = false;
 	descriptor.readsOtherTimes = true;
+	descriptor.rendersOnGpu = true;
 	flags = deriveFlags(descriptor, {true, true});
 	EXPECT_FALSE(flags.has(EffectFlag::SixteenBit));
 	EXPECT_FALSE(flags.has(EffectFlag::ThreadedRendering));
@@ -165,7 +171,8 @@ TEST(Declaration, FlagsFollowTheIntent)
 	EXPECT_TRUE(flags.has(EffectFlag::CustomUI));
 	EXPECT_FALSE(flags.has(EffectFlag::GpuFloat)) << "a GPU frame is 32-bit float";
 	descriptor.depth = DeepestDepth::Float;
-	EXPECT_TRUE(deriveFlags(descriptor, {false, true}).has(EffectFlag::GpuFloat));
+	EXPECT_TRUE(flags.has(EffectFlag::CollapsedTopics));
+	EXPECT_TRUE(deriveFlags(descriptor, {}).has(EffectFlag::GpuFloat));
 }
 
 TEST(ParamSpec, AcceptBringsAValueIntoTheType)

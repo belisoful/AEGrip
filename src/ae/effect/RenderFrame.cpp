@@ -355,18 +355,10 @@ void RenderFrame::bind(KernelDispatch& dispatch, std::initializer_list<LayerRequ
 
 Error RenderFrame::load()
 {
-	Result<HostPixels> output = host_.output();
-	if (!output.ok()) {
-		return output.error();
-	}
-	if (Error problem = problemWith(output.value())) {
-		return problem.with("image", "output");
-	}
-	output_ = FrameImage(output.value());
-	area_ = snapshot_.result().intersect(output_.bounds());
-	if (area_.empty()) {
+	if (snapshot_.result().empty()) {
 		return Error::none();
 	}
+	// The layers come first. After Effects gives out the output only after the first layer.
 	for (const LayerCheckout& checkout : snapshot_.layers()) {
 		FrameImage image;
 		if (checkout.extent.connected && !checkout.extent.available.empty()) {
@@ -378,11 +370,22 @@ Error RenderFrame::load()
 				return problem.with("image", std::to_string(checkout.request.number));
 			}
 			image = FrameImage(pixels.value());
-			if (!image.empty() && image.host().api != output_.host().api) {
-				return Error::make(ErrorCode::HostCall, "The host handed over a frame that AEGrip cannot use.", "a layer and the output are not on the same device");
-			}
 		}
 		layers_.push_back({checkout.request, image});
+	}
+	Result<HostPixels> output = host_.output();
+	if (!output.ok()) {
+		return output.error();
+	}
+	if (Error problem = problemWith(output.value())) {
+		return problem.with("image", "output");
+	}
+	output_ = FrameImage(output.value());
+	area_ = snapshot_.result().intersect(output_.bounds());
+	for (const Layer& layer : layers_) {
+		if (!area_.empty() && !layer.image.empty() && layer.image.host().api != output_.host().api) {
+			return Error::make(ErrorCode::HostCall, "The host handed over a frame that AEGrip cannot use.", "a layer and the output are not on the same device");
+		}
 	}
 	return Error::none();
 }
