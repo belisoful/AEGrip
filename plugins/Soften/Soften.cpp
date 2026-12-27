@@ -448,49 +448,51 @@ void _fxGripKernel(void* _S14, void* entryPointParams_0, void* globalParams_1)
 
     Vector<float, 4>  _S21 = (Vector<float, 4> )0.0f;
 
-#line 64
+
+    Vector<float, 2>  _S22 = Vector<float, 2> (1.0f, (slang_bit_cast<GlobalParams_0*>(globalParams_1))->tile_0->pixelScale_0.y / (slang_bit_cast<GlobalParams_0*>(globalParams_1))->tile_0->pixelScale_0.x) * (Vector<float, 2> )((&kernelContext_5)->globalParams_0->values_0->radius_0 / 4.0f);
+
+#line 67
     int32_t y_3 = int(-4);
 
-#line 64
+#line 67
     Vector<float, 4>  sum_1 = _S21;
 
-#line 64
+#line 67
     float total_0 = 0.0f;
-
     for(;;)
     {
 
-#line 66
+#line 68
         if(y_3 <= int(4))
         {
         }
         else
         {
 
-#line 66
+#line 68
             break;
         }
 
-#line 66
+#line 68
         int32_t x_7 = int(-4);
 
-#line 66
+#line 68
         sum_0 = sum_1;
 
-#line 66
+#line 68
         float total_1 = total_0;
 
         for(;;)
         {
 
-#line 68
+#line 70
             if(x_7 <= int(4))
             {
             }
             else
             {
 
-#line 68
+#line 70
                 break;
             }
             int32_t reach_0 = x_7 * x_7 + y_3 * y_3;
@@ -498,97 +500,97 @@ void _fxGripKernel(void* _S14, void* entryPointParams_0, void* globalParams_1)
             {
                 x_7 = x_7 + int(1);
 
-#line 68
+#line 70
                 continue;
             }
 
-#line 76
-            Vector<float, 2>  place_0 = Vector<float, 2> (float(x_7), float(y_3)) * (Vector<float, 2> )((&kernelContext_5)->globalParams_0->values_0->radius_0 / 4.0f);
-            Vector<int32_t, 2>  _S22 = sign_0(place_0);
+#line 78
+            Vector<float, 2>  place_0 = Vector<float, 2> (float(x_7), float(y_3)) * _S22;
+            Vector<int32_t, 2>  _S23 = sign_0(place_0);
 
-#line 77
-            Vector<float, 2>  _S23 = Vector<float, 2> {(float)_slang_vector_get_element(_S22, 0), (float)_slang_vector_get_element(_S22, 1)};
+#line 79
+            Vector<float, 2>  _S24 = Vector<float, 2> {(float)_slang_vector_get_element(_S23, 0), (float)_slang_vector_get_element(_S23, 1)};
 
-#line 77
-            Vector<float, 2>  offset_0 = _S23 * floor_0(abs_0(place_0) + (Vector<float, 2> )0.5f);
+#line 79
+            Vector<float, 2>  offset_0 = _S24 * floor_0(abs_0(place_0) + (Vector<float, 2> )0.5f);
 
             float weight_0 = lerp_1(1.0f, (&kernelContext_5)->globalParams_0->values_0->edge_0, (F32_pow(((F32_sqrt((float(reach_0)))) / 4.0f), ((&kernelContext_5)->globalParams_0->values_0->curve_0))));
-            Vector<int32_t, 2>  _S24 = Vector<int32_t, 2> {(int32_t)_slang_vector_get_element(offset_0, 0), (int32_t)_slang_vector_get_element(offset_0, 1)};
+            Vector<int32_t, 2>  _S25 = Vector<int32_t, 2> {(int32_t)_slang_vector_get_element(offset_0, 0), (int32_t)_slang_vector_get_element(offset_0, 1)};
             float total_2 = total_1 + weight_0;
 
-#line 81
-            sum_0 = sum_0 + texel_0((&kernelContext_5)->globalParams_0->source_0, _S20 + _S24) * (Vector<float, 4> )weight_0;
+#line 83
+            sum_0 = sum_0 + texel_0((&kernelContext_5)->globalParams_0->source_0, _S20 + _S25) * (Vector<float, 4> )weight_0;
 
-#line 81
+#line 83
             total_1 = total_2;
 
-#line 68
+#line 70
             x_7 = x_7 + int(1);
 
-#line 68
+#line 70
         }
 
-#line 66
+#line 68
         y_3 = y_3 + int(1);
 
-#line 66
+#line 68
         sum_1 = sum_0;
 
-#line 66
+#line 68
         total_0 = total_1;
 
-#line 66
+#line 68
     }
 
-#line 84
+#line 86
     Vector<float, 4>  soft_0 = sum_1 / (Vector<float, 4> )total_0;
     if((&kernelContext_5)->globalParams_0->values_0->hasMatte_0)
     {
-        Vector<float, 4>  _S25 = texel_0((&kernelContext_5)->globalParams_0->source_0, _S20);
+        Vector<float, 4>  _S26 = texel_0((&kernelContext_5)->globalParams_0->source_0, _S20);
+
+#line 89
+        Vector<int32_t, 2>  _S27 = texelAt_0((&kernelContext_5)->globalParams_0->matte_0, 1U, _S19, &kernelContext_5);
+
+#line 89
+        sum_0 = lerp_0(_S26, soft_0, (Vector<float, 4> )texel_0((&kernelContext_5)->globalParams_0->matte_0, _S27).w);
 
 #line 87
-        Vector<int32_t, 2>  _S26 = texelAt_0((&kernelContext_5)->globalParams_0->matte_0, 1U, _S19, &kernelContext_5);
-
-#line 87
-        sum_0 = lerp_0(_S25, soft_0, (Vector<float, 4> )texel_0((&kernelContext_5)->globalParams_0->matte_0, _S26).w);
-
-#line 85
     }
     else
     {
 
-#line 85
+#line 87
         sum_0 = soft_0;
 
-#line 85
+#line 87
     }
 
 
 
-    float _S27 = sum_0.w;
+    float _S28 = sum_0.w;
 
-#line 89
-    if(_S27 > 0.0f)
+#line 91
+    if(_S28 > 0.0f)
     {
 
-#line 89
-        Vector<float, 4>  _S28 = sum_0;
+#line 91
+        Vector<float, 4>  _S29 = sum_0;
 
-#line 89
-        sum_1 = Vector<float, 4> ((Vector<float, 3> {_S28.x, _S28.y, _S28.z} / (Vector<float, 3> )_S27).x, (Vector<float, 3> {_S28.x, _S28.y, _S28.z} / (Vector<float, 3> )_S27).y, (Vector<float, 3> {_S28.x, _S28.y, _S28.z} / (Vector<float, 3> )_S27).z, _S27);
+#line 91
+        sum_1 = Vector<float, 4> ((Vector<float, 3> {_S29.x, _S29.y, _S29.z} / (Vector<float, 3> )_S28).x, (Vector<float, 3> {_S29.x, _S29.y, _S29.z} / (Vector<float, 3> )_S28).y, (Vector<float, 3> {_S29.x, _S29.y, _S29.z} / (Vector<float, 3> )_S28).z, _S28);
 
-#line 89
+#line 91
     }
     else
     {
 
-#line 89
+#line 91
         sum_1 = _S21;
 
-#line 89
+#line 91
     }
 
-#line 89
+#line 91
     (&kernelContext_5)->globalParams_0->destination_0[_S17] = sum_1;
     return;
 }

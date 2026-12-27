@@ -53,6 +53,7 @@ enum class Capability : std::uint8_t {
 	CustomUIOnStandardParameters,
 	ParameterEnabledState,     /*!< The host shows a parameter as disabled. */
 	UserInterface,             /*!< False in a render engine. */
+	SharedEffectData,          /*!< The copies of one effect share memory while the host runs. */
 	Count,
 };
 

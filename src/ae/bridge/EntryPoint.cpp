@@ -4,18 +4,21 @@
 
 #include "ArbitraryData.hpp"
 #include "Flags.hpp"
+#include "GpuFilter.hpp"
 #include "Host.hpp"
 #include "Params.hpp"
 #include "SequenceData.hpp"
 #include "SmartRender.hpp"
+#include "SoftwareRender.hpp"
 
 #include <aegrip/raw/EntryArguments.hpp>
 #if defined(AEGRIP_HAS_METAL)
 #include <aegrip/gpu/MetalKernelBackend.hpp>
 #endif
 
-#include <exception>
+#include <mutex>
 #include <new>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,6 +30,7 @@ static_assert(sizeof(PF_Cmd) == sizeof(std::int32_t) && sizeof(PF_Err) == sizeof
 
 namespace {
 
+using bridge::caught;
 using bridge::hostError;
 
 Command commandOf(PF_Cmd selector) noexcept
@@ -83,30 +87,17 @@ Command commandOf(PF_Cmd selector) noexcept
 	}
 }
 
-/*! The error of the exception in flight. */
-Error caught() noexcept
-{
-	try {
-		try {
-			throw;
-		} catch (const AEGripException& failure) {
-			return failure.error();
-		} catch (const std::bad_alloc&) {
-			return Error(ErrorCode::Memory, {});
-		} catch (const std::exception& failure) {
-			return Error::make(ErrorCode::Failed, "The effect failed.", failure.what());
-		} catch (...) {
-			return Error::make(ErrorCode::Failed, "The effect failed.", "an exception of an unknown type");
-		}
-	} catch (...) {
-		return Error(ErrorCode::Memory, {});
-	}
-}
-
 std::string versionText(const EffectVersion& version)
 {
 	std::string text = std::to_string(version.major) + "." + std::to_string(version.minor);
 	return version.bugfix == 0 ? text : text + "." + std::to_string(version.bugfix);
+}
+
+void registerGpuBackends()
+{
+#if defined(AEGRIP_HAS_METAL)
+	MetalKernelBackend::registerWithEngine();
+#endif
 }
 
 /*! The data another plug-in or the host attached to a command, or an error for none. */
@@ -122,7 +113,8 @@ T& extraOf(const raw::EntryArguments& call)
 }  // namespace
 
 /*! Written at the first call, at global setup, and at global setdown, which the host sends on the main
-    thread beside no other command. Every other command only reads it. */
+    thread beside no other command. Every other command only reads it. The GPU filter keeps the
+    declaration it got at its own start. */
 struct EffectModule::State {
 	Make make;
 	std::shared_ptr<const EffectDeclaration> declaration;
@@ -130,13 +122,19 @@ struct EffectModule::State {
 	HostProfile profile;
 	AEGP_PluginID plugin{0};
 
-	const EffectDeclaration& declared();
+	/*! Two of the host's entry points can be the first call, and only one makes the effect. */
+	std::mutex making;
+
+	std::shared_ptr<const EffectDeclaration> declared();
 	Error dispatch(const raw::EntryArguments& call);
 
 	Error about(const raw::EntryArguments& call);
 	Error globalSetup(const raw::EntryArguments& call);
 	Error globalSetdown();
 	Error sequence(Command command, const raw::EntryArguments& call);
+	/*! Sets up the data of a new effect, of a stored one, or of a copy of one that runs. */
+	Error setUpSequence(Command command, const raw::EntryArguments& call, const bridge::SharedSequence& shared);
+	Instance instanceOf(const PF_InData& in) const;
 	/*! Runs a hook that may change the sequence data, and stores the change. */
 	template <typename Hook>
 	Error editSequence(const raw::EntryArguments& call, const Hook& hook);
@@ -177,7 +175,8 @@ std::int32_t EffectModule::registerWith(void* data, void* callback) noexcept
 {
 	try {
 		const auto text = [](const std::string& value) { return reinterpret_cast<const A_u_char*>(value.c_str()); };
-		const EffectDescriptor& effect = state_->declared().descriptor();
+		const std::shared_ptr<const EffectDeclaration> declared = state_->declared();
+		const EffectDescriptor& effect = declared->descriptor();
 		const std::string entry = kEntryName;
 		return reinterpret_cast<PF_PluginDataCB2>(callback)(static_cast<PF_PluginDataPtr>(data), text(effect.name), text(effect.matchName), text(effect.category), text(entry),
 		                                                    'eFKT', kOldestAfterEffectsApi.major, kOldestAfterEffectsApi.minor, bridge::kReservedInfo, text(effect.supportUrl));
@@ -188,8 +187,20 @@ std::int32_t EffectModule::registerWith(void* data, void* callback) noexcept
 	}
 }
 
-const EffectDeclaration& EffectModule::State::declared()
+std::int32_t EffectModule::gpuFilter(std::uint32_t hostVersion, std::int32_t* index, bool startup, void* suites, void* filter, void* info) noexcept
 {
+	return bridge::answerGpuFilterEntry({hostVersion, index, startup, suites, filter, info}, [this] {
+		std::shared_ptr<const EffectDeclaration> declared = state_->declared();
+		if (declared->flags().has(EffectFlag::GpuFloat)) {
+			registerGpuBackends();
+		}
+		return declared;
+	});
+}
+
+std::shared_ptr<const EffectDeclaration> EffectModule::State::declared()
+{
+	const std::lock_guard lock(making);
 	if (declaration == nullptr) {
 		declaration = EffectDeclaration::make(make(), problems);
 		for (const Error& problem : problems) {
@@ -199,7 +210,7 @@ const EffectDeclaration& EffectModule::State::declared()
 	if (declaration == nullptr) {
 		throw AEGripException(problems.front());
 	}
-	return *declaration;
+	return declaration;
 }
 
 void EffectModule::State::report(PF_OutData* out, const Error& error) const noexcept
@@ -225,7 +236,8 @@ void EffectModule::State::report(PF_OutData* out, const Error& error) const noex
 Error EffectModule::State::dispatch(const raw::EntryArguments& call)
 {
 	const Command command = commandOf(call.command);
-	const EffectDeclaration& effect = declared();
+	const std::shared_ptr<const EffectDeclaration> kept = declared();
+	const EffectDeclaration& effect = *kept;
 	effect.effect().command({command, static_cast<int>(call.command), &call});
 	const bridge::RenderCall render{effect, profile, *call.in, *call.out};
 	switch (command) {
@@ -269,7 +281,7 @@ Error EffectModule::State::dispatch(const raw::EntryArguments& call)
 	case Command::CompletelyGeneral:
 		return editSequence(call, [&](Instance& instance) { return effect.effect().messageReceived(instance, call.extra); });
 	case Command::Render:
-		return Error::make(ErrorCode::Unsupported, "This application is not supported.", "the host asks for a render without the smart render commands");
+		return bridge::softwareRender(render, call.params, call.output);
 	default:
 		// Adobe adds selectors, and a host expects success for one a plug-in does not know.
 		return Error::none();
@@ -298,12 +310,17 @@ Error EffectModule::State::globalSetup(const raw::EntryArguments& call)
 			bridge::require(utility->AEGP_RegisterWithAEGP(nullptr, declaration->descriptor().name.c_str(), &plugin), "AEGP_RegisterWithAEGP");
 		}
 	}
-	const EffectFlags flags = declaration->flags();
-#if defined(AEGRIP_HAS_METAL)
+	EffectFlags flags = declaration->flags();
 	if (flags.has(EffectFlag::GpuFloat)) {
-		MetalKernelBackend::registerWithEngine();
+		registerGpuBackends();
 	}
-#endif
+	if (profile.supports(Capability::PixelFormatSuite)) {
+		bridge::registerPixelFormats(in, declaration->descriptor());
+	}
+	// This flag stands for After Effects' GPU commands. The other path is a filter of its own.
+	if (profile.supports(Capability::GpuFilter)) {
+		flags.set(EffectFlag::GpuFloat, false);
+	}
 	const bridge::OutFlags words = bridge::outFlags(flags);
 	call.out->my_version = bridge::packedVersion(declaration->descriptor().version);
 	call.out->out_flags = words.first;
@@ -316,53 +333,89 @@ Error EffectModule::State::globalSetdown()
 {
 	declaration->tearDown();
 	KernelEngine::shared().releaseDeviceState();
+	const std::lock_guard lock(making);
 	declaration.reset();
+	return Error::none();
+}
+
+Instance EffectModule::State::instanceOf(const PF_InData& in) const
+{
+	return bridge::decodeSequence(in, bridge::SharedSequence(in, profile), declaration->descriptor().sequenceType);
+}
+
+Error EffectModule::State::setUpSequence(Command command, const raw::EntryArguments& call, const bridge::SharedSequence& shared)
+{
+	const PF_InData& in = *call.in;
+	const Effect& effect = declaration->effect();
+	const std::shared_ptr<const FlatType>& type = declaration->descriptor().sequenceType;
+	const auto store = [&](const Instance& instance, bridge::Identity identity, std::optional<bridge::EffectNumber> reference) {
+		const Bytes bytes = bridge::encodeSequence(instance, identity, reference);
+		if (command == Command::SequenceSetup) {
+			// The arguments hold no data yet.
+			call.out->sequence_data = bridge::newHandle(in, bytes.data(), bytes.size());
+		} else {
+			bridge::storeSequence(in, *call.out, bytes);
+		}
+	};
+	// A copy for a render thread takes the data of the effect it copies. The effect's hooks ran there.
+	if (const bridge::SharedBytes live = shared.join()) {
+		store(bridge::decodeSequence(*live, type), bridge::Identity::Kept, shared.number());
+		return Error::none();
+	}
+	const bool isNew = command == Command::SequenceSetup || in.sequence_data == nullptr;
+	Instance instance = isNew ? Instance::create(type) : bridge::decodeSequence(in, shared, type);
+	if (Error error = isNew ? effect.sequenceCreated(instance) : effect.sequenceRestored(instance)) {
+		return error;
+	}
+	// Restored data can be a duplicate of another effect's.
+	const bridge::Identity identity = isNew ? bridge::Identity::Kept : bridge::Identity::Shared;
+	if (const bridge::SharedBytes now = shared.offer(bridge::encodeSequence(instance, identity))) {
+		store(bridge::decodeSequence(*now, type), bridge::Identity::Kept, shared.number());
+	} else {
+		store(instance, identity, std::nullopt);
+	}
 	return Error::none();
 }
 
 Error EffectModule::State::sequence(Command command, const raw::EntryArguments& call)
 {
 	const PF_InData& in = *call.in;
-	const Effect& effect = declaration->effect();
 	const std::shared_ptr<const FlatType>& type = declaration->descriptor().sequenceType;
+	const bridge::SharedSequence shared(in, profile);
 	switch (command) {
-	case Command::SequenceSetup: {
-		Instance instance = Instance::create(type);
-		if (Error error = effect.sequenceCreated(instance)) {
-			return error;
-		}
-		const Bytes bytes = bridge::encodeSequence(instance);
-		call.out->sequence_data = bridge::newHandle(in, bytes.data(), bytes.size());
-		return Error::none();
-	}
-	case Command::SequenceResetup: {
-		const bool isNew = in.sequence_data == nullptr;
-		Instance instance = bridge::decodeSequence(in, in.sequence_data, type);
-		if (Error error = isNew ? effect.sequenceCreated(instance) : effect.sequenceRestored(instance)) {
-			return error;
-		}
-		// The data can be a duplicate of another effect's.
-		bridge::storeSequence(in, *call.out, instance, isNew ? bridge::Identity::Kept : bridge::Identity::Shared);
-		return Error::none();
-	}
+	case Command::SequenceSetup:
+	case Command::SequenceResetup:
+		return setUpSequence(command, call, shared);
 	case Command::SequenceFlatten:
 		if (in.sequence_data != nullptr) {
-			bridge::storeSequence(in, *call.out, bridge::decodeSequence(in, in.sequence_data, type), bridge::Identity::Shared);
+			const std::optional<bridge::EffectNumber> reference = bridge::referenceIn(in);
+			bridge::storeSequence(in, *call.out, bridge::encodeSequence(bridge::decodeSequence(in, shared, type), bridge::Identity::Shared));
+			// The setup that follows takes a new reference.
+			if (reference && reference == shared.number()) {
+				shared.leave();
+			}
 		}
 		return Error::none();
 	case Command::GetFlattenedSequenceData: {
 		// After Effects crashes when this place keeps an old pointer (Q-AE-004).
 		call.out->sequence_data = nullptr;
 		if (in.sequence_data != nullptr) {
-			const Bytes bytes = bridge::encodeSequence(bridge::decodeSequence(in, in.sequence_data, type), bridge::Identity::Shared);
+			const Bytes bytes = bridge::encodeSequence(bridge::decodeSequence(in, shared, type), bridge::Identity::Shared);
 			call.out->sequence_data = bridge::newHandle(in, bytes.data(), bytes.size());
 		}
 		return Error::none();
 	}
 	default:
 		if (in.sequence_data != nullptr) {
-			effect.sequenceDestroyed(bridge::decodeSequence(in, in.sequence_data, type));
+			const Instance instance = bridge::decodeSequence(in, shared, type);
+			const std::optional<bridge::EffectNumber> reference = bridge::referenceIn(in);
 			bridge::disposeHandle(in, in.sequence_data);
+			call.out->sequence_data = nullptr;
+			const bool refers = reference && reference == shared.number();
+			// The effect lives on in its other copies.
+			if (refers ? shared.leave() : shared.read() == nullptr) {
+				declaration->effect().sequenceDestroyed(instance);
+			}
 		}
 		call.out->sequence_data = nullptr;
 		return Error::none();
@@ -372,13 +425,15 @@ Error EffectModule::State::sequence(Command command, const raw::EntryArguments& 
 template <typename Hook>
 Error EffectModule::State::editSequence(const raw::EntryArguments& call, const Hook& hook)
 {
-	Instance instance = bridge::decodeSequence(*call.in, call.in->sequence_data, declaration->descriptor().sequenceType);
+	const bridge::SharedSequence shared(*call.in, profile);
+	Instance instance = bridge::decodeSequence(*call.in, shared, declaration->descriptor().sequenceType);
 	// The first change makes a duplicated effect its own.
 	instance.takeOwnId();
 	if (Error error = hook(instance)) {
 		return error;
 	}
-	if (bridge::storeSequence(*call.in, *call.out, instance)) {
+	if (bridge::storeSequence(*call.in, *call.out, bridge::encodeSequence(instance, bridge::Identity::Kept, bridge::referenceIn(*call.in)))) {
+		shared.publish(bridge::encodeSequence(instance));
 		// After Effects copies the data to its render threads for this flag only.
 		call.out->out_flags |= PF_OutFlag_FORCE_RERENDER;
 	}
@@ -406,7 +461,7 @@ Error EffectModule::State::updateParamsUI(const raw::EntryArguments& call)
 	}
 	bridge::CommandParams host(*call.in, call.params, profile, plugin);
 	ParamAppearance appearance(declaration->params(), host);
-	const Instance instance = bridge::decodeSequence(*call.in, call.in->sequence_data, declaration->descriptor().sequenceType);
+	const Instance instance = instanceOf(*call.in);
 	return declaration->effect().updateParamsUI(appearance, instance);
 }
 
@@ -417,7 +472,7 @@ Error EffectModule::State::externalDependencies(const raw::EntryArguments& call)
 	if (extra.check_type == PF_DepCheckType_NONE) {
 		return Error::none();
 	}
-	const Instance instance = bridge::decodeSequence(*call.in, call.in->sequence_data, declaration->descriptor().sequenceType);
+	const Instance instance = instanceOf(*call.in);
 	const std::string names = declaration->effect().externalDependencies(instance, extra.check_type == PF_DepCheckType_MISSING_DEPENDENCIES);
 	if (!names.empty()) {
 		extra.dependencies_strH = bridge::newHandle(*call.in, names.c_str(), names.size() + 1);

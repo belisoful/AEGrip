@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <exception>
+#include <new>
 #include <string>
 
 #if defined(__APPLE__)
@@ -77,6 +79,25 @@ PF_Err codeOf(const Error& error) noexcept
 		break;
 	}
 	return PF_Err_INTERNAL_STRUCT_DAMAGED;
+}
+
+Error caught() noexcept
+{
+	try {
+		try {
+			throw;
+		} catch (const AEGripException& failure) {
+			return failure.error();
+		} catch (const std::bad_alloc&) {
+			return Error(ErrorCode::Memory, {});
+		} catch (const std::exception& failure) {
+			return Error::make(ErrorCode::Failed, "The effect failed.", failure.what());
+		} catch (...) {
+			return Error::make(ErrorCode::Failed, "The effect failed.", "an exception of an unknown type");
+		}
+	} catch (...) {
+		return Error(ErrorCode::Memory, {});
+	}
 }
 
 LogService& systemLog() noexcept

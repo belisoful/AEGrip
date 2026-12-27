@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright © 2026 Belisoful
-#include "SmartRender.hpp"
+#include "HostThreads.hpp"
 
 #include <algorithm>
+#include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -53,7 +55,10 @@ PF_Err pass(void* context, A_long thread, A_long index, A_long count)
 
 }  // namespace
 
-HostThreads::HostThreads(const PF_InData& in) noexcept : in_(in), iterate_(in), outer_(std::exchange(mayAsk, this)) {}
+HostThreads::HostThreads(const PF_InData& in, const HostProfile& profile) noexcept
+: in_(in), ownThreads_(profile.has(Quirk::NoIterateFloatOrGeneric)), iterate_(ownThreads_ ? nullptr : in.pica_basicP), outer_(std::exchange(mayAsk, this))
+{
+}
 
 HostThreads::~HostThreads()
 {
@@ -62,11 +67,14 @@ HostThreads::~HostThreads()
 
 unsigned HostThreads::cpuCount()
 {
-	return iterate_ ? std::max(1u, std::thread::hardware_concurrency()) : 1;
+	return ownThreads_ || iterate_ ? std::max(1u, std::thread::hardware_concurrency()) : 1;
 }
 
 Error HostThreads::parallelFor(unsigned count, const std::function<void(unsigned, unsigned)>& work)
 {
+	if (ownThreads_ && count > 1 && !inLoop) {
+		return onOwnThreads(count, work);
+	}
 	if (!iterate_ || count < 2) {
 		for (unsigned index = 0; index < count; ++index) {
 			work(index, count);
@@ -77,6 +85,39 @@ Error HostThreads::parallelFor(unsigned count, const std::function<void(unsigned
 	const Scoped<const HostThreads*> ask(mayAsk, nullptr);
 	Loop loop{this, &work};
 	return hostError(iterate_->iterate_generic(static_cast<A_long>(count), &loop, &pass), "iterate_generic");
+}
+
+Error HostThreads::onOwnThreads(unsigned count, const std::function<void(unsigned, unsigned)>& work)
+{
+	// This thread alone may ask whether to stop, so it always gets a part.
+	std::atomic<unsigned> next{1};
+	std::atomic<bool> failed{false};
+	const auto run = [&](unsigned index) noexcept {
+		const Scoped<bool> looping(inLoop, true);
+		try {
+			for (; index < count; index = next++) {
+				work(index, count);
+			}
+		} catch (...) {
+			failed = true;
+		}
+	};
+	std::vector<std::thread> threads;
+	const unsigned helpers = std::min(count, cpuCount()) - 1;
+	threads.reserve(helpers);
+	try {
+		while (threads.size() < helpers) {
+			threads.emplace_back([&] { run(next++); });
+		}
+	} catch (const std::system_error&) {
+		// The threads that started do the work of the others.
+		systemLog().info("The system gives no more threads.");
+	}
+	run(0);
+	for (std::thread& thread : threads) {
+		thread.join();
+	}
+	return failed ? Error::make(ErrorCode::Failed, "The effect failed.", "an exception left a loop of the render") : Error::none();
 }
 
 bool HostThreads::isSpawnedThread()

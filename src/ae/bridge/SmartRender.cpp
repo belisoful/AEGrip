@@ -2,14 +2,12 @@
 // Copyright © 2026 Belisoful
 #include "SmartRender.hpp"
 
+#include "HostThreads.hpp"
 #include "Params.hpp"
 #include "SequenceData.hpp"
 
-#include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <memory>
-#include <numeric>
 #include <utility>
 
 AEGRIP_NAMESPACE_BEGIN
@@ -30,29 +28,6 @@ PF_LRect toHost(const PixelRect& rect) noexcept
 	return rect.empty() ? PF_LRect{} : PF_LRect{rect.left, rect.top, rect.right, rect.bottom};
 }
 
-double ratio(const PF_RationalScale& scale) noexcept
-{
-	return scale.num > 0 && scale.den > 0 ? static_cast<double>(scale.num) / static_cast<double>(scale.den) : 1.0;
-}
-
-/*! The frame rate from the step between frames. The step is negative in a reversed layer, and zero where
-    the host has none. */
-Rational frameRate(const PF_InData& in) noexcept
-{
-	const std::int64_t step = std::abs(static_cast<std::int64_t>(in.time_step != 0 ? in.time_step : in.local_time_step));
-	if (step == 0 || in.time_scale == 0) {
-		return RenderInfo{}.frameRate;
-	}
-	const auto scale = static_cast<std::int64_t>(in.time_scale);
-	const std::int64_t common = std::gcd(scale, step);
-	return {scale / common, step / common};
-}
-
-Field fieldOf(PF_Field field) noexcept
-{
-	return field == PF_Field_UPPER ? Field::Upper : field == PF_Field_LOWER ? Field::Lower : Field::None;
-}
-
 BitDepth depthOfBits(short bits) noexcept
 {
 	return bits == 32 ? BitDepth::Float : bits == 16 ? BitDepth::UInt15 : BitDepth::UInt8;
@@ -64,10 +39,10 @@ RenderInfo infoOf(const PF_InData& in, const PF_PreRenderInput& input, bool gpu)
 	info.time = HostTime(in.current_time, in.time_scale);
 	info.frameRate = frameRate(in);
 	info.requested = fromHost(input.output_request.rect);
-	info.downsample = {ratio(in.downsample_x), ratio(in.downsample_y)};
+	info.downsample = {ratioOf(in.downsample_x), ratioOf(in.downsample_y)};
 	info.layerWidth = static_cast<int>(std::ceil(static_cast<double>(in.width) * info.downsample.x));
 	info.layerHeight = static_cast<int>(std::ceil(static_cast<double>(in.height) * info.downsample.y));
-	info.pixelAspect = ratio(in.pixel_aspect_ratio);
+	info.pixelAspect = ratioOf(in.pixel_aspect_ratio);
 	info.field = fieldOf(input.output_request.field);
 	info.depth = depthOfBits(input.bitdepth);
 	info.draft = in.quality != PF_Quality_HI;
@@ -117,7 +92,7 @@ private:
 class SmartRenderHost final : public RenderHost {
 public:
 	SmartRenderHost(const RenderCall& call, const PF_SmartRenderExtra& extra, const GpuDevice* gpu)
-	: call_(call), extra_(extra), gpu_(gpu), threads_(call.in), worlds_(call.in)
+	: call_(call), extra_(extra), gpu_(gpu), threads_(call.in, call.profile), worlds_(call.in)
 	{
 	}
 	~SmartRenderHost() override
@@ -214,7 +189,7 @@ void deleteSnapshot(void* data)
 Error smartPreRender(const RenderCall& call, PF_PreRenderExtra& extra)
 {
 	const bool gpu = extra.input->what_gpu != PF_GPU_Framework_NONE && extra.input->gpu_data != nullptr;
-	const Instance instance = decodeSequenceForRender(call.in, call.declaration.descriptor().sequenceType);
+	const Instance instance = decodeSequenceForRender(call.in, SharedSequence(call.in, call.profile), call.declaration.descriptor().sequenceType);
 	SmartPreRenderHost host(call, extra);
 	Result<SharedSnapshot> snapshot = PreRender::run(call.declaration, instance, infoOf(call.in, *extra.input, gpu), host);
 	if (!snapshot.ok()) {

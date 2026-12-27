@@ -1,6 +1,6 @@
 # AEGrip Port Matrix
 
-Date: 2026-12-26, after plan step 4. OfxGrip at the pin of `scripts/tools.json`.
+Date: 2026-12-26, after plan step 5. OfxGrip at the pin of `scripts/tools.json`.
 
 The matrix lists the parts of FxGrip and OfxGrip and what AEGrip does with each. Plan step 9 closes it:
 no row then reads Planned or Open. OfxGrip's `Docs/Parity.md` maps FxGrip's classes to OfxGrip's names, so
@@ -49,9 +49,9 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Custom and interpolated values | Done | `ArbitraryType` |
 | Instance state codec, plug-in state coder | Done | `Instance`, `FlatType` |
 | Render snapshot | Done | `RenderSnapshot`, without a codec because it is never saved |
-| Render frame, input images | Done against the mini host | `RenderFrame`, `FrameImage`, `FrameKernel` |
+| Render frame, input images | Done against the mini host | `RenderFrame`, `FrameImage`, `FrameKernel`, on the CPU and Metal in After Effects and in Premiere Pro |
 | Clip preferences | Replaced | The descriptor's flags and Premiere's pixel formats |
-| Host threading | Done against the mini host | `ThreadingService` on After Effects' iterate suite |
+| Host threading | Done against the mini host | `ThreadingService` on After Effects' iterate suite, and on threads of its own in Premiere Pro (Q-PPRO-008) |
 | Effect lock | Replaced | Hooks are `const`, and an `Instance` belongs to one command |
 | Versioning, upgrade hook | Planned, step 7 | `Instance::storedVersion` is its base |
 | Data shared among instances' renders | Done | `SharedCache`, new in AEGrip |

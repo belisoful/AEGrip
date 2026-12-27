@@ -4,6 +4,7 @@
 #include "../minihost/AfterEffects.hpp"
 #include "../minihost/Memory.hpp"
 #include "../minihost/Pipl.hpp"
+#include "../minihost/Premiere.hpp"
 
 #include <gtest/gtest.h>
 
@@ -50,14 +51,28 @@ Picture matte()
 	return {48, 32, [](double x, double, double) { return PixelF{0, 0, 0, static_cast<float>(x / 48)}; }};
 }
 
-/*! The blur written once more, straight from its description. */
-PixelF expected(int x, int y, double radius, double edge, double curve, bool hasMatte, int width = 48, int height = 32, int scale = 1)
+/*! How the pixels of a frame lie in the layer. */
+struct Grid {
+	int width{48};
+	int height{32};
+	double scale{1};
+	int firstRow{0};  /*!< The row of the layer that the frame's top row is. */
+	int rowStep{1};   /*!< 2 in a field. */
+
+	double x(int column) const { return (column + 0.5) * scale; }
+	double y(int row) const { return (firstRow + row * rowStep + 0.5) * scale; }
+};
+
+/*! The blur written once more, straight from its description. `radius` is in the pixels of a row. */
+PixelF expected(int x, int y, double radius, double edge, double curve, bool hasMatte, const Grid& grid = {})
 {
+	const int width = grid.width;
+	const int height = grid.height;
 	const auto texel = [&](int tx, int ty) {
 		if (tx < 0 || ty < 0 || tx >= width || ty >= height) {
 			return PixelF{};
 		}
-		return gradient((tx + 0.5) * scale, (ty + 0.5) * scale, 0).premultiplied();
+		return gradient(grid.x(tx), grid.y(ty), 0).premultiplied();
 	};
 	PixelF sum{};
 	double total = 0;
@@ -66,9 +81,9 @@ PixelF expected(int x, int y, double radius, double edge, double curve, bool has
 			if (dx * dx + dy * dy > 16) {
 				continue;
 			}
-			const auto step = [&](int d) { return static_cast<int>(std::round(d * radius / 4)); };
+			const auto step = [&](int d, int rows) { return static_cast<int>(std::round(d * radius / rows / 4)); };
 			const double weight = 1 + (edge - 1) * std::pow(std::sqrt(dx * dx + dy * dy) / 4, curve);
-			const PixelF color = texel(x + step(dx), y + step(dy));
+			const PixelF color = texel(x + step(dx, 1), y + step(dy, grid.rowStep));
 			const auto w = static_cast<float>(weight);
 			sum = {sum.r + color.r * w, sum.g + color.g * w, sum.b + color.b * w, sum.a + color.a * w};
 			total += weight;
@@ -78,7 +93,7 @@ PixelF expected(int x, int y, double radius, double edge, double curve, bool has
 	PixelF soft{sum.r / t, sum.g / t, sum.b / t, sum.a / t};
 	if (hasMatte) {
 		const PixelF own = texel(x, y);
-		const float mix = x < 0 || y < 0 || x >= width || y >= height ? 0.0f : static_cast<float>((x + 0.5) * scale / 48);
+		const float mix = x < 0 || y < 0 || x >= width || y >= height ? 0.0f : static_cast<float>(grid.x(x) / 48);
 		soft = {own.r + (soft.r - own.r) * mix, own.g + (soft.g - own.g) * mix, own.b + (soft.b - own.b) * mix, own.a + (soft.a - own.a) * mix};
 	}
 	return soft.a > 0 ? PixelF{soft.r / soft.a, soft.g / soft.a, soft.b / soft.a, soft.a} : PixelF{};
@@ -106,8 +121,18 @@ protected:
 	{
 		takeBrokenRules();
 		handles_ = liveHandles();
-		plugin = std::make_unique<Plugin>(entryPoint(Pipl::read(bundle().resource).text("ma64")));
+		load({});
+	}
+	void load(Options options)
+	{
+		plugin = std::make_unique<Plugin>(entryPoint(Pipl::read(bundle().resource).text("ma64")), std::move(options));
 		ASSERT_EQ(plugin->setUp(), PF_Err_NONE) << plugin->message;
+	}
+	/*! The plug-in leaves After Effects and starts in Premiere Pro. */
+	void moveToPremiere()
+	{
+		ASSERT_EQ(plugin->tearDown(), PF_Err_NONE);
+		load(premiere::options());
 	}
 	void TearDown() override
 	{
@@ -149,6 +174,7 @@ TEST_F(Soften, TheRegistrationStatesWhatTheResourceStates)
 	ASSERT_NE(function, nullptr);
 	static std::vector<std::string> seen;
 	static std::vector<A_long> numbers;
+	seen.clear();
 	const PF_PluginDataCB2 callback = [](PF_PluginDataPtr, const A_u_char* name, const A_u_char* match, const A_u_char* category, const A_u_char* entry, A_long kind, A_long major, A_long minor,
 	                                     A_long reserved, const A_u_char*) -> A_Err {
 		for (const A_u_char* text : {name, match, category, entry}) {
@@ -274,7 +300,7 @@ TEST_F(Soften, ADownsampledFrameBlursByTheSameShare)
 	EXPECT_EQ(frame.result, (PixelRect{-4, -4, 28, 20}));
 	for (int y = 0; y < 16; ++y) {
 		for (int x = 0; x < 24; ++x) {
-			ASSERT_LT(worst(frame.at(x, y), expected(x, y, 4, 0.2, 1, false, 24, 16, 2)), 2e-5f) << x << "," << y;
+			ASSERT_LT(worst(frame.at(x, y), expected(x, y, 4, 0.2, 1, false, {24, 16, 2})), 2e-5f) << x << "," << y;
 		}
 	}
 }
@@ -342,4 +368,154 @@ TEST_F(Soften, TheAboutTextNamesTheEffect)
 {
 	EXPECT_EQ(plugin->send(PF_Cmd_ABOUT), PF_Err_NONE);
 	EXPECT_EQ(plugin->message, "Soften 0.1\rBlurs a layer. The alpha of a matte layer sets how much.");
+}
+
+// ---- the four paths ---------------------------------------------------------------------------------
+
+namespace {
+
+/*! The state the paths are compared with: a moving radius, a matte, and a falloff with two keyframes. */
+void animate(const Plugin& plugin, AppliedEffect& effect)
+{
+	effect.state.layers[kMatte] = matte();
+	effect.state.animated[kRadius] = [](double seconds, PF_ParamDef& def) { def.u.fs_d.value = 4 + seconds * 8; };
+	const Arbitrary falloff(plugin, kFalloff);
+	PF_ArbitraryH& first = effect.state.values[kFalloff].u.arb_d.value;
+	falloff.dispose(first);
+	first = falloff.scan("0.1\t1.0");
+	effect.state.secondKeys[kFalloff] = falloff.scan("0.9\t2.0");
+}
+
+// Half a second into the clip.
+constexpr A_long kHalfSecond = 12000;
+
+}  // namespace
+
+TEST_F(Soften, ItsFourPathsAgree)
+{
+	// The tolerances that `Docs/Plan.md` states. 8 bits hold steps of 1/255, and 16-bit floats 11 bits.
+	constexpr float kFloatTolerance = 1e-4f;
+	[[maybe_unused]] constexpr float kHalfTolerance = 2e-3f;
+	constexpr float kByteTolerance = 0.01f;
+	RenderSettings settings;
+	settings.time = kHalfSecond;
+	// Premiere Pro shows no pixel beside the layer.
+	settings.requested = PixelRect{0, 0, 48, 32};
+	const bool hasGpu = plugin->setUpGpu();
+	Rendered reference;
+	{
+		AppliedEffect effect(*plugin, layer());
+		animate(*plugin, effect);
+		reference = effect.render(settings);
+		ASSERT_EQ(reference.error, PF_Err_NONE) << reference.message;
+		EXPECT_LT(worst(reference.at(20, 15).premultiplied(), expected(20, 15, 8, 0.5, 1.5, true).premultiplied()), 2e-5f);
+		if (hasGpu) {
+			settings.gpu = true;
+			const Rendered onGpu = effect.render(settings);
+			ASSERT_TRUE(onGpu.gpu);
+			EXPECT_LT(difference(reference, onGpu), kFloatTolerance) << "After Effects on the GPU";
+		}
+	}
+	moveToPremiere();
+	AppliedEffect effect(*plugin, layer());
+	animate(*plugin, effect);
+	premiere::FrameSettings frame;
+	frame.time = kHalfSecond;
+	EXPECT_EQ(premiere::statedFormats(), (std::vector<PrPixelFormat>{PrPixelFormat_BGRA_4444_32f, PrPixelFormat_BGRA_4444_8u}));
+	for (const PrPixelFormat format : {PrPixelFormat_BGRA_4444_32f, PrPixelFormat_BGRA_4444_8u, PrPixelFormat_ARGB_4444_8u}) {
+		for (const bool negativeRows : {false, true}) {
+			frame.format = format;
+			frame.negativeRows = negativeRows;
+			const Rendered inSoftware = premiere::render(*premiere::renderCopy(effect), frame);
+			ASSERT_EQ(inSoftware.error, PF_Err_NONE) << inSoftware.message;
+			if (format == PrPixelFormat_BGRA_4444_32f) {
+				EXPECT_LT(difference(reference, inSoftware), kFloatTolerance) << "Premiere Pro in software";
+				continue;
+			}
+			for (std::size_t i = 0; i < reference.pixels.size(); ++i) {
+				ASSERT_LT(worst(reference.pixels[i].premultiplied(), inSoftware.pixels[i].premultiplied()), kByteTolerance) << i;
+			}
+		}
+	}
+#if defined(AEGRIP_HAS_PPRO_SDK) && defined(AEGRIP_HAS_METAL)
+	if (hasGpu) {
+		using Entry = std::int32_t (*)(std::uint32_t, std::int32_t*, std::int32_t, void*, void*, void*);
+		const auto entry = reinterpret_cast<Entry>(bundle().symbol("xGPUFilterEntry"));
+		ASSERT_NE(entry, nullptr);
+		const premiere::GpuFilter filter(entry);
+		ASSERT_EQ(filter.started, suiteError_NoError);
+		const premiere::GpuInstance instance(filter, effect.values());
+		ASSERT_EQ(instance.created, suiteError_NoError);
+		premiere::GpuSettings gpu;
+		gpu.time = premiere::kTicks / 2;
+		gpu.clipStart = premiere::kTicks * 10;
+		for (const bool half : {false, true}) {
+			gpu.half = half;
+			const Rendered onGpu = instance.render(gpu);
+			ASSERT_EQ(onGpu.error, PF_Err_NONE);
+			EXPECT_LT(difference(reference, onGpu), half ? kHalfTolerance : kFloatTolerance) << "Premiere Pro on the GPU";
+			ASSERT_EQ(onGpu.checkouts.size(), 1u) << "the matte";
+			EXPECT_EQ(onGpu.checkouts[0].index, kMatte);
+			EXPECT_EQ(onGpu.checkouts[0].seconds, 10.5) << "a time of the sequence";
+		}
+	}
+#endif
+	if (!hasGpu) {
+		GTEST_SKIP() << "No Metal device, so the two CPU paths alone agree";
+	}
+}
+
+TEST_F(Soften, APremiereFieldBlursByTheSameShare)
+{
+	moveToPremiere();
+	AppliedEffect effect(*plugin, layer());
+	setRadius(effect, 8);
+	const std::shared_ptr<const Scene> copy = premiere::renderCopy(effect);
+	for (const PF_Field field : {PF_Field_UPPER, PF_Field_LOWER}) {
+		premiere::FrameSettings settings;
+		settings.field = field;
+		const Rendered frame = premiere::render(*copy, settings);
+		ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
+		ASSERT_EQ(frame.result, (PixelRect{0, 0, 48, 16}));
+		const Grid grid{48, 16, 1, field == PF_Field_LOWER ? 1 : 0, 2};
+		for (int y = 0; y < 16; ++y) {
+			for (int x = 0; x < 48; ++x) {
+				ASSERT_LT(worst(frame.at(x, y).premultiplied(), expected(x, y, 8, 0.2, 1, false, grid).premultiplied()), 2e-5f) << x << "," << y;
+			}
+		}
+		// 8-bit ARGB holds whole frames.
+		settings.format = PrPixelFormat_ARGB_4444_8u;
+		EXPECT_EQ(premiere::render(*copy, settings).result, (PixelRect{0, 0, 48, 32}));
+	}
+}
+
+TEST_F(Soften, ADownsampledPremiereFrameBlursByTheSameShare)
+{
+	moveToPremiere();
+	AppliedEffect effect(*plugin, layer());
+	setRadius(effect, 8);
+	const Grid grid{24, 16, 2};
+	const auto check = [&](const Rendered& frame, float tolerance) {
+		ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
+		ASSERT_EQ(frame.result, (PixelRect{0, 0, 24, 16}));
+		for (int y = 0; y < 16; ++y) {
+			for (int x = 0; x < 24; ++x) {
+				ASSERT_LT(worst(frame.at(x, y).premultiplied(), expected(x, y, 4, 0.2, 1, false, grid).premultiplied()), tolerance) << x << "," << y;
+			}
+		}
+	};
+	premiere::FrameSettings settings;
+	settings.downsample = 2;
+	check(premiere::render(*premiere::renderCopy(effect), settings), 2e-5f);
+#if defined(AEGRIP_HAS_PPRO_SDK) && defined(AEGRIP_HAS_METAL)
+	using Entry = std::int32_t (*)(std::uint32_t, std::int32_t*, std::int32_t, void*, void*, void*);
+	const premiere::GpuFilter filter(reinterpret_cast<Entry>(bundle().symbol("xGPUFilterEntry")));
+	const premiere::GpuInstance instance(filter, effect.values());
+	if (instance.created != suiteError_NoError) {
+		GTEST_SKIP() << "No Metal device";
+	}
+	premiere::GpuSettings gpu;
+	gpu.downsample = 2;
+	check(instance.render(gpu), 1e-4f);
+#endif
 }

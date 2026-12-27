@@ -3,9 +3,9 @@
 AEGrip is a C++20 framework for After Effects and Premiere Pro effects. It is the Adobe counterpart of
 FxGrip (FxPlug) and OfxGrip (OpenFX).
 
-Status: early work on 0.1. An effect builds as a plug-in for After Effects on the Mac and passes in AEGrip's
-own test host, on the CPU and with Metal. No Adobe application has run it yet. Premiere Pro support, the
-custom user interface, and the adapters are not written.
+Status: early work on 0.1. An effect builds as one plug-in for After Effects and Premiere Pro on the Mac. It
+passes in AEGrip's own test host for both, on the CPU and with Metal. No Adobe application has run it yet. The
+custom user interface and the adapters are not written.
 
 - [Plan](Docs/Plan.md)
 - [Layering](Docs/Layering.md)
@@ -32,7 +32,9 @@ holds `Examples`:
 cmake --preset debug -DAEGRIP_AE_SDK=/path/to/AfterEffectsSDK
 ```
 
-Without it, CMake leaves out the plug-ins and the tests that need Adobe's headers. The sample
+Without it, CMake leaves out the plug-ins and the tests that need Adobe's headers. `AEGRIP_PPRO_SDK` names the
+Premiere Pro C++ SDK's folder in the same way. Without that one, an effect renders in Premiere Pro in software,
+and its render copies start with default sequence data. The sample
 [Soften](plugins/Soften/SoftenEffect.cpp) shows a complete effect. `aegrip_add_plugin`
 ([AEGripPlugin.cmake](cmake/AEGripPlugin.cmake)) builds one.
 

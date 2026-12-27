@@ -63,6 +63,8 @@ void fxGripKernel(uint3 tid : SV_DispatchThreadID)
     int2 center = texelAt(source, 0, imagePixel);
     float4 sum = float4(0.0);
     float total = 0.0;
+    // The radius is in the pixels of a row. A field, or a frame with rows left out, has fewer rows.
+    float2 reachOfRing = float2(1.0, tile.pixelScale.y / tile.pixelScale.x) * (values.radius / float(kRings));
     for (int y = -kRings; y <= kRings; y++)
     {
         for (int x = -kRings; x <= kRings; x++)
@@ -73,7 +75,7 @@ void fxGripKernel(uint3 tid : SV_DispatchThreadID)
                 continue;
             }
             // Rounded away from the center on both sides, so the rows can run up or down in a texture.
-            float2 place = float2(x, y) * (values.radius / float(kRings));
+            float2 place = float2(x, y) * reachOfRing;
             float2 offset = sign(place) * floor(abs(place) + 0.5);
             float distance = sqrt(float(reach)) / float(kRings);
             float weight = lerp(1.0, values.edge, pow(distance, values.curve));

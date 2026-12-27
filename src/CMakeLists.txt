@@ -117,11 +117,14 @@ if(TARGET AEGrip::ae_sdk)
     ae/bridge/ArbitraryData.cpp
     ae/bridge/EntryPoint.cpp
     ae/bridge/Flags.cpp
+    ae/bridge/GpuFilter.cpp
     ae/bridge/Host.cpp
     ae/bridge/HostThreads.cpp
     ae/bridge/Params.cpp
     ae/bridge/SequenceData.cpp
-    ae/bridge/SmartRender.cpp)
+    ae/bridge/SharedSequence.cpp
+    ae/bridge/SmartRender.cpp
+    ae/bridge/SoftwareRender.cpp)
   add_library(AEGrip::bridge ALIAS aegrip_bridge)
   target_link_libraries(aegrip_bridge PUBLIC AEGrip::ae AEGrip::ae_sdk)
   if(TARGET AEGrip::gpu_metal)

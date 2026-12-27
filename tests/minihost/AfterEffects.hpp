@@ -21,6 +21,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace minihost {
@@ -93,11 +94,15 @@ struct Rendered {
 	bool operator==(const Rendered& other) const;
 };
 
+/*! Suites by name and version. */
+using SuiteTable = std::map<std::pair<std::string, int>, const void*>;
+
 /*! What a host can lack or do in more than one way. */
 struct Options {
 	A_AppID application{kAppID_AfterEffects};
 	PF_SpecVersion version{13, 27};
 	std::set<std::string> missingSuites;
+	const SuiteTable* suites{nullptr};  /*!< Without a table, the ones of After Effects. */
 };
 
 class Scene;
@@ -131,7 +136,7 @@ public:
 	void* gpuData{nullptr};
 
 	const Options& options() const noexcept { return options_; }
-	std::int32_t call(PF_Cmd command, PF_InData& in, PF_OutData& out, PF_ParamDef** definitions, void* extra) const;
+	std::int32_t call(PF_Cmd command, PF_InData& in, PF_OutData& out, PF_ParamDef** definitions, void* extra, PF_LayerDef* output = nullptr) const;
 
 private:
 	EntryPoint entry_;
@@ -163,6 +168,7 @@ public:
 	/*! The exact colors of the color parameters. */
 	std::map<int, PF_PixelFloat> colors;
 	std::map<int, Picture> layers;
+	A_long number{0};  /*!< The applied effect. Its copies have the same one. */
 	PF_Handle sequence{nullptr};
 	PF_Handle flatSequence{nullptr};
 
@@ -191,7 +197,9 @@ public:
 	PF_Err updateUI();
 	/*! Sends another command with this effect's data. */
 	PF_Err send(PF_Cmd command, void* extra = nullptr);
-	/*! A copy for the render threads. */
+	/*! A copy of the parameters and layers, without sequence data. */
+	std::shared_ptr<Scene> values() const;
+	/*! A copy for After Effects' render threads. */
 	std::shared_ptr<const Scene> scene();
 	Rendered render(const RenderSettings& settings = {}) { return scene()->render(settings); }
 

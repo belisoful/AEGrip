@@ -21,8 +21,10 @@ unit tests" until a live run confirms it.
 cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 ```
 
-`AEGRIP_AE_SDK` names the After Effects SDK's folder. On the Mac it defaults to `local/AfterEffectsSDK-2`. Without
-an SDK, the build leaves out the bridge, `plugins/`, and `tests/minihost` with its tests.
+`AEGRIP_AE_SDK` names the After Effects SDK's folder. On the Mac it defaults to `local/AfterEffectsSDK-2`.
+`AEGRIP_PPRO_SDK` names the Premiere Pro C++ SDK's folder, and defaults to the newest one in `local/`. Without it, the
+build leaves out Premiere's GPU filter and the shared sequence data. Without the After Effects SDK, it leaves
+out the bridge, `plugins/`, and `tests/minihost` with its tests.
 
 The Full Check runs before every commit: the presets `debug`, `asan-ubsan`, `tsan`, and `coverage`, then
 `scripts/coverage.sh build/coverage`. Run long builds through the shared queue

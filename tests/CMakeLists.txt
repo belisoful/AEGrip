@@ -75,7 +75,8 @@ if(TARGET Soften)
   add_library(aegrip_minihost STATIC
     minihost/AfterEffects.cpp
     minihost/Memory.cpp
-    minihost/Pipl.cpp)
+    minihost/Pipl.cpp
+    minihost/Premiere.cpp)
   target_link_libraries(aegrip_minihost PUBLIC AEGrip::ae AEGrip::ae_sdk)
   if(TARGET AEGrip::gpu_metal)
     target_link_libraries(aegrip_minihost PUBLIC AEGrip::gpu_metal)
@@ -83,6 +84,7 @@ if(TARGET Soften)
 
   add_executable(aegrip_bridge_tests
     bridge/BridgeTests.cpp
+    bridge/PremiereTests.cpp
     bridge/SoftenTests.cpp)
   target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge aegrip_minihost aegrip_test_main)
   target_include_directories(aegrip_bridge_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")

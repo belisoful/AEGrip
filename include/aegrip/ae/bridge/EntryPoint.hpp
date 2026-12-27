@@ -38,6 +38,10 @@ public:
 	/*! Tells the host the effect's names. The arguments are those of Adobe's
 	    `PluginDataEntryFunction2`. */
 	std::int32_t registerWith(void* data, void* callback) noexcept;
+	/*! Gives Premiere Pro the functions of its GPU filter. The arguments are those of Adobe's
+	    `xGPUFilterEntry`. An effect without `rendersOnGpu`, and a build without the Premiere Pro SDK,
+	    refuse, and the host renders in software. */
+	std::int32_t gpuFilter(std::uint32_t hostVersion, std::int32_t* index, bool startup, void* suites, void* filter, void* info) noexcept;
 
 private:
 	struct State;
@@ -77,4 +81,8 @@ std::unique_ptr<::aegrip::Effect> aegripMakeEffect();
 		static_cast<void>(host);                                                                                                             \
 		static_cast<void>(version);                                                                                                          \
 		return aegripModule().registerWith(data, callback);                                                                                  \
+	}                                                                                                                                        \
+	extern "C" AEGRIP_EXPORT std::int32_t xGPUFilterEntry(std::uint32_t hostVersion, std::int32_t* index, std::int32_t startup, void* suites, void* filter, void* info) \
+	{                                                                                                                                        \
+		return aegripModule().gpuFilter(hostVersion, index, startup != 0, suites, filter, info);                                             \
 	}

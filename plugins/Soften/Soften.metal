@@ -238,49 +238,51 @@ float2 gripImagePixel_0(uint2 _S10, KernelContext_0 thread* kernelContext_4)
 
     float4 _S15 = float4(0.0f) ;
 
-#line 64
+
+    float2 _S16 = float2(1.0f, (&kernelContext_5)->tile_0->pixelScale_0.y / (&kernelContext_5)->tile_0->pixelScale_0.x) * float2(((&kernelContext_5)->values_0->radius_0 / 4.0f)) ;
+
+#line 67
     int y_0 = int(-4);
 
-#line 64
+#line 67
     float4 sum_1 = _S15;
 
-#line 64
+#line 67
     float total_0 = 0.0f;
-
     for(;;)
     {
 
-#line 66
+#line 68
         if(y_0 <= int(4))
         {
         }
         else
         {
 
-#line 66
+#line 68
             break;
         }
 
-#line 66
+#line 68
         int x_0 = int(-4);
 
-#line 66
+#line 68
         sum_0 = sum_1;
 
-#line 66
+#line 68
         float total_1 = total_0;
 
         for(;;)
         {
 
-#line 68
+#line 70
             if(x_0 <= int(4))
             {
             }
             else
             {
 
-#line 68
+#line 70
                 break;
             }
             int reach_0 = x_0 * x_0 + y_0 * y_0;
@@ -288,88 +290,88 @@ float2 gripImagePixel_0(uint2 _S10, KernelContext_0 thread* kernelContext_4)
             {
                 x_0 = x_0 + int(1);
 
-#line 68
+#line 70
                 continue;
             }
 
-#line 76
-            float2 place_0 = float2(float(x_0), float(y_0)) * float2(((&kernelContext_5)->values_0->radius_0 / 4.0f)) ;
+#line 78
+            float2 place_0 = float2(float(x_0), float(y_0)) * _S16;
 
 
             float weight_0 = mix(1.0f, (&kernelContext_5)->values_0->edge_0, pow(sqrt(float(reach_0)) / 4.0f, (&kernelContext_5)->values_0->curve_0));
 
             float total_2 = total_1 + weight_0;
 
-#line 81
+#line 83
             sum_0 = sum_0 + texel_0((&kernelContext_5)->source_0, _S14 + int2(float2((vec<int,2>(sign((place_0))))) * floor(abs(place_0) + float2(0.5f) ))) * float4(weight_0) ;
 
-#line 81
+#line 83
             total_1 = total_2;
 
-#line 68
+#line 70
             x_0 = x_0 + int(1);
 
-#line 68
+#line 70
         }
 
-#line 66
+#line 68
         y_0 = y_0 + int(1);
 
-#line 66
+#line 68
         sum_1 = sum_0;
 
-#line 66
+#line 68
         total_0 = total_1;
 
-#line 66
+#line 68
     }
 
-#line 84
+#line 86
     float4 soft_0 = sum_1 / float4(total_0) ;
     if((&kernelContext_5)->values_0->hasMatte_0)
     {
-        float4 _S16 = texel_0((&kernelContext_5)->source_0, _S14);
+        float4 _S17 = texel_0((&kernelContext_5)->source_0, _S14);
+
+#line 89
+        int2 _S18 = texelAt_0((&kernelContext_5)->matte_0, 1U, _S13, &kernelContext_5);
+
+#line 89
+        sum_0 = mix(_S17, soft_0, float4(texel_0((&kernelContext_5)->matte_0, _S18).w) );
 
 #line 87
-        int2 _S17 = texelAt_0((&kernelContext_5)->matte_0, 1U, _S13, &kernelContext_5);
-
-#line 87
-        sum_0 = mix(_S16, soft_0, float4(texel_0((&kernelContext_5)->matte_0, _S17).w) );
-
-#line 85
     }
     else
     {
 
-#line 85
+#line 87
         sum_0 = soft_0;
 
-#line 85
+#line 87
     }
 
 
 
-    float _S18 = sum_0.w;
+    float _S19 = sum_0.w;
 
-#line 89
-    if(_S18 > 0.0f)
+#line 91
+    if(_S19 > 0.0f)
     {
 
-#line 89
-        sum_1 = float4(sum_0.xyz / float3(_S18) , _S18);
+#line 91
+        sum_1 = float4(sum_0.xyz / float3(_S19) , _S19);
 
-#line 89
+#line 91
     }
     else
     {
 
-#line 89
+#line 91
         sum_1 = _S15;
 
-#line 89
+#line 91
     }
 
-#line 89
+#line 91
     (&kernelContext_5)->destination_0.write(sum_1,_S11);
     return;
 }

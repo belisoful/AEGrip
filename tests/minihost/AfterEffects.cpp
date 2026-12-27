@@ -2,6 +2,7 @@
 // Copyright © 2026 Belisoful
 #include "AfterEffects.hpp"
 
+#include "HostCall.hpp"
 #include "Memory.hpp"
 
 #if defined(AEGRIP_HAS_METAL)
@@ -141,7 +142,10 @@ struct LayerJob {
 	bool checkedIn{false};
 };
 
-struct Job {
+}  // namespace
+
+/*! A smart render in progress. */
+struct SmartJob {
 	const RenderSettings& settings;
 	PixelRect layer;
 	PixelRect requested;
@@ -149,25 +153,8 @@ struct Job {
 	std::unique_ptr<World> output;
 	PixelRect result;
 	Bytes dependencies;
-	std::vector<double> parameterTimes;
-	int abortCalls{0};
 	int bits{32};
 	bool gpu{false};
-};
-
-/*! What `effect_ref` points at during a command. */
-struct Call {
-	const Plugin* plugin{nullptr};
-	Plugin* setup{nullptr};
-	const Scene* scene{nullptr};
-	AppliedEffect* effect{nullptr};
-	Job* job{nullptr};
-	PF_Cmd command{PF_Cmd_ABOUT};
-	std::thread::id thread{std::this_thread::get_id()};
-	/*! The definitions the plug-in holds, with their parameters. */
-	std::map<const PF_ParamDef*, int> definitions;
-	std::set<const PF_ParamDef*> checkedOut;
-	int references{0};
 };
 
 Call& callOf(PF_ProgPtr reference, const char* function)
@@ -184,6 +171,8 @@ Call& callOf(PF_ProgPtr reference, const char* function)
 	return call;
 }
 
+namespace {
+
 PF_Err checkoutParam(PF_ProgPtr reference, PF_ParamIndex index, A_long time, A_long step, A_u_long scale, PF_ParamDef* out)
 {
 	Call& call = callOf(reference, "checkout_param");
@@ -194,15 +183,16 @@ PF_Err checkoutParam(PF_ProgPtr reference, PF_ParamIndex index, A_long time, A_l
 	if (scale == 0) {
 		broken("checkout_param got a time without a scale");
 	}
-	if (call.scene->values[static_cast<std::size_t>(index)].param_type == PF_Param_LAYER) {
-		broken("checkout_param got a layer; smart render has its own call for it");
-	}
 	const double seconds = static_cast<double>(time) / static_cast<double>(scale);
-	if (call.job != nullptr) {
-		call.job->parameterTimes.push_back(seconds);
-	}
 	call.definitions[out] = index;
 	call.checkedOut.insert(out);
+	if (call.scene->values[static_cast<std::size_t>(index)].param_type == PF_Param_LAYER) {
+		if (call.checkOutLayer) {
+			return call.checkOutLayer(index, seconds, *out);
+		}
+		broken("checkout_param got a layer; smart render has its own call for it");
+	}
+	call.parameterTimes.push_back(seconds);
 	return call.scene->valueAt(index, seconds, *out);
 }
 
@@ -214,6 +204,9 @@ PF_Err checkinParam(PF_ProgPtr reference, PF_ParamDef* def)
 		return PF_Err_BAD_CALLBACK_PARAM;
 	}
 	call.definitions.erase(def);
+	if (def->param_type == PF_Param_LAYER && call.checkInLayer) {
+		call.checkInLayer(*def);
+	}
 	call.scene->release(*def);
 	return PF_Err_NONE;
 }
@@ -251,12 +244,11 @@ PF_Err abortCheck(PF_ProgPtr reference)
 {
 	Call& call = callOf(reference, "abort");
 	const bool mayAsk = loopIndex == 0 || (loopIndex == -1 && call.thread == std::this_thread::get_id());
-	if (!mayAsk || call.job == nullptr) {
+	if (!mayAsk || !call.cancelled) {
 		broken("abort was called on a thread that may not call it");
 		return PF_Err_NONE;
 	}
-	const int limit = call.job->settings.cancelAfter;
-	return limit >= 0 && call.job->abortCalls++ >= limit ? PF_Interrupt_CANCEL : PF_Err_NONE;
+	return call.cancelled() ? PF_Interrupt_CANCEL : PF_Err_NONE;
 }
 
 // ---- smart render -----------------------------------------------------------------------------------
@@ -264,7 +256,7 @@ PF_Err abortCheck(PF_ProgPtr reference)
 PF_Err checkoutLayer(PF_ProgPtr reference, PF_ParamIndex index, A_long id, const PF_RenderRequest* request, A_long time, A_long, A_u_long scale, PF_CheckoutResult* out)
 {
 	Call& call = callOf(reference, "checkout_layer");
-	Job& job = *call.job;
+	SmartJob& job = *call.job;
 	*out = {};
 	if (id <= 0 || job.layers.count(id) != 0) {
 		broken("checkout_layer got an ID that is not positive or not new");
@@ -292,7 +284,7 @@ PF_Err checkoutLayer(PF_ProgPtr reference, PF_ParamIndex index, A_long id, const
 
 PF_Err mixGuid(PF_ProgPtr reference, A_u_long size, const void* bytes)
 {
-	Job& job = *callOf(reference, "GuidMixInPtr").job;
+	SmartJob& job = *callOf(reference, "GuidMixInPtr").job;
 	const auto* first = static_cast<const std::uint8_t*>(bytes);
 	job.dependencies.insert(job.dependencies.end(), first, first + size);
 	return PF_Err_NONE;
@@ -300,7 +292,7 @@ PF_Err mixGuid(PF_ProgPtr reference, A_u_long size, const void* bytes)
 
 PF_Err checkoutPixels(PF_ProgPtr reference, A_long id, PF_EffectWorld** out)
 {
-	Job& job = *callOf(reference, "checkout_layer_pixels").job;
+	SmartJob& job = *callOf(reference, "checkout_layer_pixels").job;
 	const auto found = job.layers.find(id);
 	if (found == job.layers.end() || found->second.world != nullptr) {
 		broken("checkout_layer_pixels got an ID that is unknown or already used");
@@ -328,7 +320,7 @@ PF_Err checkoutPixels(PF_ProgPtr reference, A_long id, PF_EffectWorld** out)
 
 PF_Err checkinPixels(PF_ProgPtr reference, A_long id)
 {
-	Job& job = *callOf(reference, "checkin_layer_pixels").job;
+	SmartJob& job = *callOf(reference, "checkin_layer_pixels").job;
 	const auto found = job.layers.find(id);
 	if (found == job.layers.end() || found->second.checkedIn) {
 		broken("checkin_layer_pixels got an ID that is not checked out");
@@ -347,7 +339,7 @@ PF_Err checkinPixels(PF_ProgPtr reference, A_long id)
 
 PF_Err checkoutOutput(PF_ProgPtr reference, PF_EffectWorld** out)
 {
-	Job& job = *callOf(reference, "checkout_output").job;
+	SmartJob& job = *callOf(reference, "checkout_output").job;
 	const bool hasLayer = job.layers.empty() || std::any_of(job.layers.begin(), job.layers.end(), [](const auto& entry) { return entry.second.world != nullptr || entry.second.given.empty(); });
 	if (!hasLayer || job.output != nullptr) {
 		broken("checkout_output was called before a layer or twice");
@@ -422,6 +414,8 @@ PF_Err exactAngle(PF_ProgPtr reference, const PF_ParamDef* def, A_FpLong* out)
 	return PF_Err_NONE;
 }
 
+}  // namespace
+
 PF_Err updateParamUI(PF_ProgPtr reference, PF_ParamIndex index, const PF_ParamDef* def)
 {
 	Call& call = callOf(reference, "PF_UpdateParamUI");
@@ -438,6 +432,8 @@ PF_Err updateParamUI(PF_ProgPtr reference, PF_ParamIndex index, const PF_ParamDe
 	call.effect->shown[index] = shown;
 	return PF_Err_NONE;
 }
+
+namespace {
 
 PF_Err constSequence(PF_ProgPtr reference, PF_ConstHandle* out)
 {
@@ -537,8 +533,6 @@ A_Err setStreamFlag(AEGP_StreamRefH stream, AEGP_DynStreamFlags flag, A_Boolean 
 std::atomic<int> suitesHeld{0};
 const Options* suiteOptions = nullptr;
 
-using SuiteTable = std::map<std::pair<std::string, int>, const void*>;
-
 const SuiteTable& suites()
 {
 	static const auto make = [](auto suite, const auto& fill) {
@@ -576,8 +570,9 @@ const SuiteTable& suites()
 
 SPErr acquireSuite(const char* name, int32 version, const void** out)
 {
-	const auto found = suites().find({name, version});
-	if (found == suites().end() || suiteOptions->missingSuites.count(name) != 0) {
+	const SuiteTable& table = suiteOptions->suites == nullptr ? suites() : *suiteOptions->suites;
+	const auto found = table.find({name, version});
+	if (found == table.end() || suiteOptions->missingSuites.count(name) != 0) {
 		*out = nullptr;
 		return kSPSuiteNotFoundError;
 	}
@@ -592,41 +587,43 @@ SPErr releaseSuite(const char*, int32)
 	return kSPNoError;
 }
 
-/*! The arguments of a command, as the host fills them in. */
-struct Arguments {
-	PF_InData in{};
-	PF_OutData out{};
-	_PF_UtilCallbacks utils{handleFunctions()};
-	SPBasicSuite basic{};
+}  // namespace
 
-	explicit Arguments(Call& call)
-	{
-		const Options& options = call.plugin->options();
-		basic.AcquireSuite = &acquireSuite;
-		basic.ReleaseSuite = &releaseSuite;
-		in.inter.checkout_param = &checkoutParam;
-		in.inter.checkin_param = &checkinParam;
-		in.inter.add_param = &addParam;
-		in.inter.abort = &abortCheck;
-		in.utils = &utils;
-		in.effect_ref = reinterpret_cast<PF_ProgPtr>(&call);
-		in.quality = PF_Quality_HI;
-		in.version = options.version;
-		in.appl_id = options.application;
-		in.num_params = static_cast<A_long>(call.plugin->params.size());
-		in.time_step = in.local_time_step = 1001;
-		in.time_scale = 24000;
-		in.total_time = 240240;
-		in.downsample_x = in.downsample_y = in.pixel_aspect_ratio = {1, 1};
-		in.pica_basicP = &basic;
-		if (call.scene != nullptr && call.scene->layers.count(0) != 0) {
-			in.width = call.scene->layers.at(0).width;
-			in.height = call.scene->layers.at(0).height;
-		}
+SPBasicSuite* basicSuite()
+{
+	static SPBasicSuite basic = [] {
+		SPBasicSuite suite{};
+		suite.AcquireSuite = &acquireSuite;
+		suite.ReleaseSuite = &releaseSuite;
+		return suite;
+	}();
+	return &basic;
+}
+
+Arguments::Arguments(Call& call)
+{
+	const Options& options = call.plugin->options();
+	in.inter.checkout_param = &checkoutParam;
+	in.inter.checkin_param = &checkinParam;
+	in.inter.add_param = &addParam;
+	in.inter.abort = &abortCheck;
+	in.utils = &utils;
+	in.effect_ref = reinterpret_cast<PF_ProgPtr>(&call);
+	in.quality = PF_Quality_HI;
+	in.version = options.version;
+	in.appl_id = options.application;
+	in.num_params = static_cast<A_long>(call.plugin->params.size());
+	in.time_step = in.local_time_step = 1001;
+	in.time_scale = 24000;
+	in.total_time = 240240;
+	in.downsample_x = in.downsample_y = in.pixel_aspect_ratio = {1, 1};
+	in.pica_basicP = basicSuite();
+	if (call.scene != nullptr && call.scene->layers.count(0) != 0) {
+		in.width = call.scene->layers.at(0).width;
+		in.height = call.scene->layers.at(0).height;
 	}
-};
+}
 
-/*! What every command has to leave behind. */
 void checkAfter(const Call& call)
 {
 	if (!call.checkedOut.empty()) {
@@ -642,8 +639,6 @@ std::string messageOf(const PF_OutData& out)
 	return {out.return_msg, strnlen(out.return_msg, sizeof out.return_msg)};
 }
 
-}  // namespace
-
 // ---- Plugin -----------------------------------------------------------------------------------------
 
 Plugin::Plugin(EntryPoint entry, Options options) : entry_(std::move(entry)), options_(std::move(options))
@@ -656,9 +651,9 @@ Plugin::~Plugin()
 	tearDown();
 }
 
-std::int32_t Plugin::call(PF_Cmd command, PF_InData& in, PF_OutData& out, PF_ParamDef** definitions, void* extra) const
+std::int32_t Plugin::call(PF_Cmd command, PF_InData& in, PF_OutData& out, PF_ParamDef** definitions, void* extra, PF_LayerDef* output) const
 {
-	return entry_(static_cast<std::int32_t>(command), &in, &out, reinterpret_cast<void**>(definitions), nullptr, extra);
+	return entry_(static_cast<std::int32_t>(command), &in, &out, reinterpret_cast<void**>(definitions), output, extra);
 }
 
 PF_Err Plugin::send(PF_Cmd command, void* extra)
@@ -804,7 +799,7 @@ void Scene::release(PF_ParamDef& def) const
 Rendered Scene::render(const RenderSettings& settings) const
 {
 	const Picture& input = layers.at(0);
-	Job job{settings, {}, {}, {}, {}, {}, {}, {}};
+	SmartJob job{settings, {}, {}, {}, {}, {}, {}};
 	job.layer = {0, 0, (input.width + settings.downsampleX - 1) / settings.downsampleX, (input.height + settings.downsampleY - 1) / settings.downsampleY};
 	job.requested = settings.requested.value_or(job.layer.grownBy(64));
 	job.bits = settings.bits;
@@ -814,6 +809,8 @@ Rendered Scene::render(const RenderSettings& settings) const
 	context.plugin = &plugin_;
 	context.scene = this;
 	context.job = &job;
+	int abortCalls = 0;
+	context.cancelled = [&] { return settings.cancelAfter >= 0 && abortCalls++ >= settings.cancelAfter; };
 	const auto prepare = [&](Arguments& arguments) {
 		PF_InData& in = arguments.in;
 		in.quality = settings.quality;
@@ -845,7 +842,7 @@ Rendered Scene::render(const RenderSettings& settings) const
 	for (;;) {
 		job.layers.clear();
 		job.dependencies.clear();
-		job.parameterTimes.clear();
+		context.parameterTimes.clear();
 		preInput.gpu_data = job.gpu ? plugin_.gpuData : nullptr;
 		preInput.what_gpu = job.gpu ? PF_GPU_Framework_METAL : PF_GPU_Framework_NONE;
 		PF_PreRenderExtra extra{&preInput, &preOutput, &preCallbacks};
@@ -865,7 +862,7 @@ Rendered Scene::render(const RenderSettings& settings) const
 		out.checkouts.push_back(layer.checkout);
 	}
 	out.dependencies = job.dependencies;
-	out.parameterTimes = job.parameterTimes;
+	out.parameterTimes = context.parameterTimes;
 	out.gpu = job.gpu;
 	if (out.preRenderError != PF_Err_NONE) {
 		forget();
@@ -932,6 +929,8 @@ bool Rendered::operator==(const Rendered& other) const
 
 AppliedEffect::AppliedEffect(const Plugin& plugin, Picture layer) : state(plugin), plugin_(plugin)
 {
+	static std::atomic<A_long> next{4000};
+	state.number = ++next;
 	state.layers[0] = std::move(layer);
 	for (std::size_t i = 0; i < plugin.params.size(); ++i) {
 		PF_ParamDef def = plugin.params[i];
@@ -1049,14 +1048,10 @@ PF_Err AppliedEffect::updateUI()
 	return !has(plugin_.flags, PF_OutFlag_SEND_UPDATE_PARAMS_UI) ? PF_Err_NONE : send(PF_Cmd_UPDATE_PARAMS_UI);
 }
 
-std::shared_ptr<const Scene> AppliedEffect::scene()
+std::shared_ptr<Scene> AppliedEffect::values() const
 {
-	if (renderDataIsOld_) {
-		send(PF_Cmd_GET_FLATTENED_SEQUENCE_DATA);
-		renderDataIsOld_ = false;
-		++renderCopies;
-	}
 	auto copy = std::make_shared<Scene>(plugin_);
+	copy->number = state.number;
 	copy->animated = state.animated;
 	copy->colors = state.colors;
 	copy->layers = state.layers;
@@ -1070,6 +1065,17 @@ std::shared_ptr<const Scene> AppliedEffect::scene()
 	for (const auto& [index, key] : state.secondKeys) {
 		copy->secondKeys[index] = Arbitrary(plugin_, index).copy(key);
 	}
+	return copy;
+}
+
+std::shared_ptr<const Scene> AppliedEffect::scene()
+{
+	if (renderDataIsOld_) {
+		send(PF_Cmd_GET_FLATTENED_SEQUENCE_DATA);
+		renderDataIsOld_ = false;
+		++renderCopies;
+	}
+	std::shared_ptr<Scene> copy = values();
 	if (!renderData_.empty()) {
 		copy->flatSequence = newHandle(renderData_);
 		Call context;

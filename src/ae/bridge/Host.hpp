@@ -8,7 +8,7 @@
 
 #include <aegrip/core/Error.hpp>
 #include <aegrip/core/Services.hpp>
-#include <aegrip/raw/Adobe.hpp>
+#include <aegrip/raw/Premiere.hpp>
 
 #include <cstddef>
 #include <string_view>
@@ -23,6 +23,8 @@ namespace bridge {
 Error hostError(PF_Err code, const char* function);
 /*! What the entry point returns for an error. */
 PF_Err codeOf(const Error& error) noexcept;
+/*! The error of the exception in flight. */
+Error caught() noexcept;
 /*! Throws the error of a host's function. */
 inline void require(PF_Err code, const char* function)
 {
@@ -43,7 +45,8 @@ struct SuiteName {
 	int version;
 };
 
-/*! The name and the version of a suite's type. The versions are the ones After Effects 22.0 has. */
+/*! The name and the version of a suite's type. The versions are the ones After Effects 22.0 and
+    Premiere Pro 22.0 have. */
 template <typename T>
 inline constexpr SuiteName kSuiteName{nullptr, 0};
 template <>
@@ -72,12 +75,32 @@ template <>
 inline constexpr SuiteName kSuiteName<AEGP_StreamSuite5>{kAEGPStreamSuite, kAEGPStreamSuiteVersion5};
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_DynamicStreamSuite4>{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4};
+template <>
+inline constexpr SuiteName kSuiteName<PF_PixelFormatSuite1>{kPFPixelFormatSuite, kPFPixelFormatSuiteVersion1};
+template <>
+inline constexpr SuiteName kSuiteName<PF_UtilitySuite4>{kPFUtilitySuite, kPFUtilitySuiteVersion4};
+#if defined(AEGRIP_HAS_PPRO_SDK)
+template <>
+inline constexpr SuiteName kSuiteName<PrSDKOpaqueEffectDataSuite>{kPrSDKOpaqueEffectDataSuite, kPrSDKOpaqueEffectDataSuiteVersion2};
+template <>
+inline constexpr SuiteName kSuiteName<PrSDKGPUDeviceSuite>{kPrSDKGPUDeviceSuite, kPrSDKGPUDeviceSuiteVersion};
+template <>
+inline constexpr SuiteName kSuiteName<PrSDKPPixSuite>{kPrSDKPPixSuite, kPrSDKPPixSuiteVersion};
+template <>
+inline constexpr SuiteName kSuiteName<PrSDKTimeSuite>{kPrSDKTimeSuite, kPrSDKTimeSuiteVersion};
+template <>
+inline constexpr SuiteName kSuiteName<PrSDKMemoryManagerSuite>{kPrSDKMemoryManagerSuite, kPrSDKMemoryManagerSuiteVersion};
+/*! A later version of this suite only adds functions at its end, and AEGrip calls the first ones. */
+template <>
+inline constexpr SuiteName kSuiteName<PrSDKVideoSegmentSuite>{kPrSDKVideoSegmentSuite, kPrSDKVideoSegmentSuiteVersion4};
+#endif
 
 /*! A suite, held while the object lives. A host that lacks it gives an empty one. */
 template <typename T>
 class Suite {
 public:
-	explicit Suite(const PF_InData& in) noexcept : basic_(in.pica_basicP)
+	explicit Suite(const PF_InData& in) noexcept : Suite(in.pica_basicP) {}
+	explicit Suite(SPBasicSuite* basic) noexcept : basic_(basic)
 	{
 		static_assert(kSuiteName<T>.name != nullptr, "the suite has no entry in kSuiteName");
 		const void* found = nullptr;

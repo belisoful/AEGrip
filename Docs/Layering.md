@@ -200,8 +200,10 @@ and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::
 - **Unreadable data.** The effect starts with the default. The stored bytes stay until the author's code
   edits the data, so an older release does not destroy the data of a newer one.
 - **Render copies.** After Effects hands render a read-only copy. The framework reads it through the
-  const sequence data suite. In Premiere the opaque effect data suite shares one decoded copy among the
-  render clones.
+  const sequence data suite. Premiere's render clones start without data. The opaque effect data
+  suite shares one copy of the encoded bytes among the clones and the GPU filter. A change replaces the
+  bytes for all of them. `sequenceDestroyed` runs when the last copy goes. The suite needs the Premiere Pro
+  SDK. A build without it gives a clone the default data.
 - **Shared state.** The instance ID is part of the sequence data. A duplicated layer starts with the
   same ID. An entry's key therefore includes a hash of the inputs, and a shared entry is correct for both
   layers. The framework gives the duplicate its own ID at the first user change. A flag in
@@ -255,7 +257,18 @@ One pair of hooks serves four paths:
 data. A shadow copy holds one value per parameter. A keyframed parameter would render with the wrong
 value. Premiere's video segment suite reads a parameter at a time, and the framework knows the index of
 every disk ID. So the GPU path reads the host's parameters, and the shadow copy is dropped. The
-sequence data still reaches the GPU path through the effect node's opaque data.
+sequence data still reaches the GPU path through the opaque effect data suite.
+
+**The GPU filter refuses what it cannot serve.** Premiere renders in software after an error from
+`CreateInstance`, so a refusal is safe. The filter refuses a device that is not Metal, a parameter count other
+than the declared one, sequence data out of its reach, and a value whose form Adobe does not document. A color is
+such a value, so an effect with a color parameter renders in software until a live run shows the form.
+
+**Whole frames in Premiere.** Premiere shows the frame and nothing beside it. The framework cuts the result to
+the frame and makes the rest of the frame transparent black. The GPU filter keeps the size of its input frame.
+
+**Fields.** In a native format a field has half the frame's rows. The vertical downsample factor is then half as
+large, so a kernel that scales a length by `tile.pixelScale` treats a field like any other frame.
 
 **Pixels.** AEGrip presents Adobe's pixels as they are and offers conversions:
 
@@ -504,8 +517,10 @@ It does what a real host does and checks what a real host does not report:
 - **Arbitrary data.** Every callback, including damaged bytes.
 - **Checkouts.** Reports a parameter or a layer that is not checked in.
 - **GPU.** Metal frames for the After Effects GPU path and for Premiere's GPU filter.
-- **Profiles.** `aftereffects` and `premiere` differ in suites, selectors, pixel formats, and parameter
-  writes. A quirk can be switched on for a test.
+- **Premiere Pro.** `minihost/Premiere` has suites and an API version of its own. It renders whole frames and
+  fields in BGRA 8 and 32 float and in ARGB 8, with rows in either direction, and with render clones that share their sequence
+  data. Its GPU filter host checks that each frame and each block of memory is freed. A test can weaken the
+  device, hide the effect's number, or withhold a frame.
 
 The mini host shows that AEGrip follows the documented contract. It does not show that After Effects or
 Premiere behaves as documented.

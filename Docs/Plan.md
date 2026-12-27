@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-26. Status: in work. Steps 1 to 4 are done. `Layering.md` holds the design.
+Date: 2026-12-26. Status: in work. Steps 1 to 5 are done. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -53,18 +53,20 @@ render paths, an arbitrary value, and an overlay part.
 | 2 | Descriptor, parameters, state codec, snapshot, host profile, and quirks | No | Tests pass. A wrong declaration fails with a clear message |
 | 3 | Kernel tools with channel order, row direction, and 16-bit range, and the render frame. Done 2026-12-26 | No | CPU and Metal results agree within a stated tolerance: 1e-5 for 32-bit frames, 1e-3 for 16-bit float frames and through a transfer curve |
 | 4 | The bridge and the After Effects profile of the mini host. PiPL step. Done 2026-12-26 | After Effects | The sample renders through its real entry point, on several threads |
-| 5 | Premiere's software path and GPU filter, and the Premiere profile | Both | The sample's four paths agree within a stated tolerance |
+| 5 | Premiere's software path and GPU filter, and the Premiere profile. Done 2026-12-26 | Both | The sample's four paths agree within a stated tolerance: 1e-4 for 32-bit float frames, 2e-3 for 16-bit float frames, 0.01 for 8-bit frames |
 | 6 | User interface | After Effects | Events and drawing pass in the mini host |
 | 7 | Features the adapters need, and the FxGrip adapter | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
 | 8 | The OfxGrip adapter | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
 | 9 | The port matrix. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
 | 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
 
-Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the SDK's folder from step 4 on. Without one the build
-leaves out the bridge, the plug-ins, and the mini host.
+Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the After Effects SDK's folder from step 4 on. Without
+one the build leaves out the bridge, the plug-ins, and the mini host. `AEGRIP_PPRO_SDK` names the Premiere Pro
+SDK's folder from step 5 on. Without one the build leaves out the GPU filter and the shared sequence data.
 
-After step 4 the sample blurs with its matte on After Effects' CPU and Metal paths. Premiere's two paths
-follow in step 5, and the overlay part in step 6. A path parameter is declared, and reading its mask
+After step 5 the sample blurs with its matte on After Effects' CPU and Metal paths, in Premiere's software
+path, and in Premiere's GPU filter on Metal. This is checked in the mini host. The overlay part follows in
+step 6. A path parameter is declared, and reading its mask
 follows in step 7 with the path tools.
 
 The matrix of step 9 is `Parity.md`. It grows with each step.
@@ -126,4 +128,15 @@ repository of decision 7 exists. Publishing it waits for a yes.
 | Does After Effects show one dialog or two when a render fails with a message? | One is assumed |
 | Is color straight in every world, and on the GPU? | Read as straight |
 | Does Metal scratch memory outside the host's device suite cause a memory problem? | The kernel engine keeps its own pool |
+| In which form does Premiere's GPU filter get a color parameter? The headers do not say | The filter refuses an effect with a color parameter, and Premiere renders it in software |
+| In which form does the filter get an arbitrary value, and who frees its memory? | Read as the effect's own flat bytes, and never freed |
+| Does a popup count from 1 in the filter, and is a point a part of the frame's size? | Read so |
+| Does a layer parameter in the filter hold a track number, 0 for None, and -1 for the effect's own layer? | Read so |
+| Does the filter's parameter count equal the number of declared parameters, topics and hidden ones included? | The filter refuses another count |
+| Does the filter's downsample factor mean 0.5 or 2 for half? Do its width and height state the downsampled size? | Both factors mean half. The size is read as downsampled |
+| Do the filter's clip time and sequence time run at the same speed in a clip with a changed speed? | Assumed |
+| Does Premiere call the filter's entry point before the effect's global setup? | Either order works |
+| Has a field in a native format half the frame's height, and in which pixels are its points? | Half the height. Points are read in whole-frame pixels |
+| Do Premiere's render copies start with empty sequence data, as the SDK's notes say? | They join the shared data |
+| Does Premiere send the command that asks for a flat copy of the sequence data? | It is answered |
 | Does every After Effects and Premiere quirk in the registry hold? | Each stays `reported` |
