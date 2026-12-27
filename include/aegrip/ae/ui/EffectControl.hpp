@@ -101,6 +101,14 @@ public:
 	/*! Whether `editInstance` was used since the last event began. */
 	bool instanceEdited() const noexcept { return instanceEdited_; }
 
+	/*! The parameters by their disk IDs, for code that works on any declaration. It lives as long as the
+	    event. */
+	ParamReader reader() const { return {params_, host()}; }
+	/*! The same for writing. It throws outside a click, a drag, or a key event. */
+	ParamWriter writer() const;
+	/*! Whether the event is a click, a drag, or a key. */
+	bool isWritable() const noexcept { return access_.writable; }
+
 	ControlPanel panel() const noexcept { return access_.panel; }
 	const HostProfile& profile() const { return host().profile(); }
 

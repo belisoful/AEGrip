@@ -1,0 +1,58 @@
+diff --git a/src/adapters/ofxgrip/ParamSetDescriptor.cpp b/src/adapters/ofxgrip/ParamSetDescriptor.cpp
+--- a/src/adapters/ofxgrip/ParamSetDescriptor.cpp
++++ b/src/adapters/ofxgrip/ParamSetDescriptor.cpp
+@@ -5,12 +5,18 @@
+ #include <aegrip/adapters/ofxgrip/Names.hpp>
+ #include <aegrip/adapters/ofxgrip/FrameworkParams.hpp>
+ 
+-#include "ofxParam.h"
+-
+ #include <algorithm>
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_BEGIN
+ 
++namespace {
++
++/*! A page lays out no parameters in Adobe's hosts, so these are the names OpenFX gives them. */
++constexpr const char* kPageSkipRow = "OfxParamPageSkipRow";
++constexpr const char* kPageSkipColumn = "OfxParamPageSkipColumn";
++
++}  // namespace
++
+ ParametricBuilder& ParametricBuilder::point(int curve, double position, double value)
+ {
+ 	if (curve < 0) {
+@@ -26,13 +32,13 @@ ParametricBuilder& ParametricBuilder::point(int curve, double position, double v
+ 
+ PageBuilder& PageBuilder::skipRow()
+ {
+-	declaration_->children.emplace_back(kOfxParamPageSkipRow);
++	declaration_->children.emplace_back(kPageSkipRow);
+ 	return *this;
+ }
+ 
+ PageBuilder& PageBuilder::skipColumn()
+ {
+-	declaration_->children.emplace_back(kOfxParamPageSkipColumn);
++	declaration_->children.emplace_back(kPageSkipColumn);
+ 	return *this;
+ }
+ 
+@@ -109,7 +115,7 @@ ParameterId ParamSetDescriptor::resolveId(ParamDeclaration& declaration)
+ {
+ 	const bool rejected = std::any_of(rejected_.begin(), rejected_.end(), [&](const ParamDeclaration& d) { return &d == &declaration; });
+ 	if (declaration.id == kParameterIdNone && !rejected) {
+-		declaration.id = ids_.resolve(declaration.name);
++		fail(ids_.resolve(declaration.name, declaration.id));
+ 	}
+ 	return declaration.id;
+ }
+@@ -162,7 +168,7 @@ Error ParamSetDescriptor::check(const ParamDeclaration& d) const
+ 		break;
+ 	case ParamType::Page:
+ 		for (const std::string& child : d.children) {
+-			if (child != kOfxParamPageSkipRow && child != kOfxParamPageSkipColumn && find(child) == nullptr) {
++			if (child != kPageSkipRow && child != kPageSkipColumn && find(child) == nullptr) {
+ 				return invalid("A page names a parameter the context lacks").with("child", child);
+ 			}
+ 		}

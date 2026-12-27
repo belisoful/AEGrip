@@ -1,0 +1,96 @@
+diff --git a/include/aegrip/adapters/ofxgrip/ParamDeclaration.hpp b/include/aegrip/adapters/ofxgrip/ParamDeclaration.hpp
+--- a/include/aegrip/adapters/ofxgrip/ParamDeclaration.hpp
++++ b/include/aegrip/adapters/ofxgrip/ParamDeclaration.hpp
+@@ -13,7 +13,6 @@
+ #include <aegrip/adapters/ofxgrip/Namespace.hpp>
+ 
+ #include <aegrip/core/Error.hpp>
+-#include <aegrip/adapters/ofxgrip/ExtensionProperty.hpp>
+ #include <aegrip/adapters/ofxgrip/RenderSnapshot.hpp>
+ #include <aegrip/core/Types.hpp>
+ #include <aegrip/core/Value.hpp>
+@@ -50,8 +49,6 @@ enum class ParamType : std::uint8_t {
+ 	Page,
+ };
+ 
+-/*! The OpenFX name of a type. */
+-const char* ofxParamTypeName(ParamType type) noexcept;
+ /*! The numbers one value holds, 1 to 4, or 0 for a type that holds text, bytes, or nothing. */
+ int paramDimensions(ParamType type) noexcept;
+ /*! Whether the type's numbers are integers. A boolean and a choice are. */
+@@ -74,7 +71,6 @@ enum class DoubleType : std::uint8_t {
+ 	YAbsolute,
+ 	XYAbsolute,
+ };
+-const char* ofxDoubleTypeName(DoubleType type) noexcept;
+ 
+ enum class CoordinateSystem : std::uint8_t {
+ 	Canonical = 0,
+@@ -90,7 +86,6 @@ enum class StringMode : std::uint8_t {
+ 	Label,
+ 	RichText,
+ };
+-const char* ofxStringModeName(StringMode mode) noexcept;
+ 
+ /*! The frames a host drops from its cache when a parameter changes. */
+ enum class CacheInvalidation : std::uint8_t {
+@@ -98,7 +93,6 @@ enum class CacheInvalidation : std::uint8_t {
+ 	ValueChangeToEnd,
+ 	All,
+ };
+-const char* ofxCacheInvalidationName(CacheInvalidation invalidation) noexcept;
+ 
+ /*! One entry of a choice. `value` is what a `StrChoice` saves. A `Choice` saves the entry's index,
+     and `value` is empty. */
+@@ -165,24 +159,31 @@ struct ParamDeclaration {
+ 	int curveSamples{256};               /*!< The samples of each curve in the snapshot. */
+ 	/*! The host defines and sets the parameter (`ContextDescriptor::contextParameter`). */
+ 	bool hostControlled{false};
+-	std::vector<ExtensionProperty> extensionProperties;
+ 	bool operator==(const ParamDeclaration&) const = default;
+ };
+ 
+-/*! The first identifier the framework assigns to a parameter that declares none. */
+-inline constexpr ParameterId kParameterIdAssignedFirst = 0x80000000u;
++/*! The disk IDs. An effect declares from 1 up to the first derived one, and the last derived one lies
++    below the framework's own. */
++inline constexpr ParameterId kParameterIdDerivedFirst = 5000;
++inline constexpr ParameterId kParameterIdDerivedLast = 9990;
+ 
+-/*! The identifier of each parameter name of one plug-in, the same in every context and instance.
+-    @discussion A declared ID is kept. A name without one gets the next ID from
+-    `kParameterIdAssignedFirst` on. An assigned ID holds for the life of the process, so it is
+-    never written to a project or a file. Safe on any thread. */
++/*! The disk ID of each parameter name of one effect, the same in every context and object.
++    @discussion Adobe's projects save a parameter under its disk ID. A declared ID is kept. A name
++    without one gets an ID that is worked out from the name alone, so it stays the same as long as the
++    name does. Two names can give the same ID. The declaration then fails, and an override gives one of
++    them another ID. Safe on any thread. */
+ class ParameterIds {
+ public:
+-	/*! Records a declared ID. Fails for an ID in the assigned range or in the framework's reserved
+-	    range, for 0, for an ID another name has, and for a second ID for one name. */
++	ParameterIds() = default;
++	/*! `overrides` gives names an ID of the author's choice, from 1 to `kParameterIdDerivedLast`. */
++	explicit ParameterIds(std::map<std::string, ParameterId> overrides) : overrides_(std::move(overrides)) {}
++	/*! Records a declared ID. Fails for an ID outside 1 to 4999, for an ID another name has, and for a
++	    second ID for one name. */
+ 	Error declare(const std::string& name, ParameterId id);
+-	/*! The ID of a name, assigned on the first call. */
+-	ParameterId resolve(const std::string& name);
++	/*! The ID of a name. */
++	Error resolve(const std::string& name, ParameterId& out);
++	/*! The ID a name gives without an override. */
++	static ParameterId derived(std::string_view name) noexcept;
+ 
+ private:
+ 	friend class FrameworkParams;
+@@ -190,7 +191,7 @@ private:
+ 	std::mutex mutex_;
+ 	std::map<std::string, ParameterId> byName_;
+ 	std::map<ParameterId, std::string> byId_;
+-	ParameterId next_{kParameterIdAssignedFirst};
++	std::map<std::string, ParameterId> overrides_;
+ };
+ 
+ namespace detail {

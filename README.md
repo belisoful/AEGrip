@@ -5,8 +5,8 @@ FxGrip (FxPlug) and OfxGrip (OpenFX).
 
 Status: early work on 0.1. An effect builds as one plug-in for After Effects and Premiere Pro on the Mac. It
 passes in AEGrip's own test host for both, on the CPU and with Metal. No Adobe application has run it yet. An
-effect draws controls over the layer and in the Effect Controls panel of After Effects. The adapter for FxGrip's
-model works in the test host. The adapter for OfxGrip's model is not written.
+effect draws controls over the layer and in the Effect Controls panel of After Effects. The adapters for
+FxGrip's and OfxGrip's models work in the test host.
 
 - [Plan](Docs/Plan.md)
 - [Layering](Docs/Layering.md)
@@ -37,7 +37,7 @@ Without it, CMake leaves out the plug-ins and the tests that need Adobe's header
 Premiere Pro C++ SDK's folder in the same way. Without that one, an effect renders in Premiere Pro in software,
 and its render copies start with default sequence data. The sample
 [Soften](plugins/Soften/SoftenEffect.cpp) shows a complete effect. [Spotlight](plugins/Spotlight/SpotlightEffect.cpp)
-shows one in FxGrip's model. `aegrip_add_plugin`
+shows one in FxGrip's model, and [Vignette](plugins/Vignette/VignetteEffect.cpp) one in OfxGrip's. `aegrip_add_plugin`
 ([AEGripPlugin.cmake](cmake/AEGripPlugin.cmake)) builds one.
 
 ## License

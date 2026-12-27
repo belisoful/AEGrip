@@ -1,0 +1,22 @@
+diff --git a/include/aegrip/adapters/ofxgrip/ChannelSelect.hpp b/include/aegrip/adapters/ofxgrip/ChannelSelect.hpp
+--- a/include/aegrip/adapters/ofxgrip/ChannelSelect.hpp
++++ b/include/aegrip/adapters/ofxgrip/ChannelSelect.hpp
+@@ -4,9 +4,7 @@
+ 	@file  ChannelSelect.hpp
+ 	@brief The block that limits an effect to the channels the user picks.
+ 
+-	Introduced in AEGrip 0.1.0. A channel the user turns off keeps the source's value. A host can have
+-	such switches of its own (Q-NATRON-009). The block then declares none, and the effect states where
+-	they start with `natron::declareChannelSelector`.
++	Introduced in AEGrip 0.1.0. A channel the user turns off keeps the source's value.
+ */
+ #pragma once
+ 
+@@ -49,7 +47,6 @@ private:
+ 	ChannelSelectOptions options_;
+ 	std::array<BooleanParam, 4> channels_;
+ 	bool hasSource_{false};
+-	bool hostSelects_{false};
+ };
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_END

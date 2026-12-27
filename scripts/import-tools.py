@@ -9,7 +9,8 @@
   scripts/import-tools.py status   List what changed in OfxGrip since the pin, and tools not taken.
 
 scripts/tools.json lists the commit, the units, the tests, single files under "files", and files that
-keep every byte and their path under "verbatim". A name there that ends in a slash is a whole folder.
+keep every byte and their path under "verbatim". "adapter" lists the units of OfxGrip's native layer that
+the OfxGrip adapter takes. They go to adapters/ofxgrip/, without their folder, into its namespace. A name that ends in a slash is a whole folder.
 "omit" names the files to leave out. scripts/patches/ holds one patch per changed file. scripts/tools.lock.json holds the digest of each imported file, so `check` needs no
 OfxGrip checkout. With one present, `check` also builds each file again and compares it.
 """
@@ -28,6 +29,15 @@ RENAMES = (
     # The native layer's folders. The FxGrip adapter's shared files include a few of its headers.
     ("ofx/host/", "ae/host/"), ("ofx/features/", "ae/features/"), ("ofx/components/", "ae/effect/"),
 )
+# The files of the OfxGrip adapter lie in one folder and in a namespace of their own.
+ADAPTER_RENAMES = (
+    ("ofxgrip/ofx/components/Priority", "aegrip/ae/effect/Priority"), ("ofxgrip/ofx/host/", "aegrip/ae/host/"),
+    *((f"ofxgrip/ofx/{folder}/", "@adapter@/") for folder in ("api", "archetypes", "components", "effect", "features")),
+    ("OFXGRIP_NAMESPACE", "AEGRIP_OFXGRIP_NAMESPACE"), ("ofxgrip::", "aegrip::@ofx@::"),
+    ("OFXGRIP", "AEGRIP"), ("OfxGrip", "AEGrip"), ("ofxgrip", "aegrip"),
+    ("AEGRIP_AEGRIP_NAMESPACE", "AEGRIP_OFXGRIP_NAMESPACE"), ("@ofx@", "ofxgrip"), ("@adapter@", "aegrip/adapters/ofxgrip"),
+    ("#pragma once\n\n", "#pragma once\n\n#include <aegrip/adapters/ofxgrip/Namespace.hpp>\n\n"),
+)
 SUFFIXES = (".hpp", ".cpp", ".mm")
 # The version a tool arrives in. The gap may hold a line break inside a comment.
 INTRODUCED = re.compile(r"(Introduced in OfxGrip)(\s+)\d+\.\d+\.\d+")
@@ -41,9 +51,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def rename(text):
+def rename(text, renames=RENAMES):
     text = INTRODUCED.sub(r"\g<1>\g<2>0.1.0", text)
-    for old, new in RENAMES:
+    for old, new in renames:
         text = text.replace(old, new)
     return text
 
@@ -85,6 +95,7 @@ class Importer:
             if not found:
                 raise ImportProblem(f"{unit} is not in OfxGrip at {self.config['commit']}")
             pairs += [(path, rename(path)) for path in found]
+        pairs += self.adapter_pairs(tree)
         for test in self.config["tests"]:
             path = f"tests/{test}"
             if path not in tree:
@@ -93,6 +104,22 @@ class Importer:
         pairs += [(path, rename(path)) for path in self.listed("files", tree)]
         pairs += [(path, path) for path in self.listed("verbatim", tree)]
         return pairs
+
+    def adapter_pairs(self, tree):
+        pairs = []
+        for unit in self.config.get("adapter", []):
+            name = unit.rsplit("/", 1)[-1]
+            bases = (("include/ofxgrip/ofx", "include/aegrip/adapters/ofxgrip"), ("src/ofx", "src/adapters/ofxgrip"))
+            found = [(f"{base}/{unit}{suffix}", f"{target}/{name}{suffix}") for base, target in bases for suffix in SUFFIXES]
+            found = [pair for pair in found if pair[0] in tree and pair[0] not in self.config.get("omit", [])]
+            if not found:
+                raise ImportProblem(f"ofx/{unit} is not in OfxGrip at {self.config['commit']}")
+            pairs += found
+        return pairs
+
+    def is_adapter(self, source_path):
+        name = re.sub(r"^(include/ofxgrip|src)/ofx/|\.[a-z]+$", "", source_path)
+        return name in self.config.get("adapter", [])
 
     def listed(self, key, tree):
         out = []
@@ -109,7 +136,8 @@ class Importer:
     def renamed(self, source_path):
         if self.is_verbatim(source_path):
             return self.git("show", f"{self.config['commit']}:{source_path}")
-        return rename(self.git("show", f"{self.config['commit']}:{source_path}").decode("utf-8")).encode("utf-8")
+        text = self.git("show", f"{self.config['commit']}:{source_path}").decode("utf-8")
+        return rename(text, ADAPTER_RENAMES if self.is_adapter(source_path) else RENAMES).encode("utf-8")
 
     # ---- patches ----
 

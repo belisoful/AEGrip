@@ -1,0 +1,11 @@
+diff --git a/src/gpu/ResampleStage.cpp b/src/gpu/ResampleStage.cpp
+--- a/src/gpu/ResampleStage.cpp
++++ b/src/gpu/ResampleStage.cpp
+@@ -96,6 +96,7 @@ Error runResampleStage(const ResampleStage& stage)
+ 	dispatch.uniforms = packKernelUniforms(build->layout, build->plan, values, 1.0);
+ 	dispatch.constants = packKernelConstants(build->plan, values, 1.0);
+ 	dispatch.window = window;
++	dispatch.rowsAscend = stage.rowsAscend;
+ 	dispatch.destination = stage.destination;
+ 	dispatch.sources = {stage.image};
+ 	dispatch.threading = stage.threading;

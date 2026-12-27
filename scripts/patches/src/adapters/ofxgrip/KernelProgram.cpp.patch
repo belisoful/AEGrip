@@ -1,0 +1,36 @@
+diff --git a/src/adapters/ofxgrip/KernelProgram.cpp b/src/adapters/ofxgrip/KernelProgram.cpp
+--- a/src/adapters/ofxgrip/KernelProgram.cpp
++++ b/src/adapters/ofxgrip/KernelProgram.cpp
+@@ -12,7 +12,6 @@
+ 
+ #include <algorithm>
+ #include <cmath>
+-#include <cstdlib>
+ #include <memory>
+ #include <optional>
+ #include <span>
+@@ -122,16 +121,6 @@ bool kernelsConvertColorOn(GpuApi api, LogService* log)
+ 
+ GpuApi openCpuAccelerator(GpuApi setting, LogService* log)
+ {
+-	if (const char* named = std::getenv("AEGRIP_KERNEL_ACCELERATOR"); named != nullptr) {
+-		const std::string_view choice(named);
+-		if (choice == "vulkan") {
+-			setting = GpuApi::Vulkan;
+-		} else if (choice == "none") {
+-			setting = GpuApi::None;
+-		} else if (!choice.empty() && log != nullptr) {
+-			log->warning("AEGRIP_KERNEL_ACCELERATOR names no accelerator: " + std::string(choice));
+-		}
+-	}
+ 	if (setting != GpuApi::None) {
+ 		// Asking opens the accelerator's device here, and never inside the first render.
+ 		const KernelBackend* backend = KernelEngine::shared().backend(setting);
+@@ -321,6 +310,7 @@ Error runBuild(RenderFrame& frame, const KernelRun& run, const KernelProgram::Bu
+ 	dispatch.pixelScale = frame.args.renderScale;
+ 	dispatch.destination.connected = true;
+ 	dispatch.accelerator = accelerator;
++	dispatch.rowsAscend = false;
+ 	if (frame.outputIsGpu()) {
+ 		dispatch.destination.gpu = frame.outputGpu;
+ 	} else {

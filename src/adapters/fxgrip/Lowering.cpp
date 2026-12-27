@@ -18,9 +18,6 @@ namespace {
 /*! The distance from a parameter's ID to its second half's, where the manifest states none. */
 constexpr ParameterId kCompanionOffset = 5000;
 constexpr ParameterId kLastAutomaticId = 4990;
-/*! The range of a number without limits. Adobe's slider needs some. */
-constexpr double kNoLimit = 1000000;
-
 [[noreturn]] void refuse(std::string why, const ParameterSpec* spec = nullptr)
 {
 	Error error = Error::make(ErrorCode::InvalidManifest, "The effect's manifest does not fit Adobe's hosts.", std::move(why));
@@ -118,36 +115,6 @@ std::string startText(const ParameterSpec& spec)
 	return spec.type == ParameterType::Divider ? DividerLayout::fromMeta(spec.meta).labelLine() : std::string();
 }
 
-/*! Text as arbitrary data. The effect's own hook blends two keyframes. */
-class TextType final : public FlatTypeOf<ParameterText, ArbitraryType> {
-public:
-	TextType(ParameterSpec spec, LoweredManifest::Interpolate interpolate) : spec_(std::move(spec)), interpolate_(std::move(interpolate)) {}
-	std::shared_ptr<void> make() const override { return std::make_shared<ParameterText>(ParameterText{startText(spec_)}); }
-	bool interpolates() const noexcept override { return blends(spec_.type) && interpolate_; }
-	std::shared_ptr<void> interpolate(const void* a, const void* b, double t) const override
-	{
-		return interpolates() ? std::make_shared<ParameterText>(ParameterText{interpolate_(spec_, cast(a).text, cast(b).text, t)}) : copy(t < 1.0 ? a : b);
-	}
-	std::partial_ordering compare(const void* a, const void* b) const override { return equal(a, b) ? std::partial_ordering::equivalent : std::partial_ordering::unordered; }
-	std::optional<std::string> toText(const void* value) const override { return cast(value).text; }
-	std::shared_ptr<void> fromText(std::string_view text) const override { return std::make_shared<ParameterText>(ParameterText{std::string(text)}); }
-
-private:
-	ParameterSpec spec_;
-	LoweredManifest::Interpolate interpolate_;
-};
-
-ParamValue textValue(std::string text)
-{
-	return {{}, std::make_shared<const ParameterText>(ParameterText{std::move(text)})};
-}
-
-const std::string& textOf(const ParamValue& value)
-{
-	static const std::string none;
-	return value.arbitrary == nullptr ? none : static_cast<const ParameterText*>(value.arbitrary.get())->text;
-}
-
 std::vector<PopupEntry> popupEntries(const ParameterSpec& spec)
 {
 	const std::vector<PresetMenuEntry> rows = spec.type == ParameterType::Presets ? presetMenuEntriesOf(spec.options) : std::vector<PresetMenuEntry>{};
@@ -165,12 +132,7 @@ std::vector<PopupEntry> popupEntries(const ParameterSpec& spec)
 			key += '#' + std::to_string(i);
 			keys.insert(key);
 		}
-		// Adobe takes the labels as one text with this mark between them, and reads "(-" as a line.
-		std::replace(label.begin(), label.end(), '|', '/');
-		if (label.rfind("(-", 0) == 0) {
-			label.insert(0, " ");
-		}
-		entries.push_back({std::move(key), std::move(label)});
+		entries.push_back({std::move(key), popupLabel(std::move(label))});
 	}
 	return entries;
 }
@@ -258,19 +220,6 @@ std::vector<ChoiceOption> fontOptions(const ParameterSpec& spec)
 
 }  // namespace
 
-std::string nativeName(std::string text)
-{
-	if (text.size() <= kMaxNameBytes) {
-		return text;
-	}
-	std::size_t end = kMaxNameBytes;
-	while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
-		--end;
-	}
-	text.resize(end);
-	return text;
-}
-
 bool isDisplayOnly(ParameterType type) noexcept
 {
 	switch (type) {
@@ -313,16 +262,6 @@ std::string labelIn(const ParameterSpec& spec, std::string_view host)
 		}
 	}
 	return spec.label.empty() ? spec.key : spec.label;
-}
-
-Point2D pointFromNative(Point2D point, const PointSpace& space) noexcept
-{
-	return {point.x / space.downsample.x, (space.layerSize.y - point.y) / space.downsample.y};
-}
-
-Point2D pointToNative(Point2D point, const PointSpace& space) noexcept
-{
-	return {point.x * space.downsample.x, space.layerSize.y - point.y * space.downsample.y};
 }
 
 LoweredManifest::LoweredManifest(EffectManifest manifest, const std::filesystem::path& bundle, const std::filesystem::path& userSupport) : manifest_(std::move(manifest))
@@ -565,7 +504,11 @@ void LoweredManifest::declareOne(ParamDeclarations& params, const LoweredParamet
 		declared.animates = declared.animates && animates(spec);
 		declared.notifies = parameter.type != ParamType::TopicStart;
 		if (parameter.type == ParamType::Arbitrary) {
-			declared.arbitrary = std::make_shared<TextType>(spec, interpolate);
+			TextType::Blend blend;
+			if (blends(spec.type) && interpolate) {
+				blend = [spec, interpolate](std::string_view left, std::string_view right, double amount) { return interpolate(spec, left, right, amount); };
+			}
+			declared.arbitrary = std::make_shared<TextType>(startText(spec), std::move(blend));
 		}
 	}
 }

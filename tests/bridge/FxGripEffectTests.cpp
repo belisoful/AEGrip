@@ -702,9 +702,11 @@ TEST_F(FxGripEffect, AHostGetsItsOwnLabelsAndParameters)
 	ASSERT_EQ(load(premiere::options()), PF_Err_NONE) << plugin->message;
 	AppliedEffect effect(*plugin, layer());
 	ASSERT_EQ(effect.updateUI(), PF_Err_NONE);
+	def(effect, kFont).u.pd.value = 3;
 	const Rendered frame = premiere::render(*premiere::renderCopy(effect));
 	ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
 	EXPECT_LT(worst(frame.at(30, 4), scaled(30.5, 4.5, 1)), 1e-5f);
+	EXPECT_EQ(seen.back().string(kFont), "Times") << "Premiere takes no write of the family, so the menu counts (Q-PPRO-001)";
 }
 
 TEST_F(FxGripEffect, AnObserverOfTheDescriptionLeavesAParameterOut)

@@ -1,7 +1,10 @@
 # aegrip_add_plugin: builds an effect as a plug-in for After Effects and Premiere Pro.
 #
 #   aegrip_add_plugin(NAME <name> BUNDLE_ID <identifier> SOURCES <file> ... [KERNELS <kernel>.slang ...]
-#                     [LIBRARIES <target> ...] [VERSION <version>] [COPYRIGHT <text>])
+#                     [KERNEL_ENTRY <name>] [LIBRARIES <target> ...] [VERSION <version>]
+#                     [COPYRIGHT <text>])
+#
+# KERNEL_ENTRY names the kernels' entry point where it is not fxGripKernel.
 #
 # One source states AEGRIP_EFFECT(<class>). The function makes these targets:
 #
@@ -15,7 +18,7 @@
 set(AEGRIP_PLUGIN_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 function(aegrip_add_plugin)
-  cmake_parse_arguments(AGP "" "NAME;BUNDLE_ID;VERSION;COPYRIGHT" "SOURCES;KERNELS;LIBRARIES" ${ARGN})
+  cmake_parse_arguments(AGP "" "NAME;BUNDLE_ID;VERSION;COPYRIGHT;KERNEL_ENTRY" "SOURCES;KERNELS;LIBRARIES" ${ARGN})
   if(NOT AGP_NAME OR NOT AGP_BUNDLE_ID OR NOT AGP_SOURCES)
     message(FATAL_ERROR "aegrip_add_plugin needs NAME, BUNDLE_ID, and SOURCES")
   endif()
@@ -32,7 +35,7 @@ function(aegrip_add_plugin)
   add_library(${AGP_NAME}_effect OBJECT ${AGP_SOURCES})
   target_link_libraries(${AGP_NAME}_effect PUBLIC AEGrip::bridge ${AGP_LIBRARIES})
   if(AGP_KERNELS)
-    aegrip_add_kernels(TARGET ${AGP_NAME}_effect KERNELS ${AGP_KERNELS})
+    aegrip_add_kernels(TARGET ${AGP_NAME}_effect KERNELS ${AGP_KERNELS} ENTRY "${AGP_KERNEL_ENTRY}")
   endif()
 
   add_executable(${AGP_NAME}_pipl "${AEGRIP_PLUGIN_DIR}/../src/ae/bridge/PiplMain.cpp")

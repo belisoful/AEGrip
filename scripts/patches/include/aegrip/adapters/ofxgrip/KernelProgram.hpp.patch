@@ -1,0 +1,15 @@
+diff --git a/include/aegrip/adapters/ofxgrip/KernelProgram.hpp b/include/aegrip/adapters/ofxgrip/KernelProgram.hpp
+--- a/include/aegrip/adapters/ofxgrip/KernelProgram.hpp
++++ b/include/aegrip/adapters/ofxgrip/KernelProgram.hpp
+@@ -89,9 +89,8 @@ private:
+     needs. The log gets the reason for a no. */
+ bool kernelsConvertColorOn(GpuApi api, LogService* log);
+ 
+-/*! The backend that runs the kernels of a CPU frame: `setting`, unless the environment variable
+-    `AEGRIP_KERNEL_ACCELERATOR` names `vulkan` or `none`. Opens its device. Call it while an effect
+-    loads or an instance is made, never in a render. */
++/*! Opens the device of the backend that runs the kernels of a CPU frame, and returns the backend. Call it
++    while an effect loads or an instance is made, never in a render. */
+ GpuApi openCpuAccelerator(GpuApi setting, LogService* log);
+ 
+ /*! Declares the parameters of every kernel, with their identifiers, and an optional input clip for

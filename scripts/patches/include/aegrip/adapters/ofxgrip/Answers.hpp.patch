@@ -1,0 +1,11 @@
+diff --git a/include/aegrip/adapters/ofxgrip/Answers.hpp b/include/aegrip/adapters/ofxgrip/Answers.hpp
+--- a/include/aegrip/adapters/ofxgrip/Answers.hpp
++++ b/include/aegrip/adapters/ofxgrip/Answers.hpp
+@@ -12,7 +12,6 @@
+ #include <aegrip/adapters/ofxgrip/Namespace.hpp>
+ 
+ #include <aegrip/core/Types.hpp>
+-#include <aegrip/adapters/ofxgrip/ClipPreferences.hpp>
+ 
+ #include <map>
+ #include <optional>

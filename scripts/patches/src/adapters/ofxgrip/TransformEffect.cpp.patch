@@ -1,0 +1,28 @@
+diff --git a/src/adapters/ofxgrip/TransformEffect.cpp b/src/adapters/ofxgrip/TransformEffect.cpp
+--- a/src/adapters/ofxgrip/TransformEffect.cpp
++++ b/src/adapters/ofxgrip/TransformEffect.cpp
+@@ -3,7 +3,6 @@
+ #include <aegrip/adapters/ofxgrip/TransformEffect.hpp>
+ 
+ #include <aegrip/adapters/ofxgrip/RenderStage.hpp>
+-#include <aegrip/ofx/ext/Nuke.hpp>
+ 
+ #include <algorithm>
+ 
+@@ -18,16 +17,6 @@ RectD grown(const RectD& r, double x, double y)
+ 
+ }  // namespace
+ 
+-void TransformEffect::prepare(EffectDescriptor& effect)
+-{
+-	nuke::declareTransforms(effect);
+-}
+-
+-void TransformEffect::prepareContext(ContextDescriptor& context)
+-{
+-	context.add<nuke::Transforms>([this](ImageEffect&, const RenderSnapshot& snapshot) { return matrixOnly(snapshot) ? std::optional(transform(snapshot)) : std::nullopt; });
+-}
+-
+ void TransformEffect::declareFilter(ContextDescriptor& context, const GroupParam& parent)
+ {
+ 	filter_ = context.params().addChoice("filter").label("Filter").hint("How the moved image is read between its pixels").option("Nearest").option("Linear").option("Cubic").defaultIndex(static_cast<int>(ResampleFilter::Cubic)).parent(parent);

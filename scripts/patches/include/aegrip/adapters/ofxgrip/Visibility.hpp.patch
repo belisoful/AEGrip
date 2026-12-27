@@ -1,0 +1,20 @@
+diff --git a/include/aegrip/adapters/ofxgrip/Visibility.hpp b/include/aegrip/adapters/ofxgrip/Visibility.hpp
+--- a/include/aegrip/adapters/ofxgrip/Visibility.hpp
++++ b/include/aegrip/adapters/ofxgrip/Visibility.hpp
+@@ -15,8 +15,6 @@
+ 		{"amount", "", "!bypass"},
+ 	});
+ 	@endcode
+-
+-	A host that cannot hide a parameter after the description (Q-NUKE-010) gets it disabled.
+ */
+ #pragma once
+ 
+@@ -52,7 +50,6 @@ public:
+ 	Error created(ImageEffect& effect) override;
+ 	void destroyed(ImageEffect& effect) noexcept override;
+ 	Error changed(ImageEffect& effect, const InstanceChangedArgs& change) override;
+-	Error syncPrivateData(ImageEffect& effect) override;
+ 
+ 	/*! Runs every rule, and returns the first error. `WrongPhase` outside an instance's life. */
+ 	Error applyAll();

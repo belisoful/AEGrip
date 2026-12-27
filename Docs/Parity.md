@@ -1,6 +1,6 @@
 # AEGrip Port Matrix
 
-Date: 2026-12-27, after plan step 7. OfxGrip at the pin of `scripts/tools.json`.
+Date: 2026-12-27, after plan step 8. OfxGrip at the pin of `scripts/tools.json`.
 
 The matrix lists the parts of FxGrip and OfxGrip and what AEGrip does with each. Plan step 9 closes it:
 no row then reads Planned or Open. OfxGrip's `Docs/Parity.md` maps FxGrip's classes to OfxGrip's names, so
@@ -27,7 +27,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | CUDA, Vulkan, and OpenCL backends | Open | CUDA follows after 0.1. Neither Adobe host offers OpenCL or Vulkan frames |
 | Overlay model, overlay point and path | Done | Step 6. Drawn with Drawbot, against the mini host |
 | Curve, gradient, parameter type, property list, rules | Done | Step 3. The kernel metadata uses them |
-| Pixel stage, resample stage | Planned, step 9 | The kernels of the blend and transform effects |
+| Pixel stage, resample stage | Done | Step 8. The kernels of the blend and transform effects, on the CPU and Metal |
 | Histogram, divider | Done | Step 7 |
 | Banner and view data | Planned, step 9 | A banner shows its title as a row that takes no input |
 | Watermark, font catalog | Done | Step 7. The watermark is drawn on the CPU and with Metal |
@@ -47,16 +47,19 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Effect descriptor | Done | `EffectDescriptor`, `deriveFlags` |
 | Plug-in registry, registration | Done against the mini host | `AEGRIP_EFFECT`, `aegrip_add_plugin`, and the PiPL step. One effect per binary |
 | Effect base class (`ImageEffect`, `FxGripTileableEffect`) | Done against the mini host | `Effect` |
-| One object per instance | Replaced | `Instance` as an argument. The adapters supply the per-instance form |
+| One object per instance | Replaced | `Instance` as an argument. The OfxGrip adapter supplies one object per applied effect, against the mini host |
 | Parameter declaration and set | Done | `ParamDeclarations`, `ParamTable` |
 | Parameter reading and writing | Done against the mini host | `ParamReader`, `ParamWriter`, `ParamAppearance` |
 | Custom and interpolated values | Done | `ArbitraryType` |
 | Instance state codec, plug-in state coder | Done | `Instance`, `FlatType` |
 | Render snapshot | Done | `RenderSnapshot`, without a codec because it is never saved |
 | Render frame, input images | Done against the mini host | `RenderFrame`, `FrameImage`, `FrameKernel`, on the CPU and Metal in After Effects and in Premiere Pro |
+| Context and clip descriptors, parameter builders, components | Done against the mini host | Step 8, in the OfxGrip adapter |
+| Action hooks (region of definition, regions of interest, frames needed, identity, changes) | Done against the mini host | Step 8, in the OfxGrip adapter |
+| `describeToHost`, `hostAction`, `syncPrivateData`, `purgeCaches`, edit and sequence hooks | Replaced | Adobe has no such action. The descriptor, the commands, and the host's own cache take their place |
 | Clip preferences | Replaced | The descriptor's flags and Premiere's pixel formats |
 | Host threading | Done against the mini host | `ThreadingService` on After Effects' iterate suite, and on threads of its own in Premiere Pro (Q-PPRO-008) |
-| Effect lock | Replaced | Hooks are `const`, and an `Instance` belongs to one command |
+| Effect lock | Replaced | Hooks are `const`, and an `Instance` belongs to one command. `lockMembers` works in the OfxGrip adapter |
 | Versioning, upgrade hook | Done against the mini host | `Versioning`. A render of an old project migrates its values in memory, and the first edit stores them |
 | Data shared among instances' renders | Done | `SharedCache`, new in AEGrip |
 
@@ -94,12 +97,13 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Part | Status | Note |
 | --- | --- | --- |
 | Filter, kernel effect | Done against the mini host | Step 7. `Effect` and `KernelEffect` of the FxGrip adapter, with declared frames, placements, draw areas, and computed values and images |
-| Transform, inference effects | Planned, step 9 | |
+| Filter, transform, generator, transition, and their kernel forms, with OfxGrip's names | Done against the mini host | Step 8, in the OfxGrip adapter |
+| Transform effect in the FxGrip adapter, inference effects | Planned, step 9 | |
 | Generator | Planned, step 9 | An effect of the FxGrip adapter can declare the kind and read no input. Neither host has a generator type (Q-AE-015, Q-PPRO-021). An effect on a solid takes its place |
-| Transition | Open | After Effects has none (Q-AE-015). Premiere's entry follows after 0.1 |
-| Retimer | Open | An effect cannot change a clip's length |
+| Transition | Open | In the OfxGrip adapter it is a filter with a second layer and a slider. After Effects has none (Q-AE-015). Premiere's entry follows after 0.1 |
+| Retimer, paint effect | Impossible | An effect cannot change a clip's length, and Adobe's own paint tools reach no effect |
 | Multi-plane effect | Impossible | Neither host gives an effect the planes of an image |
-| Components: transform parameters, mask mix, shutter, priority, channel select | Planned, step 9 | |
+| Components: transform parameters, mask mix, shutter, priority, channel select, unpremultiply, visibility, color space menu, font menu, generator extent | Done against the mini host | Step 8, in the OfxGrip adapter |
 
 ## 6. Parts of one host
 

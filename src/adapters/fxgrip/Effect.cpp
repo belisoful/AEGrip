@@ -38,28 +38,6 @@ void throwIf(const Error& error)
 	}
 }
 
-/*! The smallest whole pixels that cover a region in full-size pixels with y up. */
-PixelRect pixelsOf(const RectD& region, Point2D scale, int layerHeight)
-{
-	if (region.empty()) {
-		return {};
-	}
-	const auto whole = [](double side) { return static_cast<int>(std::clamp<double>(side, -PixelRect::kFar, PixelRect::kFar)); };
-	// A side that lies on a pixel's edge stays there, whatever the division left behind it.
-	constexpr double kEdge = 1e-6;
-	const RectI pixels{whole(std::floor(region.x1 * scale.x + kEdge)), whole(std::floor(region.y1 * scale.y + kEdge)), whole(std::ceil(region.x2 * scale.x - kEdge)), whole(std::ceil(region.y2 * scale.y - kEdge))};
-	return PixelRect::fromRectI(pixels, layerHeight);
-}
-
-RectD regionOf(const PixelRect& pixels, Point2D scale, int layerHeight)
-{
-	if (pixels.empty()) {
-		return {};
-	}
-	const RectI r = pixels.toRectI(layerHeight);
-	return {r.x1 / scale.x, r.y1 / scale.y, r.x2 / scale.x, r.y2 / scale.y};
-}
-
 /*! What the pre-render leaves for the render. */
 struct RenderPlan {
 	struct Input {

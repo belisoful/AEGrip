@@ -1,0 +1,34 @@
+diff --git a/src/adapters/ofxgrip/EffectDescriptor.cpp b/src/adapters/ofxgrip/EffectDescriptor.cpp
+--- a/src/adapters/ofxgrip/EffectDescriptor.cpp
++++ b/src/adapters/ofxgrip/EffectDescriptor.cpp
+@@ -3,7 +3,6 @@
+ #include <aegrip/adapters/ofxgrip/EffectDescriptor.hpp>
+ 
+ #include <aegrip/adapters/ofxgrip/Names.hpp>
+-#include <aegrip/adapters/ofxgrip/Lowering.hpp>
+ 
+ #include <algorithm>
+ 
+@@ -50,7 +49,7 @@ const ParamDeclaration* ContextDescriptor::described(std::string_view name) cons
+ 
+ bool ContextDescriptor::supports(ParamType type) const noexcept
+ {
+-	return hostParamType(type, host_).has_value();
++	return type != ParamType::Page;
+ }
+ 
+ ClipBuilder ContextDescriptor::clip(std::string_view name)
+@@ -106,13 +105,6 @@ std::vector<std::string> ContextDescriptor::clipNames() const
+ 	return names;
+ }
+ 
+-void ContextDescriptor::prepareForHost()
+-{
+-	for (const std::unique_ptr<Component>& component : components_) {
+-		component->described(*this);
+-	}
+-}
+-
+ Error ContextDescriptor::finish()
+ {
+ 	const auto fail = [this](const char* message, const ClipDeclaration& clip) { params_.fail(Error::make(ErrorCode::InvalidParameter, message).with("clip", clip.name)); };

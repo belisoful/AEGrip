@@ -8,6 +8,8 @@
 */
 #pragma once
 
+#include "../shared/NativeForm.hpp"
+
 #include <aegrip/adapters/fxgrip/Manifest.hpp>
 #include <aegrip/ae/effect/EffectDescriptor.hpp>
 #include <aegrip/ae/effect/Parameters.hpp>
@@ -21,37 +23,14 @@
 
 AEGRIP_FXGRIP_NAMESPACE_BEGIN
 
+using namespace adapters;
+
 /*! The meta name that states the disk ID of a parameter's second half: the end of a group, the alpha of
     an RGBA color, or the family name of a font menu. */
 inline constexpr std::string_view kMetaCompanionId = "adobe.companionId";
 /*! The manifest property `adobe.layerId.<clip>` states the disk ID of the layer parameter of a clip that
     is neither the source nor an image parameter. */
 inline constexpr std::string_view kPropertyLayerId = "adobe.layerId.";
-
-/*! Adobe's sliders hold whole numbers exactly up to here. */
-inline constexpr double kMostInteger = 16777216;
-
-/*! The text a parameter without an Adobe type holds. */
-struct ParameterText {
-	static constexpr std::uint16_t kVersion = 1;
-	std::string text;
-	bool operator==(const ParameterText&) const = default;
-	void encode(ByteWriter& writer) const { writer.str(text); }
-	static bool decode(ByteReader& reader, std::uint16_t, ParameterText& out) { return reader.str(out.text); }
-	std::string toText() const { return text; }
-	static bool fromText(std::string_view text, ParameterText& out)
-	{
-		out.text = std::string(text);
-		return true;
-	}
-};
-
-/*! Where a value was read: the layer in the pixels that native points count, and those pixels against
-    full resolution. */
-struct PointSpace {
-	Point2D layerSize;
-	Point2D downsample{1, 1};
-};
 
 /*! A manifest parameter with its place among Adobe's. */
 struct LoweredParameter {
@@ -129,12 +108,5 @@ bool isExcludedBy(const ParameterSpec& spec, std::string_view host);
 std::string_view hostNameOf(const HostProfile& profile) noexcept;
 /*! The label of a parameter in a host. */
 std::string labelIn(const ParameterSpec& spec, std::string_view host);
-
-/*! A text cut to the 31 bytes Adobe stores, between two characters. */
-std::string nativeName(std::string text);
-
-/*! A point of the native layer, y down, in full-size pixels, y up. */
-Point2D pointFromNative(Point2D point, const PointSpace& space) noexcept;
-Point2D pointToNative(Point2D point, const PointSpace& space) noexcept;
 
 AEGRIP_FXGRIP_NAMESPACE_END

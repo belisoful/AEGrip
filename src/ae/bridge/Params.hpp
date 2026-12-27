@@ -58,6 +58,11 @@ public:
 	}
 	const HostProfile& profile() const noexcept override { return profile_; }
 	Point2D layerSize() const override { return {static_cast<double>(in_.width), static_cast<double>(in_.height)}; }
+	double pixelAspect() const override
+	{
+		const PF_RationalScale& aspect = in_.pixel_aspect_ratio;
+		return aspect.num > 0 && aspect.den > 0 ? static_cast<double>(aspect.num) / static_cast<double>(aspect.den) : 1.0;
+	}
 	Error readCurrent(const ParamSpec& spec, int index, ParamValue& out) override;
 	Error write(const ParamSpec& spec, int index, const ParamValue& value) override;
 	Error setHidden(const ParamSpec& spec, int index, bool hidden) override;

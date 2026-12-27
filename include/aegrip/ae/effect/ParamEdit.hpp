@@ -45,6 +45,8 @@ public:
 	virtual Rational frameRate() const = 0;
 	/*! How long the layer is. */
 	virtual HostTime duration() const = 0;
+	/*! The width of a layer pixel over its height. */
+	virtual double pixelAspect() const { return 1; }
 	/*! Shows a text to the user after the command. A later text replaces it. */
 	virtual void showMessage(std::string text) = 0;
 };
@@ -86,6 +88,8 @@ public:
 	HostTime duration() const { return host_.duration(); }
 	/*! The size in pixels of the layer the effect is on. */
 	Point2D layerSize() const { return host_.layerSize(); }
+	/*! The width of a layer pixel over its height. */
+	double pixelAspect() const { return host_.pixelAspect(); }
 	const ParamTable& table() const noexcept { return params_; }
 
 protected:

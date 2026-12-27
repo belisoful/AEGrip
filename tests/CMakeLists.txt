@@ -77,7 +77,9 @@ add_executable(aegrip_kernel_tests
   gpu/AlphaConversionTests.cpp
   gpu/KernelColorTests.cpp
   gpu/KernelEngineTests.cpp
-  gpu/KernelFormatTests.cpp)
+  gpu/KernelFormatTests.cpp
+  gpu/PixelStageTests.cpp
+  gpu/ResampleStageTests.cpp)
 target_link_libraries(aegrip_kernel_tests PRIVATE AEGrip::kernels aegrip_test_main)
 if(APPLE)
   target_sources(aegrip_kernel_tests PRIVATE gpu/MetalBackendTests.cpp)
@@ -131,12 +133,17 @@ if(TARGET Soften)
     bridge/SoftenTests.cpp
     bridge/SpotlightTests.cpp
     bridge/FxGripEffectTests.cpp
-    bridge/FxGripKernelTests.cpp)
-  target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge AEGrip::fxgrip AEGrip::features aegrip_minihost aegrip_test_main)
+    bridge/FxGripKernelTests.cpp
+    bridge/OfxGripComponentTests.cpp
+    bridge/OfxGripEffectTests.cpp
+    bridge/OfxGripPanelTests.cpp
+    bridge/OfxGripParamSetTests.cpp
+    bridge/VignetteTests.cpp)
+  target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge AEGrip::fxgrip AEGrip::ofxgrip AEGrip::features aegrip_minihost aegrip_test_main)
   aegrip_add_kernels(TARGET aegrip_bridge_tests KERNELS fixtures/kernels/GripInspect.slang fixtures/kernels/GripTrail.slang)
   target_include_directories(aegrip_bridge_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
-  add_dependencies(aegrip_bridge_tests Soften Spotlight)
-  target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_BUNDLE="$<TARGET_BUNDLE_DIR:Soften>" AEGRIP_SPOTLIGHT_BUNDLE="$<TARGET_BUNDLE_DIR:Spotlight>")
+  add_dependencies(aegrip_bridge_tests Soften Spotlight Vignette)
+  target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_BUNDLE="$<TARGET_BUNDLE_DIR:Soften>" AEGRIP_SPOTLIGHT_BUNDLE="$<TARGET_BUNDLE_DIR:Spotlight>" AEGRIP_VIGNETTE_BUNDLE="$<TARGET_BUNDLE_DIR:Vignette>")
   gtest_discover_tests(aegrip_bridge_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 endif()
 

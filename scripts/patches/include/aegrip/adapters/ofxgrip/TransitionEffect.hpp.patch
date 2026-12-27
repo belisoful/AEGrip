@@ -1,0 +1,11 @@
+diff --git a/include/aegrip/adapters/ofxgrip/TransitionEffect.hpp b/include/aegrip/adapters/ofxgrip/TransitionEffect.hpp
+--- a/include/aegrip/adapters/ofxgrip/TransitionEffect.hpp
++++ b/include/aegrip/adapters/ofxgrip/TransitionEffect.hpp
+@@ -12,6 +12,7 @@
+ 
+ #include <aegrip/adapters/ofxgrip/Namespace.hpp>
+ 
++#include <aegrip/adapters/ofxgrip/Names.hpp>
+ #include <aegrip/adapters/ofxgrip/ImageEffect.hpp>
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_BEGIN

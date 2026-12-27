@@ -1,0 +1,94 @@
+diff --git a/include/aegrip/adapters/ofxgrip/ImageEffect.hpp b/include/aegrip/adapters/ofxgrip/ImageEffect.hpp
+--- a/include/aegrip/adapters/ofxgrip/ImageEffect.hpp
++++ b/include/aegrip/adapters/ofxgrip/ImageEffect.hpp
+@@ -2,11 +2,18 @@
+ // Copyright © 2026 Belisoful
+ /*!
+ 	@file  ImageEffect.hpp
+-	@brief The base class of a native OpenFX effect.
++	@brief The base class of an effect in OfxGrip's model.
+ 
+ 	Introduced in AEGrip 0.1.0. A subclass describes itself, renders, and overrides the hooks of
+-	the actions it answers. Each hook is one OpenFX action, and its default is the host's default.
+-	The framework makes one object per instance, and short-lived ones to describe the effect.
++	the actions it answers. Each hook is one OpenFX action, and its default is OpenFX's default.
++
++	@discussion The adapter makes an object for each applied effect, and short-lived ones to describe the
++	effect. Adobe has no such object, so its life differs from an OpenFX instance's:
++	- It is made at the first command that can read parameters, not when the effect is applied.
++	- A duplicated effect shares it with its source until the user changes one of them.
++	- Several commands use it at once: renders on their threads, and the panel on the main one.
++	- An idle object can end early, and the next command makes another one. What has to last goes into
++	  `host().state()` or a parameter.
+ 
+ 	@code
+ 	class Gain final : public aegrip::ofxgrip::ImageEffect {
+@@ -33,6 +40,7 @@
+ #include <aegrip/adapters/ofxgrip/Actions.hpp>
+ #include <aegrip/adapters/ofxgrip/Answers.hpp>
+ #include <aegrip/adapters/ofxgrip/ClipInstance.hpp>
++#include <aegrip/adapters/ofxgrip/CoreNames.hpp>
+ #include <aegrip/adapters/ofxgrip/EffectDescriptor.hpp>
+ #include <aegrip/adapters/ofxgrip/HostInstance.hpp>
+ #include <aegrip/adapters/ofxgrip/ParamSet.hpp>
+@@ -67,15 +75,13 @@ public:
+ 	    `EffectDescriptor::threadSafety`. `InstanceSafe` gives each instance one render at a time, and
+ 	    `Unsafe` gives the plug-in one render at a time. The framework holds a lock for the whole
+ 	    render, so this is true on every host. The hooks of other actions may run during the render,
+-	    and `lockMembers` keeps them apart.
+-
+-	    In an OpenGL render `frame.args.openGLEnabled` is true, the frame has no images,
+-	    and the effect loads textures through `OpenGLRenderApiV1`. */
++	    and `lockMembers` keeps them apart. */
+ 	virtual Error render(RenderFrame& frame) = 0;
+ 
+-	/*! Runs once the instance has its parameters and clips. Parameter writes are allowed. */
++	/*! Runs once the object has its parameters and clips. Parameters are readable. Adobe accepts no write
++	    here, so a write gives `WrongPhase`. */
+ 	virtual Error created() { return Error::none(); }
+-	/*! What the host is told about a creation that succeeded. The instance stays whatever it says. */
++	/*! What the log is told about a creation that succeeded. The object stays whatever it says. */
+ 	virtual Error creationStatus() const { return Error::none(); }
+ 	/*! Runs before the instance ends. Parameter writes are not allowed. */
+ 	virtual void destroyed() noexcept {}
+@@ -83,12 +89,6 @@ public:
+ 	/*! A parameter or a clip changed. A parameter name is one the effect declared. */
+ 	virtual Error changed(const InstanceChangedArgs& change) { (void)change; return Error::none(); }
+ 	virtual Error changesEnded() { return Error::none(); }
+-	/*! The host opened or closed the instance's controls. */
+-	virtual Error editBegan() { return Error::none(); }
+-	virtual Error editEnded() { return Error::none(); }
+-	/*! Writes what the instance keeps to `host().state()` before a save or a copy. */
+-	virtual Error syncPrivateData() { return Error::none(); }
+-	virtual void purgeCaches() {}
+ 
+ 	/*! Puts the parameters into a snapshot. The default puts in every value and curve. */
+ 	virtual void readParameters(RenderSnapshotBuilder& builder, Time time) { params().readInto(builder, time); }
+@@ -100,19 +100,6 @@ public:
+ 	    needs the frames on both sides of its source time. */
+ 	virtual std::optional<ClipFrames> framesNeeded(Time time, const RenderSnapshot& snapshot) { (void)time; (void)snapshot; return std::nullopt; }
+ 	virtual std::optional<Identical> identity(const IsIdentityArgs& args, const RenderSnapshot& snapshot) { (void)args; (void)snapshot; return std::nullopt; }
+-	virtual std::optional<ClipPreferences> clipPreferences() { return std::nullopt; }
+-	/*! The frames a general effect or a generator can render. */
+-	virtual std::optional<FrameRange> timeDomain() { return std::nullopt; }
+-	/*! The colourspace the effect renders in, given the host's preferred ones. */
+-	virtual std::optional<std::string> outputColourspace(const std::vector<std::string>& preferred) { (void)preferred; return std::nullopt; }
+-
+-	virtual Error sequenceBegan(const SequenceRenderArgs& args) { (void)args; return Error::none(); }
+-	virtual Error sequenceEnded(const SequenceRenderArgs& args) { (void)args; return Error::none(); }
+-	/*! The host's OpenGL context is current, and stays attached to the instance until the second
+-	    call. */
+-	virtual Error openGLAttached() { return Error::none(); }
+-	virtual Error openGLDetached() { return Error::none(); }
+-
+ 	/*! The text of a custom parameter between two keyframes, at `amount` from 0 to 1. The default
+ 	    blends numbers, colors, and dictionaries (`interpolateCustomText`). Runs on any thread. */
+ 	virtual std::string interpolateCustom(const ParamDeclaration& param, const std::string& left, const std::string& right, double amount, Time time);
+@@ -159,7 +146,6 @@ public:
+ 	Error flush();
+ 
+ private:
+-	friend class NativeSlot;
+ 	friend class InstanceActions;
+ 	struct Instance;
+ 	Instance& instance() const;

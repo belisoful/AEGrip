@@ -1,0 +1,67 @@
+diff --git a/src/adapters/ofxgrip/MaskMix.cpp b/src/adapters/ofxgrip/MaskMix.cpp
+--- a/src/adapters/ofxgrip/MaskMix.cpp
++++ b/src/adapters/ofxgrip/MaskMix.cpp
+@@ -21,21 +21,18 @@ bool MaskMix::inverted(const RenderSnapshot& snapshot) const
+ }
+ 
+ /*! Whether a frame of the effect can be masked. The image of the frame decides. */
+-bool MaskMix::mayMask(const ImageEffect& effect, const RenderSnapshot& snapshot) const
++bool MaskMix::mayMask(const ImageEffect& effect) const
+ {
+-	return options_.mask && (!apply_ || apply_.in(snapshot, true)) && effect.clip(options_.clip).connected();
++	return options_.mask && effect.clip(options_.clip).connected();
+ }
+ 
+ MaskMix::Mask MaskMix::mask(ImageEffect& effect, const RenderFrame& frame) const
+ {
+-	if (!mayMask(effect, frame.snapshot)) {
++	if (!mayMask(effect)) {
+ 		return {};
+ 	}
+ 	const InputImage* image = frame.hostInput(options_.clip);
+-	if (image != nullptr && image->connected) {
+-		return {true, image};
+-	}
+-	return {!alwaysConnected_, nullptr};
++	return {true, image != nullptr && image->connected ? image : nullptr};
+ }
+ 
+ void MaskMix::describe(ContextDescriptor& context)
+@@ -46,10 +43,6 @@ void MaskMix::describe(ContextDescriptor& context)
+ 	ParamSetDescriptor& params = context.params();
+ 	if (options_.mask) {
+ 		context.addClip(options_.clip).components({Components::Alpha}).optional().mask();
+-		alwaysConnected_ = context.host().has(Quirk::MaskAlwaysConnected);
+-		if (alwaysConnected_) {
+-			apply_ = params.addBoolean("maskApply").label("Apply Mask").hint("Limits the effect to the mask").defaultValue(true).parent(options_.parent);
+-		}
+ 		invert_ = params.addBoolean("maskInvert").label("Invert Mask").hint("Applies the effect outside the mask").defaultValue(false).parent(options_.parent);
+ 	}
+ 	if (options_.mix) {
+@@ -64,7 +57,7 @@ bool MaskMix::rendersOn(GpuApi api) const
+ 
+ void MaskMix::regionOfDefinition(ImageEffect& effect, const RegionArgs& args, const RenderSnapshot& snapshot, std::optional<RectD>& answer)
+ {
+-	if (!answer || !hasSource_ || (mix(snapshot) >= 1 && !mayMask(effect, snapshot))) {
++	if (!answer || !hasSource_ || (mix(snapshot) >= 1 && !mayMask(effect))) {
+ 		return;
+ 	}
+ 	if (const std::optional<RectD> source = effect.clip(options_.source).regionOfDefinition(snapshot.info().sourceTime.value_or(args.time))) {
+@@ -92,7 +85,7 @@ void MaskMix::identity(ImageEffect& effect, const IsIdentityArgs& args, const Re
+ 		answer = Identical{options_.source, std::nullopt};
+ 		return;
+ 	}
+-	if (!answer || (amount >= 1 && !mayMask(effect, snapshot))) {
++	if (!answer || (amount >= 1 && !mayMask(effect))) {
+ 		return;
+ 	}
+ 	const bool sameClip = answer->clip == options_.source || (answer->clip.empty() && options_.source == kClipSource);
+@@ -104,7 +97,7 @@ void MaskMix::identity(ImageEffect& effect, const IsIdentityArgs& args, const Re
+ 
+ bool MaskMix::changesRender(ImageEffect& effect, const RenderSnapshot& snapshot)
+ {
+-	return mix(snapshot) < 1 || mayMask(effect, snapshot);
++	return mix(snapshot) < 1 || mayMask(effect);
+ }
+ 
+ Error MaskMix::rendered(ImageEffect& effect, RenderFrame& frame)

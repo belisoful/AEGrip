@@ -1,0 +1,35 @@
+diff --git a/src/adapters/ofxgrip/KernelBackends.cpp b/src/adapters/ofxgrip/KernelBackends.cpp
+--- a/src/adapters/ofxgrip/KernelBackends.cpp
++++ b/src/adapters/ofxgrip/KernelBackends.cpp
+@@ -5,15 +5,6 @@
+ #if defined(AEGRIP_HAS_METAL)
+ #include <aegrip/gpu/MetalKernelBackend.hpp>
+ #endif
+-#if defined(AEGRIP_HAS_VULKAN)
+-#include <aegrip/gpu/VulkanKernelBackend.hpp>
+-#endif
+-#if defined(AEGRIP_HAS_OPENCL)
+-#include <aegrip/gpu/OpenCLKernelBackend.hpp>
+-#endif
+-#if defined(AEGRIP_HAS_CUDA)
+-#include <aegrip/gpu/CudaKernelBackend.hpp>
+-#endif
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_BEGIN
+ 
+@@ -22,15 +13,6 @@ void registerKernelBackends()
+ #if defined(AEGRIP_HAS_METAL)
+ 	MetalKernelBackend::registerWithEngine();
+ #endif
+-#if defined(AEGRIP_HAS_VULKAN)
+-	VulkanKernelBackend::registerWithEngine();
+-#endif
+-#if defined(AEGRIP_HAS_OPENCL)
+-	OpenCLKernelBackend::registerWithEngine();
+-#endif
+-#if defined(AEGRIP_HAS_CUDA)
+-	CudaKernelBackend::registerWithEngine();
+-#endif
+ }
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_END

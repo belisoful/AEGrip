@@ -1,0 +1,20 @@
+diff --git a/src/adapters/ofxgrip/FilterEffect.cpp b/src/adapters/ofxgrip/FilterEffect.cpp
+--- a/src/adapters/ofxgrip/FilterEffect.cpp
++++ b/src/adapters/ofxgrip/FilterEffect.cpp
+@@ -27,16 +27,8 @@ void FilterEffect::describeInContext(ContextDescriptor& context)
+ 
+ Error FilterEffect::render(RenderFrame& frame)
+ {
+-	if (frame.args.openGLEnabled) {
+-		return filterInOpenGL(frame);
+-	}
+ 	const InputImage* source = frame.input(kClipSource);
+ 	return source != nullptr && source->connected ? filter(frame, *source) : clearOutput(frame);
+ }
+ 
+-Error FilterEffect::filterInOpenGL(RenderFrame&)
+-{
+-	return Error::make(ErrorCode::Unsupported, "The effect has no OpenGL render");
+-}
+-
+ AEGRIP_OFXGRIP_NAMESPACE_END

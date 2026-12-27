@@ -1,0 +1,100 @@
+diff --git a/src/adapters/ofxgrip/RenderStage.cpp b/src/adapters/ofxgrip/RenderStage.cpp
+--- a/src/adapters/ofxgrip/RenderStage.cpp
++++ b/src/adapters/ofxgrip/RenderStage.cpp
+@@ -5,11 +5,6 @@
+ #if defined(AEGRIP_HAS_METAL)
+ #include <aegrip/gpu/MetalBackend.hpp>
+ #endif
+-#if defined(AEGRIP_HAS_OPENCL)
+-#include <aegrip/gpu/OpenCLBackend.hpp>
+-#include <aegrip/gpu/OpenCLPixelStage.hpp>
+-#include <aegrip/gpu/OpenCLResampleStage.hpp>
+-#endif
+ 
+ #include <utility>
+ 
+@@ -37,9 +32,6 @@ KernelImage stageOutput(const RenderFrame& frame)
+ 
+ Error runRenderStage(RenderFrame& frame, PixelStage stage)
+ {
+-	if (frame.args.openGLEnabled) {
+-		return Error::make(ErrorCode::Unsupported, "An OpenGL render has no images for a pixel stage");
+-	}
+ 	if (!stage.destination.connected) {
+ 		stage.destination = stageOutput(frame);
+ 		stage.window = frame.args.renderWindow;
+@@ -48,32 +40,21 @@ Error runRenderStage(RenderFrame& frame, PixelStage stage)
+ 		stage.image = stage.destination;
+ 	}
+ 	stage.pixelScale = frame.args.renderScale;
++	stage.rowsAscend = false;
+ 	stage.threading = &frame.threading();
+ 	stage.abort = [&frame] { return frame.abortRequested(); };
+-#if defined(AEGRIP_HAS_OPENCL)
+-	if (stage.destination.isGpu() && stage.destination.gpu.api == GpuApi::OpenCL) {
+-		return opencl::openCLPixelStage(stage);
+-	}
+-#endif
+ 	return runPixelStage(stage);
+ }
+ 
+ Error runRenderStage(RenderFrame& frame, ResampleStage stage)
+ {
+-	if (frame.args.openGLEnabled) {
+-		return Error::make(ErrorCode::Unsupported, "An OpenGL render has no images for a resampling stage");
+-	}
+ 	if (!stage.destination.connected) {
+ 		stage.destination = stageOutput(frame);
+ 		stage.window = frame.args.renderWindow;
+ 	}
++	stage.rowsAscend = false;
+ 	stage.threading = &frame.threading();
+ 	stage.abort = [&frame] { return frame.abortRequested(); };
+-#if defined(AEGRIP_HAS_OPENCL)
+-	if (stage.destination.isGpu() && stage.destination.gpu.api == GpuApi::OpenCL) {
+-		return opencl::openCLResampleStage(stage);
+-	}
+-#endif
+ 	return runResampleStage(stage);
+ }
+ 
+@@ -88,11 +69,6 @@ Error clearOutput(RenderFrame& frame)
+ 
+ bool renderStageRunsOn(GpuApi api) noexcept
+ {
+-#if defined(AEGRIP_HAS_OPENCL)
+-	if (api == GpuApi::OpenCL) {
+-		return true;
+-	}
+-#endif
+ 	return pixelStageRunsOn(api) && resampleStageRunsOn(api);
+ }
+ 
+@@ -106,27 +82,6 @@ Error makeStageImage(const KernelImage& like, KernelImage& out)
+ 		out.owner = std::move(buffer);
+ 		return Error::none();
+ 	}
+-#if defined(AEGRIP_HAS_OPENCL)
+-	if (like.gpu.api == GpuApi::OpenCL) {
+-		const std::shared_ptr<opencl::OpenCLContext> context = opencl::OpenCLContext::forQueue(like.gpu.queue);
+-		if (!context) {
+-			return Error::make(ErrorCode::MissingHostFeature, "The host passed no OpenCL command queue");
+-		}
+-		const std::size_t rowBytes = like.gpu.desc.minimumRowBytes();
+-		auto buffer = std::make_shared<opencl::OpenCLBuffer>(context->scratch(rowBytes * static_cast<std::size_t>(like.gpu.desc.bounds.height())));
+-		if (!buffer->valid()) {
+-			return Error::make(ErrorCode::Memory, "No OpenCL buffer is available for a stage's image");
+-		}
+-		out.connected = true;
+-		out.gpu = like.gpu;
+-		out.gpu.handle = buffer->handle();
+-		out.gpu.rowBytes = static_cast<std::ptrdiff_t>(rowBytes);
+-		out.gpu.needsIntermediateCopy = false;
+-		// The pool belongs to the context.
+-		out.owner = std::shared_ptr<void>(buffer.get(), [context, buffer](void*) mutable { buffer.reset(); });
+-		return Error::none();
+-	}
+-#endif
+ 	KernelBackend* backend = KernelEngine::shared().backend(like.gpu.api);
+ 	if (backend == nullptr) {
+ 		return Error::make(ErrorCode::Unsupported, "No stage's image is made on this API").with("api", std::string(toString(like.gpu.api)));

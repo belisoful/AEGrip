@@ -97,7 +97,9 @@ add_library(aegrip_kernels STATIC
   gpu/KernelBuilds.cpp
   gpu/KernelColor.cpp
   gpu/KernelCpu.cpp
-  gpu/KernelEngine.cpp)
+  gpu/KernelEngine.cpp
+  gpu/PixelStage.cpp
+  gpu/ResampleStage.cpp)
 add_library(AEGrip::kernels ALIAS aegrip_kernels)
 target_link_libraries(aegrip_kernels PUBLIC AEGrip::tools)
 target_include_directories(aegrip_kernels SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/slang-prelude")
@@ -105,6 +107,9 @@ target_include_directories(aegrip_kernels SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/e
 aegrip_add_kernels(TARGET aegrip_kernels KERNELS "${PROJECT_SOURCE_DIR}/kernels/GripColorConvert.slang" ENTRY gripColorConvert)
 # The change between straight and premultiplied color that an adapter runs around a render.
 aegrip_add_kernels(TARGET aegrip_kernels KERNELS "${PROJECT_SOURCE_DIR}/kernels/GripAlphaConvert.slang" ENTRY gripAlphaConvert)
+# The blend, composite, and resampling stages that the parts of an effect run on a frame.
+aegrip_add_kernels(TARGET aegrip_kernels KERNELS "${PROJECT_SOURCE_DIR}/kernels/GripPixelStage.slang" ENTRY gripPixelStage)
+aegrip_add_kernels(TARGET aegrip_kernels KERNELS "${PROJECT_SOURCE_DIR}/kernels/GripResample.slang" ENTRY gripResample)
 
 # ---- aegrip_gpu_metal: the Metal backend over metal-cpp ----------------------------------------------
 # One static library holds metal-cpp's implementation, so a binary links it once.
@@ -186,6 +191,14 @@ if(TARGET AEGrip::ae_sdk)
   endif()
 endif()
 
+# ---- aegrip_adapters: what both adapters use to reach the native API ---------------------------------
+
+add_library(aegrip_adapters STATIC
+  adapters/shared/NativeForm.cpp
+  adapters/shared/NativeValues.cpp)
+add_library(AEGrip::adapters ALIAS aegrip_adapters)
+target_link_libraries(aegrip_adapters PUBLIC AEGrip::features AEGrip::ae)
+
 # ---- aegrip_fxgrip: FxGrip's model on the native API (Docs/Layering.md, section 5) ---------------------
 
 add_library(aegrip_fxgrip STATIC
@@ -210,4 +223,46 @@ add_library(aegrip_fxgrip STATIC
   adapters/fxgrip/RenderSnapshot.cpp
   adapters/fxgrip/Telemetry.cpp)
 add_library(AEGrip::fxgrip ALIAS aegrip_fxgrip)
-target_link_libraries(aegrip_fxgrip PUBLIC AEGrip::features AEGrip::ae PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(aegrip_fxgrip PUBLIC AEGrip::adapters PRIVATE nlohmann_json::nlohmann_json)
+
+# ---- aegrip_ofxgrip: OfxGrip's model on the native API (Docs/Layering.md, section 6) -------------------
+
+add_library(aegrip_ofxgrip STATIC
+  adapters/ofxgrip/ChannelSelect.cpp
+  adapters/ofxgrip/ColorSpaceMenu.cpp
+  adapters/ofxgrip/EffectDescriptor.cpp
+  adapters/ofxgrip/EffectLock.cpp
+  adapters/ofxgrip/FilterEffect.cpp
+  adapters/ofxgrip/FontMenu.cpp
+  adapters/ofxgrip/GeneratorEffect.cpp
+  adapters/ofxgrip/GeneratorExtent.cpp
+  adapters/ofxgrip/HostInstance.cpp
+  adapters/ofxgrip/ImageEffect.cpp
+  adapters/ofxgrip/InstanceActions.cpp
+  adapters/ofxgrip/KernelBackends.cpp
+  adapters/ofxgrip/KernelImageEffect.cpp
+  adapters/ofxgrip/KernelProgram.cpp
+  adapters/ofxgrip/Lowering.cpp
+  adapters/ofxgrip/MaskMix.cpp
+  adapters/ofxgrip/Objects.cpp
+  adapters/ofxgrip/Overlay.cpp
+  adapters/ofxgrip/ParamAccess.cpp
+  adapters/ofxgrip/ParamDeclaration.cpp
+  adapters/ofxgrip/ParamSet.cpp
+  adapters/ofxgrip/ParamSetDescriptor.cpp
+  adapters/ofxgrip/Planner.cpp
+  adapters/ofxgrip/Registration.cpp
+  adapters/ofxgrip/RenderFrame.cpp
+  adapters/ofxgrip/RenderSnapshot.cpp
+  adapters/ofxgrip/RenderStage.cpp
+  adapters/ofxgrip/Shutter.cpp
+  adapters/ofxgrip/TransformEffect.cpp
+  adapters/ofxgrip/TransformParameters.cpp
+  adapters/ofxgrip/TransitionEffect.cpp
+  adapters/ofxgrip/Unpremultiply.cpp
+  adapters/ofxgrip/Visibility.cpp)
+add_library(AEGrip::ofxgrip ALIAS aegrip_ofxgrip)
+target_link_libraries(aegrip_ofxgrip PUBLIC AEGrip::adapters)
+if(TARGET AEGrip::gpu_metal)
+  target_link_libraries(aegrip_ofxgrip PUBLIC AEGrip::gpu_metal)
+endif()

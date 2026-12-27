@@ -5,7 +5,7 @@
 # - A layer includes only itself and the layers below it. AEGripLayers.cmake holds the order.
 # - Only the bridge includes an Adobe header.
 # - An adapter includes nothing of the bridge, no private header of the native layer, and nothing of
-#   the other adapter.
+#   the other adapter. adapters/shared/ holds what both use.
 # - No file includes a header of FxGrip, of OfxGrip, or of OpenFX.
 #
 # Every direct include is checked, so no file reaches a higher layer through another one.
@@ -64,7 +64,7 @@ function(_aegrip_include_problem _layer _target_layer _target_path _out)
   elseif(_layer MATCHES "^adapters/")
     if(_target_layer STREQUAL "ae/bridge")
       set(_problem "the bridge")
-    elseif(_target_layer MATCHES "^adapters/" AND NOT _layer STREQUAL _target_layer)
+    elseif(_target_layer MATCHES "^adapters/" AND NOT _layer STREQUAL _target_layer AND NOT _target_layer STREQUAL "adapters/shared")
       set(_problem "the other adapter")
     elseif(_target_path MATCHES "^src/ae/")
       set(_problem "a private header of the native layer")

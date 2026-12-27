@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-27. Status: in work. Steps 1 to 7 are done. `Layering.md` holds the design.
+Date: 2026-12-27. Status: in work. Steps 1 to 8 are done. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -57,7 +57,7 @@ target presets, a rule, and a placed image.
 | 5 | Premiere's software path and GPU filter, and the Premiere profile. Done 2026-12-26 | Both | The sample's four paths agree within a stated tolerance: 1e-4 for 32-bit float frames, 2e-3 for 16-bit float frames, 0.01 for 8-bit frames |
 | 6 | User interface. Done 2026-12-26 | After Effects | Events and drawing pass in the mini host |
 | 7 | Features the adapters need, and the FxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
-| 8 | The OfxGrip adapter | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
+| 8 | The OfxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
 | 9 | The port matrix, with the parts that step 7 left to it (below). Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
 | 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
 
@@ -74,6 +74,14 @@ its falloff. Events and drawing are checked in the mini host. Nothing has drawn 
 After step 7 an effect written in FxGrip's model renders on After Effects' CPU and Metal paths and in Premiere's
 software path. Its presets, tags, meta, labels, migrations, licensing, and buttons work. This is checked in the
 mini host. A render reads the mask of a path parameter.
+
+After step 8 an effect written in OfxGrip's model renders on After Effects' CPU and Metal paths, in Premiere's software
+path, and in Premiere's GPU filter on Metal. Its components, its overlay, its changes, and its archetypes for filters,
+transforms, generators, and transitions work. This is checked in the mini host.
+
+Step 8 leaves these parts of OfxGrip's model to step 9: the editors for curves and text, the archetypes for inference
+and Space, analysis, and a transition that Premiere lists as one. A retimer, a paint effect, and a multi-plane effect
+have no form in Adobe's hosts.
 
 Step 7 leaves these parts of FxGrip's model to step 9. Step 7's goal needs none of them, and each has a row in `Parity.md`:
 

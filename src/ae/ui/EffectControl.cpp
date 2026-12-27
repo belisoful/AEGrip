@@ -101,6 +101,14 @@ bool UiParameters::hostDrawsHandle(ParameterId id)
 	return access_.panel != ControlPanel::EffectControls && find(id, {ParamType::Point}) != nullptr;
 }
 
+ParamWriter UiParameters::writer() const
+{
+	if (Error error = refusal()) {
+		throw AEGripException(std::move(error));
+	}
+	return {params_, host()};
+}
+
 const Instance& UiParameters::instance() const
 {
 	if (!access_.instance) {

@@ -1,0 +1,12 @@
+diff --git a/include/aegrip/gpu/PixelStage.hpp b/include/aegrip/gpu/PixelStage.hpp
+--- a/include/aegrip/gpu/PixelStage.hpp
++++ b/include/aegrip/gpu/PixelStage.hpp
+@@ -52,6 +52,8 @@ struct PixelStage {
+ 	KernelImage destination;
+ 	RectI window;                          /*!< The pixels to write. Empty is the whole destination. */
+ 	Point2D pixelScale{1, 1};
++	/*! Whether row 0 of a GPU frame is the bottom row, as in `KernelDispatch`. */
++	bool rowsAscend{true};
+ 	ThreadingService* threading{nullptr};  /*!< For a CPU frame. Null runs on the calling thread. */
+ 	std::function<bool()> abort;           /*!< Polled between bands of a CPU frame. */
+ };

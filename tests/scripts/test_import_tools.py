@@ -56,6 +56,17 @@ class ImportTools(unittest.TestCase):
         self.assertEqual((self.root / "tests/core/OneTests.cpp").read_text(encoding="utf-8"), "using namespace aegrip;\n")
         self.assert_ok(self.run_script("check"))
 
+    def test_an_adapter_unit_goes_into_the_adapters_folder_and_namespace(self):
+        self.write(self.source / "include/ofxgrip/ofx/components/Mix.hpp", "#pragma once\n\n#include <ofxgrip/core/One.hpp>\n#include <ofxgrip/ofx/effect/Frame.hpp>\nOFXGRIP_NAMESPACE_BEGIN\n")
+        self.write(self.source / "src/ofx/components/Mix.cpp", "#include <ofxgrip/ofx/components/Mix.hpp>\n")
+        self.commit(adapter=["components/Mix"])
+        self.assert_ok(self.run_script("import"))
+        text = (self.root / "include/aegrip/adapters/ofxgrip/Mix.hpp").read_text(encoding="utf-8")
+        for expected in ("<aegrip/adapters/ofxgrip/Namespace.hpp>", "<aegrip/core/One.hpp>", "<aegrip/adapters/ofxgrip/Frame.hpp>", "AEGRIP_OFXGRIP_NAMESPACE_BEGIN"):
+            self.assertIn(expected, text)
+        self.assertEqual((self.root / "src/adapters/ofxgrip/Mix.cpp").read_text(encoding="utf-8"), "#include <aegrip/adapters/ofxgrip/Mix.hpp>\n")
+        self.assert_ok(self.run_script("check"))
+
     def test_an_unrecorded_edit_fails_the_check_and_blocks_the_import(self):
         self.assert_ok(self.run_script("import"))
         self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")

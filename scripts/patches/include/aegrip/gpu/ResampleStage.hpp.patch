@@ -1,0 +1,12 @@
+diff --git a/include/aegrip/gpu/ResampleStage.hpp b/include/aegrip/gpu/ResampleStage.hpp
+--- a/include/aegrip/gpu/ResampleStage.hpp
++++ b/include/aegrip/gpu/ResampleStage.hpp
+@@ -39,6 +39,8 @@ struct ResampleStage {
+ 	Transform2D sourceFromDestination;
+ 	ResampleFilter filter{ResampleFilter::Cubic};
+ 	RectI window;                          /*!< The pixels to write. Empty is the whole destination. */
++	/*! Whether row 0 of a GPU frame is the bottom row, as in `KernelDispatch`. */
++	bool rowsAscend{true};
+ 	ThreadingService* threading{nullptr};  /*!< For a CPU frame. Null runs on the calling thread. */
+ 	std::function<bool()> abort;           /*!< Polled between bands of a CPU frame. */
+ };

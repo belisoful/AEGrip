@@ -1,0 +1,57 @@
+diff --git a/src/adapters/ofxgrip/Visibility.cpp b/src/adapters/ofxgrip/Visibility.cpp
+--- a/src/adapters/ofxgrip/Visibility.cpp
++++ b/src/adapters/ofxgrip/Visibility.cpp
+@@ -2,7 +2,7 @@
+ // Copyright © 2026 Belisoful
+ #include <aegrip/adapters/ofxgrip/Visibility.hpp>
+ 
+-#include "../effect/InstanceActions.hpp"
++#include "InstanceActions.hpp"
+ 
+ #include <utility>
+ 
+@@ -77,12 +77,6 @@ Error Visibility::changed(ImageEffect&, const InstanceChangedArgs& change)
+ 	return Error::none();
+ }
+ 
+-Error Visibility::syncPrivateData(ImageEffect&)
+-{
+-	applyAll();
+-	return Error::none();
+-}
+-
+ Error Visibility::applyAll()
+ {
+ 	Error first;
+@@ -117,7 +111,7 @@ Error Visibility::apply(const std::string& name, const Entry& entry)
+ 	if (effect_ == nullptr) {
+ 		return Error::make(ErrorCode::WrongPhase, "The visibility rules have no instance");
+ 	}
+-	ParamAccess& params = InstanceActions::paramAccess(*effect_);
++	ParamAccess params = InstanceActions::paramAccess(*effect_);
+ 	const CurrentValues values(params);
+ 	ParamAccess::Control control;
+ 	if (Error e = params.control(name, control)) {
+@@ -130,20 +124,14 @@ Error Visibility::apply(const std::string& name, const Entry& entry)
+ 			return e;
+ 		}
+ 	}
+-	const bool secretIsPermanent = effect_->host().profile().has(Quirk::SecretIsPermanent);
+ 	if (!entry.visible.empty()) {
+ 		bool visible = true;
+ 		if (Error e = entry.visible.evaluate(values, visible)) {
+ 			return e;
+ 		}
+-		if (secretIsPermanent) {
+-			// Q-NUKE-010: the secret flag cannot change after describe; disable instead.
+-			enabled = enabled && visible;
+-		} else {
+-			updated.secret = !visible;
+-		}
++		updated.secret = !visible;
+ 	}
+-	if (!entry.enabled.empty() || secretIsPermanent) {
++	if (!entry.enabled.empty()) {
+ 		updated.enabled = enabled;
+ 	}
+ 	return updated == control ? Error::none() : params.setControl(name, updated);

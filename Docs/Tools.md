@@ -31,6 +31,10 @@ The parts of the FxGrip adapter that name no host are units of the same list: th
 events, the extensions, tags and meta, presets, and parameters. Their patches replace OpenFX's phases, clips, and
 documentation with Adobe's.
 
+The parts of OfxGrip's native layer that name no OpenFX type are listed under `adapter`: the descriptors, the
+components, and the archetypes. `import` writes them to `adapters/ofxgrip`, in a namespace of their own. The files that
+call the host are AEGrip's own.
+
 ## Offered to FxGrip and OfxGrip
 
 The sessions that own those repositories make the change there.
@@ -47,6 +51,8 @@ The sessions that own those repositories make the change there.
 | `AlphaConversion`: straight frames to premultiplied 32-bit float and back, on the CPU and on a GPU | `gpu/AlphaConversion`, `kernels/GripAlphaConvert.slang` | Open | Open |
 | Fix: a watermark reads the channel order of the frame. It colored BGRA and ARGB frames wrongly | Patches of `Watermark` and `MetalWatermark` | — | Open |
 | A watermark on GPU frames whose first row is the top one | Patch of `MetalWatermark` | — | Open |
+| `PixelStage` and `ResampleStage` on GPU frames whose first row is the top one | Patches of `PixelStage`, `ResampleStage` | — | Open |
+| The events of `OverlayControl` are virtual, so a control can stand in for another one | Patch of `Overlay` | — | Open |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
 
 ## Found in FxGrip only

@@ -48,7 +48,7 @@ Rules:
   implements interfaces that `effect`, `ui`, and `host` declare, so those parts never call it by name.
 - An adapter uses only the public `ae/` API. A need for a private path shows a gap in `ae/`, and the
   gap is fixed there.
-- The two adapters never include each other.
+- The two adapters never include each other. Code that both need lies in `adapters/shared`.
 
 ### 2.1 Why Adobe's headers stay in one place
 
@@ -506,33 +506,72 @@ include a few feature types from it, and its effect class is built on it. That c
 ## 6. The OfxGrip adapter
 
 `adapters/ofxgrip`, namespace `aegrip::ofxgrip`. It offers OfxGrip's native layer: `ImageEffect`, the
-descriptors, the parameter types, and the archetypes.
+descriptors, the parameter types, the components, and the archetypes. An author includes
+`adapters/ofxgrip/` headers, and registers the effect with `ImageEffectPlugin` and `AEGRIP_EFFECT`.
 
 | OfxGrip | On Adobe |
 | --- | --- |
-| One `ImageEffect` object per instance | One per decoded sequence data copy. The adapter's native `Effect` finds it |
-| Contexts | Filter, General, Generator (input ignored), Transition (registered in Premiere, a filter with a layer and a progress parameter in After Effects). Retimer and Paint are unsupported |
-| Clips | The input layer and layer parameters |
-| Parameter names | Names stay the key in the adapter. A declared ID is required, and it is the disk ID |
-| Double, Integer, Boolean, Choice, RGB | Float slider, integer slider, checkbox, popup, color |
+| One `ImageEffect` object per instance | One per applied effect. A table finds it by the identifier in the sequence data |
+| Contexts | The first the effect has of Filter, General, Generator, and Transition. An effect of Retimer or Paint alone is refused |
+| Clips | The first is the effect's own layer. Each other clip is a layer parameter |
+| Transition | A filter. `SourceFrom` is the effect's layer, `SourceTo` a layer parameter, and `Transition` a slider in percent |
+| Parameter names | Names stay the key. The disk ID is the declared one, from 1 to 4999, or a hash of the name from 5000 to 9990 |
+| Parts of a parameter | A second number, an alpha, a group's end, and a clip have names of their own (`size.y`, `tint.a`, `Shape.end`, `clip.Mask`) and get IDs the same way |
+| Double, Integer | A slider |
+| Double of the type Angle without a hard range | An angle, with the sign turned, because OpenFX counts counterclockwise |
+| Boolean, Choice, RGB | Checkbox, popup, color |
 | RGBA | A color and an alpha slider |
-| Double2D | A point, or two sliders when it is no position |
-| Double3D | A 3D point in After Effects when it is a position. Otherwise three sliders |
-| String, StrChoice, Bytes, Custom, Parametric | An arbitrary value |
-| Region of definition | `maxResultRect` |
+| Double2D, Double3D of the type XYAbsolute | A point, or a 3D point. A default is a fraction of the layer |
+| Other pairs and triples | Two or three sliders |
+| StrChoice | A popup. The project saves the entry's place |
+| String, Bytes, Custom, Parametric | An arbitrary value that holds text. It has no editor in the panel yet |
+| Page | Left out |
+| Region of definition | `PreRender::setResult`. The default is OpenFX's: what the connected clips cover |
 | Regions of interest, frames needed | Layer requests |
 | Identity | The input is copied. Adobe has no such answer |
-| Clip preferences | Unsupported. The project sets depth and alpha |
-| `ofxgrip_state` blobs | The hidden state parameter |
-| Planes, views, OpenGL render | Unsupported |
-| y up, 65535 white | The adapter converts |
+| Snapshot values an effect adds | Part of the host's cache key |
+| Change of a parameter | `paramChanged`. All writes of one change are one undo step |
+| Overlay | `EffectControl`. An imported `OverlayControl` runs inside it |
+| Kernel effects | The same kernels on the CPU and on Metal |
+| Watermark, license state | The native features |
 
-- An unsupported declaration is reported when the effect is described.
-- The adapter follows OfxGrip's native API as it stands when this work starts.
-- A project saved in an OpenFX host does not open in After Effects. Shared saved formats are presets and
-  the text forms of custom values.
+**The object.** A command finds the object of its applied effect, or makes one from the current values. Two threads
+can each make one, and the first one kept is used by both. No lock is held meanwhile, because making an object reads
+parameters. An object ends with the last copy of its effect's sequence data and the last command that uses it. The table keeps
+256 objects at most. A member of the object is a cache: the host can end the object at any time, and a value that
+must last goes into a parameter. `created` reads parameters and cannot write them.
+
+**The call.** Adobe hands the parameters to a command and to no object. Each command puts what it received into a
+`Call` of its thread, and the objects behind `params()`, `clip()`, and `host()` read it. A render's call holds the
+snapshot alone.
+
+**Coordinates.** Canonical coordinates are full-size square pixels, y up, as in OpenFX. One pixel of a layer with a
+pixel aspect ratio of 2 is two units wide. Points, regions, and overlays use the same space.
+
+**Undo.** Adobe reports no undo and no move of the time. At the next refresh of the panel the adapter compares the
+values with the last ones and reports each difference as `ChangeReason::TimeChanged`. The effect cannot write then.
+
+**Limits.** The limits of section 5 that follow from Adobe's API apply. In addition:
+
+- Every render states `temporalClipAccess`, because an OpenFX effect does not declare that it reads a parameter at
+  another time.
+- Planes, views, OpenGL and OpenCL renders, clip preferences, and sequence hooks have no form here.
+- A description that asks for something Adobe lacks is written to the log, and `ImageEffectPlugin::omissions` lists it.
+- A font menu's saved family needs a parameter write. In Premiere the menu's entry counts instead (Q-PPRO-001).
+- A project saved in an OpenFX host does not open in After Effects.
+
+`plugins/Vignette` is the sample. Its class is the one of OfxGrip's example `Native/Vignette`.
 
 The reverse direction, AEGrip's vocabulary on OpenFX, is step 7 of OfxGrip and lives there.
+
+### 6.1 What the adapters share
+
+`adapters/shared` holds the code that both adapters need and that names neither model. It includes the public `ae/`
+API and the tools only, and no public header shows it.
+
+- `NativeValues`: one interface over the parameters of a render, a change, a refresh of the panel, and an overlay event.
+- The conversion between Adobe's pixels and a space with y up.
+- The form of a parameter's text as an `Arbitrary` value.
 
 ## 7. Tools taken over from OfxGrip
 
@@ -547,6 +586,7 @@ does not take them all at once:
 | Overlay | Parts, paths, points (4 units) | about 3,200 | 0.1 |
 | Licensing | Provider interface, built-in providers, StoreKit and FxFactory, watermark | about 2,200 | 0.1, with the feature |
 | FxGrip's model | Manifest, events, extensions, tags and meta, presets, parameters | about 6,000 | 0.1, with the adapter |
+| OfxGrip's model | Descriptors, components, archetypes, kernel programs, and the pixel and resample stages | about 5,900 | 0.1, with the adapter |
 | Others | Curve editors, windows, inference, tracking, Space | — | With the feature or adapter that needs them |
 
 The unit counts are the include closure at OfxGrip commit `80fc85a`. `scripts/tools.json`

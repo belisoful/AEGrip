@@ -1,0 +1,28 @@
+diff --git a/include/aegrip/adapters/ofxgrip/MaskMix.hpp b/include/aegrip/adapters/ofxgrip/MaskMix.hpp
+--- a/include/aegrip/adapters/ofxgrip/MaskMix.hpp
++++ b/include/aegrip/adapters/ofxgrip/MaskMix.hpp
+@@ -10,9 +10,6 @@
+ 	@code
+ 	mask_ = &context.add<MaskMix>();
+ 	@endcode
+-
+-	A host can report every clip as connected (Q-RESOLVE-002). There the block adds an `Apply Mask`
+-	parameter, and a mask without an image counts as no mask.
+ */
+ #pragma once
+ 
+@@ -72,13 +69,11 @@ public:
+ 	Error rendered(ImageEffect& effect, RenderFrame& frame) override;
+ 
+ private:
+-	bool mayMask(const ImageEffect& effect, const RenderSnapshot& snapshot) const;
++	bool mayMask(const ImageEffect& effect) const;
+ 	MaskMixOptions options_;
+-	bool alwaysConnected_{false};
+ 	bool hasSource_{false};
+ 	DoubleParam mix_;
+ 	BooleanParam invert_;
+-	BooleanParam apply_;
+ };
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_END

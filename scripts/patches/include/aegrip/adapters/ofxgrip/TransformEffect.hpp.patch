@@ -1,0 +1,36 @@
+diff --git a/include/aegrip/adapters/ofxgrip/TransformEffect.hpp b/include/aegrip/adapters/ofxgrip/TransformEffect.hpp
+--- a/include/aegrip/adapters/ofxgrip/TransformEffect.hpp
++++ b/include/aegrip/adapters/ofxgrip/TransformEffect.hpp
+@@ -5,9 +5,7 @@
+ 	@brief The base of an effect that moves, turns, or bends the plane of its input.
+ 
+ 	Introduced in AEGrip 0.1.0. A subclass gives a matrix. The base answers the regions and the
+-	identity from it, and draws the image. A host that takes a matrix in place of an image gets it, so a
+-	chain of transforms is filtered once (`nuke::Transforms`). The color is filtered as the host stores it, so a
+-	premultiplied clip has clean edges.
++	identity from it, and draws the image. The color is filtered premultiplied, so edges stay clean.
+ */
+ #pragma once
+ 
+@@ -15,6 +13,7 @@
+ 
+ #include <aegrip/core/Transform2D.hpp>
+ #include <aegrip/gpu/ResampleStage.hpp>
++#include <aegrip/adapters/ofxgrip/Names.hpp>
+ #include <aegrip/adapters/ofxgrip/FilterEffect.hpp>
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_BEGIN
+@@ -29,13 +28,8 @@ public:
+ 	virtual Transform2D transform(const RenderSnapshot& snapshot) const = 0;
+ 	/*! The default is the `filter` parameter, which `declareFilter` adds. */
+ 	virtual ResampleFilter resampleFilter(const RenderSnapshot& snapshot) const;
+-	/*! Whether the matrix is all the effect does. An effect that overrides `filter` answers false
+-	    for the frames it changes further. */
+-	virtual bool matrixOnly(const RenderSnapshot& snapshot) const { (void)snapshot; return true; }
+ 
+ protected:
+-	void prepare(EffectDescriptor& effect) override;
+-	void prepareContext(ContextDescriptor& context) override;
+ 	/*! Adds the `filter` choice. A subclass calls it from `declare`, in the place the choice has
+ 	    among its parameters. Without it the filter is cubic. */
+ 	void declareFilter(ContextDescriptor& context, const GroupParam& parent = {});

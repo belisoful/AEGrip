@@ -1,0 +1,23 @@
+diff --git a/include/aegrip/adapters/ofxgrip/ParamSetDescriptor.hpp b/include/aegrip/adapters/ofxgrip/ParamSetDescriptor.hpp
+--- a/include/aegrip/adapters/ofxgrip/ParamSetDescriptor.hpp
++++ b/include/aegrip/adapters/ofxgrip/ParamSetDescriptor.hpp
+@@ -55,8 +55,8 @@ class ParamBuilder {
+ public:
+ 	ParamBuilder(ParamSetDescriptor& set, ParamDeclaration& declaration) : set_(&set), declaration_(&declaration) {}
+ 
+-	/*! Declares the identifier. Without the call the framework assigns one. The call comes before
+-	    the builder converts to a handle. */
++	/*! Declares the identifier, from 1 to 4999. An Adobe project saves the parameter under it. Without the
++	    call the name gives it (`ParameterIds`). The call comes before the builder converts to a handle. */
+ 	Self& id(ParameterId value);
+ 	Self& label(std::string text) { declaration_->label = std::move(text); return self(); }
+ 	Self& hint(std::string text) { declaration_->hint = std::move(text); return self(); }
+@@ -69,8 +69,6 @@ public:
+ 	Self& persistent(bool on) { declaration_->persistent = on; return self(); }
+ 	Self& evaluateOnChange(bool on) { declaration_->evaluateOnChange = on; return self(); }
+ 	Self& canUndo(bool on) { declaration_->canUndo = on; return self(); }
+-	/*! A property of one host. The modules under `ext/` make them. */
+-	Self& extension(ExtensionProperty property) { declaration_->extensionProperties.push_back(std::move(property)); return self(); }
+ 	Self& cacheInvalidation(CacheInvalidation value) { declaration_->invalidation = value; return self(); }
+ 
+ 	Handle handle() const;

@@ -1,0 +1,158 @@
+diff --git a/src/adapters/ofxgrip/ParamDeclaration.cpp b/src/adapters/ofxgrip/ParamDeclaration.cpp
+--- a/src/adapters/ofxgrip/ParamDeclaration.cpp
++++ b/src/adapters/ofxgrip/ParamDeclaration.cpp
+@@ -4,40 +4,12 @@
+ 
+ #include <aegrip/core/Codec.hpp>
+ 
+-#include "ofxParam.h"
+-#include "ofxParametricParam.h"
+-
+ #include <algorithm>
+ #include <cmath>
+ #include <span>
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_BEGIN
+ 
+-const char* ofxParamTypeName(ParamType type) noexcept
+-{
+-	switch (type) {
+-	case ParamType::Double: return kOfxParamTypeDouble;
+-	case ParamType::Double2D: return kOfxParamTypeDouble2D;
+-	case ParamType::Double3D: return kOfxParamTypeDouble3D;
+-	case ParamType::Integer: return kOfxParamTypeInteger;
+-	case ParamType::Integer2D: return kOfxParamTypeInteger2D;
+-	case ParamType::Integer3D: return kOfxParamTypeInteger3D;
+-	case ParamType::RGB: return kOfxParamTypeRGB;
+-	case ParamType::RGBA: return kOfxParamTypeRGBA;
+-	case ParamType::Boolean: return kOfxParamTypeBoolean;
+-	case ParamType::Choice: return kOfxParamTypeChoice;
+-	case ParamType::StrChoice: return kOfxParamTypeStrChoice;
+-	case ParamType::String: return kOfxParamTypeString;
+-	case ParamType::Blob: return kOfxParamTypeBytes;
+-	case ParamType::Custom: return kOfxParamTypeCustom;
+-	case ParamType::Parametric: return kOfxParamTypeParametric;
+-	case ParamType::PushButton: return kOfxParamTypePushButton;
+-	case ParamType::Group: return kOfxParamTypeGroup;
+-	case ParamType::Page: return kOfxParamTypePage;
+-	}
+-	return "";
+-}
+-
+ int paramDimensions(ParamType type) noexcept
+ {
+ 	switch (type) {
+@@ -87,60 +59,12 @@ bool paramHasValue(ParamType type) noexcept
+ 	}
+ }
+ 
+-const char* ofxDoubleTypeName(DoubleType type) noexcept
+-{
+-	switch (type) {
+-	case DoubleType::Plain: return kOfxParamDoubleTypePlain;
+-	case DoubleType::Scale: return kOfxParamDoubleTypeScale;
+-	case DoubleType::Angle: return kOfxParamDoubleTypeAngle;
+-	case DoubleType::RelativeTime: return kOfxParamDoubleTypeTime;
+-	case DoubleType::AbsoluteTime: return kOfxParamDoubleTypeAbsoluteTime;
+-	case DoubleType::X: return kOfxParamDoubleTypeX;
+-	case DoubleType::Y: return kOfxParamDoubleTypeY;
+-	case DoubleType::XY: return kOfxParamDoubleTypeXY;
+-	case DoubleType::XAbsolute: return kOfxParamDoubleTypeXAbsolute;
+-	case DoubleType::YAbsolute: return kOfxParamDoubleTypeYAbsolute;
+-	case DoubleType::XYAbsolute: return kOfxParamDoubleTypeXYAbsolute;
+-	}
+-	return kOfxParamDoubleTypePlain;
+-}
+-
+-const char* ofxStringModeName(StringMode mode) noexcept
+-{
+-	switch (mode) {
+-	case StringMode::SingleLine: return kOfxParamStringIsSingleLine;
+-	case StringMode::MultiLine: return kOfxParamStringIsMultiLine;
+-	case StringMode::FilePath: return kOfxParamStringIsFilePath;
+-	case StringMode::DirectoryPath: return kOfxParamStringIsDirectoryPath;
+-	case StringMode::Label: return kOfxParamStringIsLabel;
+-	case StringMode::RichText: return kOfxParamStringIsRichTextFormat;
+-	}
+-	return kOfxParamStringIsSingleLine;
+-}
+-
+-const char* ofxCacheInvalidationName(CacheInvalidation invalidation) noexcept
+-{
+-	switch (invalidation) {
+-	case CacheInvalidation::ValueChange: return kOfxParamInvalidateValueChange;
+-	case CacheInvalidation::ValueChangeToEnd: return kOfxParamInvalidateValueChangeToEnd;
+-	case CacheInvalidation::All: return kOfxParamInvalidateAll;
+-	}
+-	return kOfxParamInvalidateValueChange;
+-}
+-
+ // ---- identifiers --------------------------------------------------------------------------------
+ 
+ Error ParameterIds::declare(const std::string& name, ParameterId id)
+ {
+-	const auto invalid = [&](const char* message) { return Error::make(ErrorCode::InvalidParameter, message).with("parameter", name).with("id", std::to_string(id)); };
+-	if (id == kParameterIdRoot) {
+-		return invalid("A parameter cannot have the identifier 0");
+-	}
+-	if (isReservedParameterId(id)) {
+-		return invalid("The identifiers from 9991 to 9999 belong to the framework");
+-	}
+-	if (id >= kParameterIdAssignedFirst) {
+-		return invalid("The framework assigns the identifiers from 0x80000000 on");
++	if (id < 1 || id >= kParameterIdDerivedFirst) {
++		return Error::make(ErrorCode::InvalidParameter, "A declared identifier lies between 1 and 4999, because an Adobe project saves it").with("parameter", name).with("id", std::to_string(id));
+ 	}
+ 	return record(name, id);
+ }
+@@ -150,7 +74,7 @@ Error ParameterIds::record(const std::string& name, ParameterId id)
+ 	const auto invalid = [&](const char* message) { return Error::make(ErrorCode::InvalidParameter, message).with("parameter", name).with("id", std::to_string(id)); };
+ 	std::lock_guard<std::mutex> lock(mutex_);
+ 	if (const auto it = byId_.find(id); it != byId_.end() && it->second != name) {
+-		return invalid("Two parameters have the same identifier").with("other", it->second);
++		return Error::make(ErrorCode::InvalidParameter, name + " and " + it->second + " have the same identifier. Give one its own in EffectRegistration::parameterIds").with("id", std::to_string(id));
+ 	}
+ 	if (const auto it = byName_.find(name); it != byName_.end() && it->second != id) {
+ 		return invalid("A parameter has one identifier in every context");
+@@ -160,14 +84,35 @@ Error ParameterIds::record(const std::string& name, ParameterId id)
+ 	return Error::none();
+ }
+ 
+-ParameterId ParameterIds::resolve(const std::string& name)
++ParameterId ParameterIds::derived(std::string_view name) noexcept
+ {
+-	std::lock_guard<std::mutex> lock(mutex_);
+-	const auto [it, added] = byName_.try_emplace(name, next_);
+-	if (added) {
+-		byId_[next_++] = name;
++	// FNV-1a. Projects hold the result, so the function never changes.
++	std::uint32_t hash = 2166136261u;
++	for (const char c : name) {
++		hash = (hash ^ static_cast<std::uint8_t>(c)) * 16777619u;
+ 	}
+-	return it->second;
++	return kParameterIdDerivedFirst + hash % (kParameterIdDerivedLast - kParameterIdDerivedFirst + 1);
++}
++
++Error ParameterIds::resolve(const std::string& name, ParameterId& out)
++{
++	{
++		std::lock_guard<std::mutex> lock(mutex_);
++		if (const auto known = byName_.find(name); known != byName_.end()) {
++			out = known->second;
++			return Error::none();
++		}
++	}
++	const auto chosen = overrides_.find(name);
++	const ParameterId id = chosen == overrides_.end() ? derived(name) : chosen->second;
++	if (id < 1 || id > kParameterIdDerivedLast) {
++		return Error::make(ErrorCode::InvalidParameter, "An override lies between 1 and 9990").with("parameter", name).with("id", std::to_string(id));
++	}
++	if (Error e = record(name, id)) {
++		return e.with("fix", "declare an identifier, or give the registration an override");
++	}
++	out = id;
++	return Error::none();
+ }
+ 
+ // ---- values -------------------------------------------------------------------------------------
