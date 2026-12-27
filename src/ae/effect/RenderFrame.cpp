@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -147,6 +148,18 @@ Overlap overlapOf(const PixelRect& bounds, int left, int y, std::size_t count) n
 	const std::int64_t first = std::max<std::int64_t>(left, bounds.left);
 	const std::int64_t end = std::min<std::int64_t>(static_cast<std::int64_t>(left) + static_cast<std::int64_t>(count), bounds.right);
 	return end <= first ? Overlap{} : Overlap{static_cast<std::size_t>(first - left), static_cast<std::size_t>(end - first)};
+}
+
+/*! The functions that draw a mark, one for each kind of device. */
+struct GpuWatermarks {
+	std::mutex mutex;
+	std::map<GpuApi, GpuWatermark> draw;
+};
+
+GpuWatermarks& gpuWatermarks()
+{
+	static GpuWatermarks watermarks;
+	return watermarks;
 }
 
 }  // namespace
@@ -336,6 +349,32 @@ Error RenderFrame::copy(LayerRequest source) const
 	return forEachRow([&image](int left, int y, std::span<PixelF> row) { image.readRow(left, y, row); });
 }
 
+void registerGpuWatermark(GpuApi api, GpuWatermark draw)
+{
+	const std::lock_guard lock(gpuWatermarks().mutex);
+	gpuWatermarks().draw[api] = draw;
+}
+
+Error RenderFrame::draw(const Watermark& mark) const
+{
+	const RenderInfo& frame = info();
+	const KernelImage image = output_.forKernel(frame.layerHeight, frame);
+	const RectI window = area_.toRectI(frame.layerHeight);
+	const Point2D size{static_cast<double>(frame.layerWidth), static_cast<double>(frame.layerHeight)};
+	if (!isGpu()) {
+		mark.composite(image.cpu, window, size);
+		return Error::none();
+	}
+	GpuWatermark draw = nullptr;
+	{
+		const std::lock_guard lock(gpuWatermarks().mutex);
+		const auto found = gpuWatermarks().draw.find(image.gpu.api);
+		draw = found == gpuWatermarks().draw.end() ? nullptr : found->second;
+	}
+	// A frame without its mark must not leave the effect.
+	return draw == nullptr ? Error::make(ErrorCode::Unsupported, "The effect failed.", "no function draws a watermark on this device") : draw(image.gpu, window, size, mark);
+}
+
 void RenderFrame::bind(KernelDispatch& dispatch, std::initializer_list<LayerRequest> sources) const
 {
 	const RenderInfo& frame = info();
@@ -396,7 +435,7 @@ Error RenderFrame::run(const EffectDeclaration& declaration, const RenderSnapsho
 	if (Error error = frame.load()) {
 		return error;
 	}
-	return frame.area_.empty() ? Error::none() : declaration.effect().render(frame);
+	return frame.area_.empty() ? Error::none() : declaration.render(frame);
 }
 
 AEGRIP_NAMESPACE_END

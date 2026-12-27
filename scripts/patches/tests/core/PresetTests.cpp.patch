@@ -1,0 +1,19 @@
+diff --git a/tests/core/PresetTests.cpp b/tests/core/PresetTests.cpp
+--- a/tests/core/PresetTests.cpp
++++ b/tests/core/PresetTests.cpp
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/Preset.hpp>
++#include <aegrip/adapters/fxgrip/Preset.hpp>
+ 
+ #include "../TestEnvironment.hpp"
+ 
+@@ -11,6 +11,7 @@
+ #include <fstream>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ namespace {
+ 

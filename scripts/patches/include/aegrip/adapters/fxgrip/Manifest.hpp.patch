@@ -1,0 +1,86 @@
+diff --git a/include/aegrip/adapters/fxgrip/Manifest.hpp b/include/aegrip/adapters/fxgrip/Manifest.hpp
+--- a/include/aegrip/adapters/fxgrip/Manifest.hpp
++++ b/include/aegrip/adapters/fxgrip/Manifest.hpp
+@@ -7,7 +7,7 @@
+ 
+ 	Introduced in AEGrip 0.1.0. The manifest is AEGrip's form of FxGrip's registration record and
+ 	parameter configuration dictionaries (`FxGripTypes.h`). It is authored in C++ with the static
+-	factories on `ParameterSpec`, or loaded from JSON (`ManifestJson.hpp`). The OFX adapter lowers it
++	factories on `ParameterSpec`, or loaded from JSON (`ManifestJson.hpp`). The adapter lowers it
+ 	to descriptors at describe time, and the extension bus hands it to observers before lowering so
+ 	they can add or edit records, as FxGrip's add-parameters notification does.
+ 
+@@ -37,7 +37,7 @@
+ AEGRIP_FXGRIP_NAMESPACE_BEGIN
+ 
+ /*! A per-host override of a parameter record. The host name is a profile family name such as
+-    `"resolve"`, `"nuke"`, `"natron"`, or `"ofx"` for every OpenFX host. */
++    `"aftereffects"`, `"premiere"`, or `"adobe"` for both. */
+ struct HostOverride {
+ 	bool exclude{false};             /*!< The parameter is not declared on this host. */
+ 	std::optional<std::string> label; /*!< A different label on this host. */
+@@ -62,7 +62,7 @@ struct TargetPreset {
+ /*! The declaration of one parameter. */
+ struct ParameterSpec {
+ 	ParameterId id{kParameterIdNone};
+-	std::string key;                       /*!< The OFX parameter name and the preset key. */
++	std::string key;                       /*!< The name in code and the preset key. */
+ 	ParameterType type{ParameterType::None};
+ 	std::string label;
+ 	std::string hint;
+@@ -190,7 +190,7 @@ struct Capabilities {
+ 	bool supportsMultiResolution{true};
+ 	bool temporalClipAccess{false};
+ 	bool hostFrameThreading{true};
+-	bool noSpatialAwareness{false};        /*!< Resolve runs such effects during LUT generation. */
++	bool noSpatialAwareness{false};        /*!< Every pixel depends on its own source pixel only. */
+ 	bool fieldRenderTwiceAlways{false};
+ 	ThreadSafety threadSafety{ThreadSafety::FullySafe};
+ 	std::vector<BitDepth> depths{BitDepth::UInt8, BitDepth::UInt16, BitDepth::Float};
+@@ -200,7 +200,7 @@ struct Capabilities {
+ 	bool cudaStream{false};
+ 	bool openCLRender{false};
+ 	bool openGLRender{false};
+-	/*! The effect reads the colourspace of its frames. The adapter declares OpenFX colour
++	/*! The effect reads the colourspace of its frames. The adapter declares color
+ 	    management where the host offers it and adds the Color Space parameter, and the render
+ 	    snapshot carries the colourspace name. Introduced in AEGrip 0.1.0. */
+ 	bool colorManagement{false};
+@@ -209,7 +209,10 @@ struct Capabilities {
+ 
+ /*! Who the effect is. */
+ struct EffectIdentity {
+-	std::string ofxId;                     /*!< Reverse-DNS identifier, for example `com.vendor.Glow`. */
++	std::string pluginId;                  /*!< Reverse-DNS identifier, for example `com.vendor.Glow`. */
++	/*! The name Adobe's hosts store in a project: at most 31 ASCII characters that never change. Empty
++	    takes `pluginId`. Introduced in AEGrip 0.1.0. */
++	std::string matchName;
+ 	std::string uuid;                      /*!< The FxGrip-style UUID, shared with presets. */
+ 	std::string name;                      /*!< The display label. */
+ 	std::string shortName;
+@@ -218,7 +221,9 @@ struct EffectIdentity {
+ 	std::string author;                    /*!< Written into presets as the plug-in author. */
+ 	std::string productId;                 /*!< Written into presets as the product ID. */
+ 	EffectKind kind{EffectKind::Filter};
+-	std::vector<EffectKind> extraContexts; /*!< Further OFX contexts the effect also supports. */
++	std::vector<EffectKind> extraContexts; /*!< Further kinds the effect also supports. */
++	/*! `matchName`, or `pluginId` without one. Introduced in AEGrip 0.1.0. */
++	const std::string& effectiveMatchName() const noexcept { return matchName.empty() ? pluginId : matchName; }
+ 	bool operator==(const EffectIdentity&) const = default;
+ };
+ 
+@@ -291,12 +296,12 @@ struct EffectManifest {
+ 	/*! The input clips of the effect's own kind: `clipsFor(identity.kind)`. */
+ 	std::vector<ClipSpec> effectiveClips() const;
+ 	/*! The input clips the effect has in a context.
+-	    @discussion OpenFX requires certain clips in each context: `Source` in a filter and a
++	    @discussion FxGrip's model has certain clips in each context: `Source` in a filter and a
+ 	    retimer, `SourceFrom` and `SourceTo` in a transition, `Source` and an alpha `Brush` in a
+ 	    paint effect. A required clip the manifest does not declare is added, and the required
+ 	    clips then come first in the order above. A clip that another
+ 	    supported context requires, and this one does not, belongs to that context and is left
+-	    out. Every other declared clip is optional, as OpenFX requires outside the General
++	    out. Every other declared clip is optional outside the General
+ 	    context. A General context has the declared clips as they are, or the standard clips of
+ 	    the effect's kind when `clips` is empty.
+ 

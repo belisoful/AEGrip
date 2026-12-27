@@ -31,6 +31,14 @@ public:
 	virtual Error read(const ParamSpec& spec, int index, HostTime time, ParamValue& out) = 0;
 	/*! Requests a layer. `index` is 0 for the layer the effect is on. */
 	virtual Result<LayerExtent> checkOut(const LayerCheckout& request, int index) = 0;
+	/*! The mask a path parameter names at a time, in the render's pixels. The default has none. */
+	virtual Result<PathData> readPath(const ParamSpec& spec, int index, HostTime time)
+	{
+		(void)spec;
+		(void)index;
+		(void)time;
+		return PathData{};
+	}
 	/*! Adds bytes to the host's cache key of the frame. */
 	virtual Error mixDependency(std::span<const std::uint8_t> bytes) = 0;
 };
@@ -61,6 +69,16 @@ public:
 			return found.value.template as<V>();
 		}
 	}
+	/*! The value by a disk ID, at the frame's time and at another one. */
+	const ParamValue& valueOf(ParameterId id) const { return std::as_const(*snapshot_).valueOf(id); }
+	ParamValue valueAt(ParameterId id, HostTime time) { return read(id, time); }
+	/*! Gives the render another value than the host's. A feature that brings an old project forward uses
+	    it in `EffectFeature::prepare`. */
+	Error replaceValue(ParameterId id, ParamValue value);
+	/*! The mask a path parameter names, as `RenderSnapshot::path` gives it. */
+	const PathData& path(PathParam path) const { return snapshot_->path(path); }
+	/*! The snapshot so far. */
+	const RenderSnapshot& snapshot() const noexcept { return *snapshot_; }
 	/*! The key of the chosen popup entry. */
 	const std::string& entry(PopupParam popup) const { return snapshot_->entry(popup); }
 	/*! The author's sequence data. */
@@ -108,7 +126,9 @@ public:
 
 private:
 	PreRender(const EffectDeclaration& declaration, const Instance& instance, const RenderInfo& info, PreRenderHost& host);
+	friend class EffectDeclaration;
 	Error readAll();
+	void requireResult() const;
 	ParamValue read(ParameterId id, HostTime time);
 	LayerExtent checkOut(LayerRequest name, ParameterId layer, const PixelRect& area, HostTime time);
 	void requireOtherTimes(HostTime time) const;

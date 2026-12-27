@@ -1,6 +1,6 @@
 # AEGrip Layering
 
-Date: 2026-12-26. Status: in work. `Plan.md` holds the scope of 0.1, the steps, and the decisions.
+Date: 2026-12-27. Status: in work. `Plan.md` holds the scope of 0.1, the steps, and the decisions.
 
 ## 1. Purpose
 
@@ -28,7 +28,7 @@ waits for a live test.
  ─────────────────────────────────────────────────────────────────────
   ae/   the native framework, and what an After Effects author uses
     archetypes   kernel, transition, generator, ...
-    features     licensing, versioning, visibility, ...
+    features     licensing, versioning, visibility, menus, ...
     ext          aftereffects (AEGP), premiere (clip, sequence)
     effect       descriptor, parameters, sequence data,
                  pre-render, render, arbitrary data
@@ -188,7 +188,7 @@ and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::
 | State | Where it lives | Saved | Undo |
 | --- | --- | --- | --- |
 | Values the user edits | Parameters, including `Arbitrary` | Yes | Yes |
-| Framework state that must follow undo | A hidden `Arbitrary` parameter, disk ID 9998 | Yes | Yes |
+| Framework state that must follow undo | `InstanceState`: keyed bytes in a hidden `Arbitrary` parameter, disk ID 9998 | Yes | Yes |
 | The author's sequence data | Sequence data, flat and versioned | Yes | No (Q-AE-011) |
 | Results that can be computed again | Shared state, later the compute cache | No | — |
 
@@ -407,6 +407,37 @@ and it records each broken rule:
 
 It follows Adobe's documentation. It cannot prove how After Effects behaves.
 
+### 3.12 Features
+
+A feature is a class derived from `EffectFeature` that takes part in an effect's commands. `EffectDescriptor::add`
+adds one. A feature uses the public API only, declares parameters from the framework's range, and keeps what it
+saves in `InstanceState`.
+
+| Command | Order |
+| --- | --- |
+| Setup, parameters | The effect, then the features |
+| Change of a parameter | The features, then the effect |
+| Refresh of the panel | The effect, then the features |
+| Pre-render | A feature's preparation, the effect, the features |
+| Render | The effect, then the features' marks on the frame |
+| End of an instance | The effect, then the features in reverse |
+
+| Feature | What it does |
+| --- | --- |
+| `Versioning` | Migrates the values of an older release |
+| `Licensing` | Asks the provider, adds the status to the cache key, marks an unlicensed frame, shows a menu |
+| `Visibility` | Evaluates rules over the parameters |
+| `Localization` | Renames parameters from a string table |
+| `About`, `Debug` | Menus |
+| `InstanceTracker` | Lists the identifiers of the live effects |
+
+**Old projects.** A render writes no parameter. `Versioning` therefore migrates the values that a render of an old
+project reads, in memory, each time. The first change by the user stores them. A migration sees the value at one time, so
+it must work on each keyframe alone. It is `const` and depends on the values it reads.
+
+A project that lacks a parameter gets the declared default. `oldProjectValue` states another one, and a state without
+a version record marks the project as old.
+
 ## 4. What an adapter is
 
 An adapter is a set of C++ headers in this repository. It lets an author who knows a sibling library
@@ -426,19 +457,51 @@ write an Adobe effect with that library's concepts and names. Both adapters are 
 | --- | --- |
 | The manifest | One `EffectDescriptor` and one `declareParams`. The PiPL step reads the manifest too |
 | Parameter IDs | Disk IDs. An ID above 9999 is rejected |
-| Groups | A topic pair. The end needs a disk ID of its own, which the manifest may state |
-| Plug-in state | `RenderSnapshot` |
+| Groups | A topic pair. The end takes the group's ID plus 5000, or the one the meta value `adobe.companionId` states |
+| Color with alpha, font menu | Two parameters. The second one gets its ID like a group's end |
+| Points | y up in full-size pixels. A default is a fraction of the layer, because Adobe takes a percentage |
+| Percent | A slider that shows 100 for 1 |
+| Strings, gradients, curves, histograms, paths | An `Arbitrary` value that holds the text FxGrip saves |
+| Image reference | A layer parameter, and a clip with the parameter's key |
+| Other clips | A layer parameter. The property `adobe.layerId.<clip>` states its ID |
+| Plug-in state | `fxgrip::RenderSnapshot`. The bytes an effect adds go into the host's cache key |
 | Extension bus and its events | The native hooks, posted in FxGrip's order |
-| Tags and meta | A hidden arbitrary parameter, disk ID 9995 as in FxGrip, in FxGrip's record format |
+| Tags, meta, flags, labels | Entries of `InstanceState`, so they are saved and follow undo |
 | `.fxpreset` presets | Read and written unchanged. Point values convert to y down |
-| On-screen control parts | `Effect::createOverlay` |
+| Rules | Evaluated in the manifest's terms at each refresh of the panel |
+| Migrations | `Versioning`. `onMigrate` runs after the renames |
+| Per-host records | `aftereffects`, `premiere`, or `adobe`. A host that excludes a parameter hides it, because both hosts read one declaration |
+| Kernel effects | `KernelEffect`, on the CPU and on Metal |
+| On-screen control parts | `Effect::createOverlay` of a subclass of `ManifestEffect` |
 | Custom inspector views | `EffectControl` drawn with Drawbot, or a standard parameter. Adobe hosts no native view |
 | Generators | An effect that ignores its input |
-| Analysis | Frames read from a button. After Effects may supply preview resolution only (Q-AE-014) |
+| Analysis | Frames read from a button. After Effects may supply preview resolution only (Q-AE-014). Follows in step 9 |
+
+**The object.** Adobe has no instance object. `ManifestEffect` is the native effect, and it makes one object of the
+author's class for each command and each render. A member keeps nothing from one command to the next. What must last
+goes into a parameter, or into `services().persistence()`. Renders on several threads therefore share no object.
+
+**The render.** A render sees premultiplied 32-bit float RGBA, y up, whatever the frame's form is. The adapter converts
+each input before it and the output after it, with an embedded kernel on a GPU. The author's code is then the same as
+in FxGrip. An identity copies the frame as it is, without that conversion.
+
+**Limits that follow from Adobe's API.** The adapter returns an error or states them at setup:
+
+- A parameter takes values while the host reports a change or a click, and at no other time.
+- The host reports no change for a value the effect writes, and none when the time moves.
+- A keyframed parameter takes a value at the current time only. An effect cannot delete keyframes.
+- The entries of a menu, a range, and a hint are fixed when the effect loads.
+- A render that reads a parameter at another time states `temporalClipAccess`, as for frames.
+- Other layers share the top left corner with the effect's layer.
+- Color management has no part, because the hosts convert the colors themselves.
+- An effect with a color parameter renders in Premiere in software (section 3.7).
+- `sequenceDestroyed` also runs for a render's copy, and the adapter posts `DestroyInstance` for each.
 
 OfxGrip's own FxGrip adapter is C++ and the developer's code, so it is the source for this one. Its
 extension, preset, and tag headers include nothing of the OpenFX layer. Its manifest and event headers
 include a few feature types from it, and its effect class is built on it. That class is written new here.
+
+`plugins/Spotlight` is the sample. `aegrip_add_plugin` links the adapter with `LIBRARIES AEGrip::fxgrip`.
 
 ## 6. The OfxGrip adapter
 
@@ -482,11 +545,12 @@ does not take them all at once:
 | Base | Types, errors, values, codec, digest, UUID, JSON, services, images, transforms, timecode, color gamut, string table (13 units) | about 3,600 | 0.1 |
 | Kernels | Kernel contract, engine, CPU and Metal backends, color pass, and the curve, parameter type, and property list tools they include (17 units) | about 6,400 | 0.1 |
 | Overlay | Parts, paths, points (4 units) | about 3,200 | 0.1 |
-| Licensing | Provider interface, built-in providers, text, watermark (5 units) | about 2,200 | 0.1, with the feature |
-| Others | Gradients, curve editors, windows, inference, tracking, Space | — | With the feature or adapter that needs them |
+| Licensing | Provider interface, built-in providers, StoreKit and FxFactory, watermark | about 2,200 | 0.1, with the feature |
+| FxGrip's model | Manifest, events, extensions, tags and meta, presets, parameters | about 6,000 | 0.1, with the adapter |
+| Others | Curve editors, windows, inference, tracking, Space | — | With the feature or adapter that needs them |
 
-The unit counts are the include closure at OfxGrip commit `80fc85a`. `KernelManifest` is not taken. It
-lowers a kernel's metadata to a manifest, which belongs to the FxGrip adapter.
+The unit counts are the include closure at OfxGrip commit `80fc85a`. `scripts/tools.json`
+states the current pin.
 
 **How.** `scripts/import-tools.py` copies a listed unit and its tests from a pinned OfxGrip commit,
 renames the namespace and the prefixes, and applies AEGrip's patch for that unit if one exists. The kernel
@@ -559,7 +623,7 @@ Adobe loads plug-ins into the host's process. OfxGrip's rules apply:
 
 - **OfxGrip** consumes AEGrip's public 0.1 API as the model for its step 7. It includes no AEGrip file.
 - **FxGrip** gets its own AEGrip vocabulary in its own repository, if the developer wants one.
-- **AEGrip-Examples** holds the samples. The one sample of 0.1 starts in `plugins/`, because the
-  integration tests load it.
+- **AEGrip-Examples** holds the samples. The samples of 0.1 are in `plugins/`, because the integration tests
+  load them.
 - **GripTruck** is extracted once the tools have two users.
 - **OpenGrip** builds its Adobe adapter on the native `ae/` API.

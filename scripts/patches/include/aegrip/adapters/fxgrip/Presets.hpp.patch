@@ -1,0 +1,78 @@
+diff --git a/include/aegrip/adapters/fxgrip/Presets.hpp b/include/aegrip/adapters/fxgrip/Presets.hpp
+--- a/include/aegrip/adapters/fxgrip/Presets.hpp
++++ b/include/aegrip/adapters/fxgrip/Presets.hpp
+@@ -18,12 +18,10 @@
+ #include <aegrip/adapters/fxgrip/Namespace.hpp>
+ #include <aegrip/core/Error.hpp>
+ #include <aegrip/adapters/fxgrip/Extension.hpp>
+-#include <aegrip/core/FolderWatcher.hpp>
+ #include <aegrip/adapters/fxgrip/Manifest.hpp>
+ #include <aegrip/adapters/fxgrip/MetaManager.hpp>
+ #include <aegrip/adapters/fxgrip/Preset.hpp>
+ 
+-#include <atomic>
+ #include <filesystem>
+ #include <functional>
+ #include <map>
+@@ -81,11 +79,12 @@ struct PresetMenuEntry {
+ std::vector<PresetMenuEntry> presetMenuEntries(const std::vector<Preset>& user, const std::vector<Preset>& plugin);
+ /*! The choice options for a menu: the entry's label, with the key `kind:name`. */
+ std::vector<ChoiceOption> presetMenuOptions(const std::vector<PresetMenuEntry>& entries);
++/*! The rows that a menu's options stand for. Introduced in AEGrip 0.1.0. */
++std::vector<PresetMenuEntry> presetMenuEntriesOf(const std::vector<ChoiceOption>& options);
+ /*! The presets under a directory, sorted by name, tagged with `tag`. */
+ std::vector<Preset> presetsInDirectory(const std::filesystem::path& directory, std::string_view tag, PresetSource source);
+-/*! The describe-time menu for a tag from the manifest, the bundle, and the user folder, so a
+-    host that freezes choice options after describe (Q-RESOLVE-021) still lists every preset
+-    present at load. */
++/*! The describe-time menu for a tag from the manifest, the bundle, and the user folder, because
++    Adobe's hosts take the rows of a menu once, at the parameters' setup. */
+ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manifest, const std::filesystem::path& bundlePath, const std::filesystem::path& userSupportDirectory, std::string_view tag);
+ 
+ /*! The per-instance preset service. */
+@@ -126,10 +125,6 @@ public:
+ 	/*! Writes a preset into the user folder for its tag, named after its display name. Sets
+ 	    the preset's path and source. */
+ 	Error saveUserPreset(Preset& preset) const;
+-	/*! Watches the user folder for a tag, as FxGrip's `observeTag:observer:` does. The handler
+-	    runs off the host's thread when a preset file is added, changed, or removed. Null when
+-	    the folder does not exist yet. Introduced in AEGrip 0.1.0. */
+-	std::unique_ptr<FolderWatch> watchUserPresets(std::string_view tag, std::function<void()> handler) const;
+ 
+ private:
+ 	void captureKeyframes(ParameterId id, Preset& out) const;
+@@ -156,12 +151,9 @@ public:
+ 	PresetManager& manager() noexcept { return *manager_; }
+ 	/*! The controls the extension drives. */
+ 	const std::vector<ParameterId>& controls() const noexcept { return controls_; }
+-	/*! The menu the presets on disk give a control now. */
++	/*! The menu of a control, as it was declared. Adobe's hosts take the rows once, so a preset that is
++	    saved later joins the menu when the application starts again. */
+ 	std::vector<PresetMenuEntry> entries(ParameterId control) const;
+-	/*! The menu the host shows for a control: the one a selection's index refers to. */
+-	std::vector<PresetMenuEntry> shownEntries(ParameterId control) const;
+-	/*! Whether a user folder changed since the menus were last rebuilt. */
+-	bool menusStale() const noexcept { return stale_.load(); }
+ 	/*! The recorded selection name of a control, or empty. */
+ 	std::string selectedName(ParameterId control) const;
+ 	/*! The tag a control lists. */
+@@ -169,8 +161,6 @@ public:
+ 
+ private:
+ 	void restoreSelections();
+-	void watchUserFolders();
+-	void refreshMenus();
+ 	void onChange(const ChangeEvent& change);
+ 	void select(ParameterId control, int index);
+ 	void record(ParameterId control, std::string_view name);
+@@ -180,10 +170,6 @@ private:
+ 	std::vector<ParameterId> controls_;
+ 	std::map<ParameterId, std::string> tags_;
+ 	std::map<ParameterId, int> lastIndex_;
+-	std::map<ParameterId, std::vector<PresetMenuEntry>> shown_;
+-	std::atomic<bool> stale_{false};
+-	// Declared last: a watch's handler writes stale_, so the watches end first.
+-	std::map<std::string, std::unique_ptr<FolderWatch>> watches_;
+ };
+ 
+ AEGRIP_FXGRIP_NAMESPACE_END

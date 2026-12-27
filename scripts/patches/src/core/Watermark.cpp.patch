@@ -1,0 +1,15 @@
+diff --git a/src/core/Watermark.cpp b/src/core/Watermark.cpp
+--- a/src/core/Watermark.cpp
++++ b/src/core/Watermark.cpp
+@@ -356,8 +356,9 @@ void Watermark::composite(const ImageView& view, const RectI& window, Point2D fr
+ 				continue;
+ 			}
+ 			for (std::size_t c = 0; c < colourComponents; ++c) {
+-				const float value = readComponent(pixel, view.desc.depth, c);
+-				writeComponent(pixel, view.desc.depth, c, value * (1.0f - a) + colour[c] * a);
++				const std::size_t component = view.desc.componentOf(c);
++				const float value = readComponent(pixel, view.desc.depth, component);
++				writeComponent(pixel, view.desc.depth, component, value * (1.0f - a) + colour[c] * a);
+ 			}
+ 		}
+ 	}

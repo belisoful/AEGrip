@@ -1,0 +1,62 @@
+diff --git a/src/gpu/MetalWatermark.cpp b/src/gpu/MetalWatermark.cpp
+--- a/src/gpu/MetalWatermark.cpp
++++ b/src/gpu/MetalWatermark.cpp
+@@ -19,7 +19,7 @@ struct WatermarkParams {
+ 	int rowBytes;
+ 	int components;
+ 	int colourComponents;
+-	int pad;
++	int rowsAscend;
+ 	float colour[4];
+ 	float opacity;
+ 	float pad2[3];
+@@ -35,7 +35,7 @@ struct WatermarkParams {
+     int rowBytes;
+     int components;
+     int colourComponents;
+-    int pad;
++    int rowsAscend;
+     float colour[4];
+     float opacity;
+     float pad2[3];
+@@ -68,7 +68,7 @@ inline void markPixel(device uchar* dst, constant const float* mask, constant Wa
+     if (a <= 0.0f) {
+         return;
+     }
+-    device T* d = (device T*)(dst + (y - p.dstY1) * p.rowBytes) + (x - p.dstX1) * p.components;
++    device T* d = (device T*)(dst + (p.rowsAscend != 0 ? y - p.dstY1 : p.dstY2 - 1 - y) * p.rowBytes) + (x - p.dstX1) * p.components;
+     for (int c = 0; c < p.colourComponents; ++c) {
+         d[c] = fromUnit<T>(toUnit<T>(d[c]) * (1.0f - a) + p.colour[c] * a);
+     }
+@@ -93,12 +93,15 @@ const char* kernelNameFor(BitDepth depth) noexcept
+ 
+ }  // namespace
+ 
+-Error metalWatermark(const GpuImage& image, const RectI& window, Point2D frameSize, Point2D frameOrigin, const Watermark& mark)
++Error metalWatermark(const GpuImage& image, const RectI& window, Point2D frameSize, Point2D frameOrigin, const Watermark& mark, bool rowsAscend)
+ {
+ 	const char* kernel = kernelNameFor(image.desc.depth);
+ 	if (kernel == nullptr || image.handle == nullptr || image.api != GpuApi::Metal) {
+ 		return Error::make(ErrorCode::Format, "The Metal output frame is unusable for a watermark");
+ 	}
++	if (image.desc.componentOf(0) > 2 || image.desc.componentOf(2) > 2) {
++		return Error::make(ErrorCode::Format, "A Metal frame with alpha first cannot take a watermark");
++	}
+ 	const RectI area = window.intersect(image.desc.bounds);
+ 	if (area.empty() || image.desc.components == Components::Alpha || mark.configuration().text.empty()) {
+ 		return Error::none();
+@@ -129,10 +132,11 @@ Error metalWatermark(const GpuImage& image, const RectI& window, Point2D frameSi
+ 	params.rowBytes = static_cast<int>(image.rowBytes);
+ 	params.components = static_cast<int>(componentCount(image.desc.components));
+ 	params.colourComponents = std::min(params.components, 3);
++	params.rowsAscend = rowsAscend ? 1 : 0;
+ 	const WatermarkConfiguration& configuration = mark.configuration();
+-	params.colour[0] = static_cast<float>(configuration.color.r);
+-	params.colour[1] = static_cast<float>(configuration.color.g);
+-	params.colour[2] = static_cast<float>(configuration.color.b);
++	params.colour[image.desc.componentOf(0)] = static_cast<float>(configuration.color.r);
++	params.colour[image.desc.componentOf(1)] = static_cast<float>(configuration.color.g);
++	params.colour[image.desc.componentOf(2)] = static_cast<float>(configuration.color.b);
+ 	params.colour[3] = 0.0f;
+ 	params.opacity = static_cast<float>(std::clamp(configuration.opacity * configuration.color.a, 0.0, 1.0));
+ 

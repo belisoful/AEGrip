@@ -16,6 +16,7 @@
 #include <aegrip/ae/effect/Parameters.hpp>
 #include <aegrip/ae/effect/PixelRect.hpp>
 #include <aegrip/core/Digest.hpp>
+#include <aegrip/core/Path.hpp>
 #include <aegrip/core/Error.hpp>
 #include <aegrip/core/Types.hpp>
 
@@ -31,6 +32,8 @@ AEGRIP_NAMESPACE_BEGIN
 struct RenderInfo {
 	HostTime time;
 	Rational frameRate{24, 1};
+	/*! How long the layer is. 0 where the host does not tell, as in Premiere Pro's GPU filter. */
+	HostTime duration;
 	/*! The part of the output the host wants. */
 	PixelRect requested;
 	/*! The layer's size in the pixels of this render. */
@@ -93,6 +96,14 @@ public:
 	/*! The key of the chosen popup entry. */
 	const std::string& entry(PopupParam popup) const;
 
+	/*! A parameter's value by its disk ID, for code that works on any declaration. */
+	const ParamValue& valueOf(ParameterId id) const;
+	const ParamTable& table() const noexcept { return *params_; }
+
+	/*! The mask a path parameter names, at the frame's time and in this render's pixels, y down. Empty for a
+	    parameter without a mask, and in a host without masks. A tangent is relative to its vertex. */
+	const PathData& path(PathParam path) const;
+
 	/*! The author's sequence data as it was at pre-render. */
 	template <FlatValue T>
 	const T& instanceData() const
@@ -104,6 +115,13 @@ public:
 	const T& kept() const
 	{
 		return *static_cast<const T*>(keptValue(typeKey<T>()));
+	}
+	/*! What `PreRender::keep` stored, or null when it stored nothing of this type. */
+	template <typename T>
+	const T* findKept() const noexcept
+	{
+		const auto found = kept_.find(typeKey<T>());
+		return found == kept_.end() ? nullptr : static_cast<const T*>(found->second.get());
 	}
 
 	const std::vector<LayerCheckout>& layers() const noexcept { return layers_; }
@@ -134,6 +152,7 @@ private:
 	RenderInfo info_;
 	const ParamTable* params_{nullptr};
 	std::map<ParameterId, ParamValue> values_;
+	std::map<ParameterId, PathData> paths_;
 	std::string instanceId_;
 	std::shared_ptr<const FlatType> sequenceType_;
 	std::shared_ptr<const void> sequence_;

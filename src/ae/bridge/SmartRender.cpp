@@ -38,6 +38,7 @@ RenderInfo infoOf(const PF_InData& in, const PF_PreRenderInput& input, bool gpu)
 	RenderInfo info;
 	info.time = HostTime(in.current_time, in.time_scale);
 	info.frameRate = frameRate(in);
+	info.duration = HostTime(in.total_time, in.time_scale);
 	info.requested = fromHost(input.output_request.rect);
 	info.downsample = {ratioOf(in.downsample_x), ratioOf(in.downsample_y)};
 	info.layerWidth = static_cast<int>(std::ceil(static_cast<double>(in.width) * info.downsample.x));
@@ -60,6 +61,7 @@ public:
 		out = checkedOutValue(call_.in, spec, index, time);
 		return Error::none();
 	}
+	Result<PathData> readPath(const ParamSpec&, int index, HostTime time) override { return checkedOutPath(call_.in, index, time); }
 	Result<LayerExtent> checkOut(const LayerCheckout& request, int index) override
 	{
 		// The field and the reserved words come from the host's own request.

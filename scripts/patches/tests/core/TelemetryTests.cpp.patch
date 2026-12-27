@@ -1,0 +1,27 @@
+diff --git a/tests/core/TelemetryTests.cpp b/tests/core/TelemetryTests.cpp
+--- a/tests/core/TelemetryTests.cpp
++++ b/tests/core/TelemetryTests.cpp
+@@ -1,12 +1,13 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/Telemetry.hpp>
++#include <aegrip/adapters/fxgrip/Telemetry.hpp>
+ 
+ #include "FakeServices.hpp"
+ 
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ using namespace aegrip::testing;
+ 
+ namespace {
+@@ -29,7 +30,7 @@ public:
+ EffectManifest manifest()
+ {
+ 	EffectManifest m;
+-	m.identity.ofxId = "com.test.telemetry";
++	m.identity.pluginId = "com.test.telemetry";
+ 	m.identity.uuid = "6B1D7E0C-0000-4000-8000-000000000001";
+ 	m.identity.name = "Telemetry";
+ 	m.parameters.push_back(ParameterSpec::floatParam(1, "gain", "Gain", 1.0, 0, 10));

@@ -1,0 +1,43 @@
+diff --git a/include/aegrip/adapters/fxgrip/Flags.hpp b/include/aegrip/adapters/fxgrip/Flags.hpp
+--- a/include/aegrip/adapters/fxgrip/Flags.hpp
++++ b/include/aegrip/adapters/fxgrip/Flags.hpp
+@@ -6,7 +6,7 @@
+ 	       AEGrip keeps for itself.
+ 
+ 	Introduced in AEGrip 0.1.0. FxGrip packs its app flags into the unused high bits of FxPlug's
+-	flags word. AEGrip keeps the two sets apart: `HostFlags` lowers to OpenFX properties
++	flags word. AEGrip keeps the two sets apart: `HostFlags` lowers to Adobe's parameter flags
+ 	(`Secret`, `Enabled`, `Animates`, `Persistant`, `EvaluateOnChange`, `CanUndo`, `GroupOpen`),
+ 	and `AppFlags` never reaches the host. The configuration strings keep FxGrip's names, so a
+ 	FxGrip parameter record converts without edits.
+@@ -26,12 +26,12 @@ AEGRIP_FXGRIP_NAMESPACE_BEGIN
+ /*! A flag the host acts on. */
+ enum class HostFlag : std::uint32_t {
+ 	NotAnimatable = 1u << 0,          /*!< The parameter holds one value and no keyframes. */
+-	Hidden = 1u << 1,                 /*!< The host hides the parameter (OFX `Secret`). */
+-	Disabled = 1u << 2,               /*!< The host shows the parameter greyed out (OFX `Enabled` = 0). */
+-	Collapsed = 1u << 3,              /*!< A group starts closed (OFX `GroupOpen` = 0). */
+-	DontSave = 1u << 4,               /*!< The value is not persisted (OFX `Persistant` = 0). */
+-	NoEvaluateOnChange = 1u << 5,     /*!< A change does not trigger a render (OFX `EvaluateOnChange` = 0). */
+-	NoUndo = 1u << 6,                 /*!< Changes are not undoable (OFX `CanUndo` = 0). */
++	Hidden = 1u << 1,                 /*!< The host hides the parameter. */
++	Disabled = 1u << 2,               /*!< The host shows the parameter greyed out. */
++	Collapsed = 1u << 3,              /*!< A group starts closed. */
++	DontSave = 1u << 4,               /*!< The value is not persisted. */
++	NoEvaluateOnChange = 1u << 5,     /*!< A change does not trigger a render. */
++	NoUndo = 1u << 6,                 /*!< Changes are not undoable. */
+ 	CustomUI = 1u << 7,               /*!< The parameter vends a custom interact where the host allows one. */
+ 	IgnoreMinMax = 1u << 8,           /*!< Values may pass outside the declared range. */
+ 	UseFullViewWidth = 1u << 11,      /*!< The control spans the inspector width. FxPlug only; kept for the record. */
+@@ -103,9 +103,9 @@ struct ParsedFlags {
+ 	HostFlags host;
+ 	AppFlags app;
+ 	std::vector<std::string> unknown;  /*!< Names that matched neither set. */
+-	/*! FxPlug flag names with no OpenFX counterpart, accepted so an FxGrip configuration ports
++	/*! FxPlug flag names with no Adobe counterpart, accepted so an FxGrip configuration ports
+ 	    unchanged and dropped: `dontdisplay` (Final Cut Pro's dashboard), `curveeditorhidden`
+-	    (Motion's keyframe editor), and `dontremapcolors` (OpenFX defines no colour management
++	    (Motion's keyframe editor), and `dontremapcolors` (Adobe defines no color management
+ 	    of parameter values). Introduced in AEGrip 0.1.0. */
+ 	std::vector<std::string> ignored;
+ };

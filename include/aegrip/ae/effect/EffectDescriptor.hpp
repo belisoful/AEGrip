@@ -11,14 +11,17 @@
 #pragma once
 
 #include <aegrip/core/Error.hpp>
+#include <aegrip/ae/effect/InstanceState.hpp>
 #include <aegrip/core/FlatType.hpp>
 #include <aegrip/core/Types.hpp>
 
 #include <bitset>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
@@ -92,6 +95,8 @@ private:
 	std::bitset<static_cast<std::size_t>(EffectFlag::Count)> bits_;
 };
 
+class EffectFeature;
+
 /*! The declaration an author fills in `Effect::setup`. */
 struct EffectDescriptor {
 	std::string name;           /*!< Shown in the Effects menu. Up to 31 bytes. */
@@ -138,6 +143,20 @@ struct EffectDescriptor {
 		sequenceType = std::make_shared<FlatTypeOf<T>>();
 	}
 	std::shared_ptr<const FlatType> sequenceType;  /*!< Null when the effect keeps none. */
+
+	/*! The keyed data a new effect starts with, for an effect that keeps `kInstanceState`. Nothing keeps
+	    none. */
+	std::optional<InstanceState> state;
+
+	/*! Adds a part that works beside the effect, and gives it back. */
+	template <typename F, typename... Arguments>
+	F& add(Arguments&&... arguments)
+	{
+		auto feature = std::make_shared<F>(std::forward<Arguments>(arguments)...);
+		features.push_back(feature);
+		return *feature;
+	}
+	std::vector<std::shared_ptr<EffectFeature>> features;
 };
 
 /*! What the framework knows about an effect beyond its descriptor. */

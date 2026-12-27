@@ -15,13 +15,18 @@ namespace {
 
 }  // namespace
 
-const Value& RenderSnapshot::plain(ParameterId id) const
+const ParamValue& RenderSnapshot::valueOf(ParameterId id) const
 {
 	const auto found = values_.find(id);
 	if (found == values_.end()) {
 		misuse("the parameter " + std::to_string(id) + " has no value");
 	}
-	return found->second.value;
+	return found->second;
+}
+
+const Value& RenderSnapshot::plain(ParameterId id) const
+{
+	return valueOf(id).value;
 }
 
 const void* RenderSnapshot::arbitrary(ParameterId id, TypeKey key) const
@@ -38,6 +43,15 @@ const std::string& RenderSnapshot::entry(PopupParam popup) const
 {
 	const int index = value(popup);
 	return params_->find(popup.id)->entry(index)->key;
+}
+
+const PathData& RenderSnapshot::path(PathParam path) const
+{
+	const auto found = paths_.find(path.id);
+	if (found == paths_.end()) {
+		misuse("the parameter " + std::to_string(path.id) + " is no path parameter");
+	}
+	return found->second;
 }
 
 const void* RenderSnapshot::sequence(TypeKey key) const

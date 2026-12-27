@@ -1,0 +1,213 @@
+diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
+--- a/src/adapters/fxgrip/Presets.cpp
++++ b/src/adapters/fxgrip/Presets.cpp
+@@ -159,7 +159,7 @@ std::filesystem::path bundleDirectoryFor(const std::filesystem::path& reported)
+ 		return {};
+ 	}
+ 	for (std::filesystem::path p = reported; !p.empty() && p != p.root_path(); p = p.parent_path()) {
+-		if (p.extension() == ".bundle") {
++		if (p.extension() == ".plugin" || p.extension() == ".bundle") {
+ 			return p;
+ 		}
+ 		if (p.parent_path() == p) {
+@@ -238,6 +238,29 @@ std::vector<ChoiceOption> presetMenuOptions(const std::vector<PresetMenuEntry>&
+ 	return out;
+ }
+ 
++std::vector<PresetMenuEntry> presetMenuEntriesOf(const std::vector<ChoiceOption>& options)
++{
++	using Kind = PresetMenuEntry::Kind;
++	std::vector<PresetMenuEntry> out;
++	for (const ChoiceOption& option : options) {
++		PresetMenuEntry entry{Kind::Separator, option.label, {}};
++		const std::size_t mark = option.key.find(':');
++		const std::string_view kind = std::string_view(option.key).substr(0, mark);
++		if (mark != std::string::npos && (kind == "user" || kind == "plugin")) {
++			entry.kind = kind == "user" ? Kind::User : Kind::Plugin;
++			entry.name = option.key.substr(mark + 1);
++		} else if (kind == "default") {
++			entry.kind = Kind::Default;
++		} else if (kind == "reveal") {
++			entry.kind = Kind::Reveal;
++		} else if (kind == "save") {
++			entry.kind = Kind::Save;
++		}
++		out.push_back(std::move(entry));
++	}
++	return out;
++}
++
+ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manifest, const std::filesystem::path& bundlePath, const std::filesystem::path& userSupportDirectory, std::string_view tag)
+ {
+ 	std::vector<Preset> plugin;
+@@ -404,11 +427,15 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
+ 			if (writes.empty()) {
+ 				continue;
+ 			}
+-			keyed.insert(id);
+ 			if (Error e = params.deleteAllKeyframes(id)) {
+-				note(std::move(e));
++				// Adobe gives an effect no way to write a key. The preset's value applies in its place.
++				if (e.code() != ErrorCode::Unsupported) {
++					keyed.insert(id);
++					note(std::move(e));
++				}
+ 				continue;
+ 			}
++			keyed.insert(id);
+ 			for (const auto& [at, value] : writes) {
+ 				note(params.set(id, at, value));
+ 			}
+@@ -537,12 +564,6 @@ Error PresetManager::saveUserPreset(Preset& preset) const
+ 	return Error::none();
+ }
+ 
+-std::unique_ptr<FolderWatch> PresetManager::watchUserPresets(std::string_view tag, std::function<void()> handler) const
+-{
+-	const std::filesystem::path dir = userPresetDirectory(tag);
+-	return dir.empty() ? nullptr : watchFolder(dir, std::move(handler));
+-}
+-
+ namespace {
+ 
+ /*! The row of a recorded selection name, or -1. */
+@@ -594,52 +615,9 @@ bool PresetsExtension::load(EffectHost& host, int index)
+ 		lastIndex_[id] = 0;
+ 	}
+ 	manager_ = std::make_unique<PresetManager>(host, meta_);
+-	watchUserFolders();
+ 	return true;
+ }
+ 
+-void PresetsExtension::watchUserFolders()
+-{
+-	for (const auto& [control, tag] : tags_) {
+-		if (watches_.count(tag) != 0) {
+-			continue;
+-		}
+-		if (std::unique_ptr<FolderWatch> watch = manager_->watchUserPresets(tag, [this]() { stale_ = true; })) {
+-			watches_[tag] = std::move(watch);
+-		}
+-	}
+-}
+-
+-std::vector<PresetMenuEntry> PresetsExtension::shownEntries(ParameterId control) const
+-{
+-	auto it = shown_.find(control);
+-	return it == shown_.end() ? entries(control) : it->second;
+-}
+-
+-void PresetsExtension::refreshMenus()
+-{
+-	HostServices& services = host()->services();
+-	ParameterService& params = services.parameters();
+-	if (services.profile().has(Quirk::NoDynamicChoices) || services.profile().has(Quirk::ChoiceOptionsFrozenAfterDescribe) || !params.canWrite()) {
+-		return;
+-	}
+-	stale_ = false;
+-	for (ParameterId control : controls_) {
+-		std::vector<PresetMenuEntry> list = entries(control);
+-		if (list == shownEntries(control)) {
+-			continue;
+-		}
+-		if (!params.setOptions(control, presetMenuOptions(list)).ok()) {
+-			continue;
+-		}
+-		// The host keeps the index, so the recorded name moves the selection to its new row.
+-		const int row = std::max(0, rowOfSelection(list, selectedName(control)));
+-		params.setCurrent(control, Value(row));
+-		lastIndex_[control] = row;
+-		shown_[control] = std::move(list);
+-	}
+-}
+-
+ void PresetsExtension::handle(Event& event)
+ {
+ 	switch (event.id) {
+@@ -648,10 +626,6 @@ void PresetsExtension::handle(Event& event)
+ 		break;
+ 	case EventId::InstanceChanged:
+ 		onChange(static_cast<const ChangeEvent&>(event));
+-		// The change's index refers to the menu the host showed, so the menus are rebuilt after it.
+-		if (stale_.load()) {
+-			refreshMenus();
+-		}
+ 		break;
+ 	default:
+ 		break;
+@@ -660,8 +634,8 @@ void PresetsExtension::handle(Event& event)
+ 
+ std::vector<PresetMenuEntry> PresetsExtension::entries(ParameterId control) const
+ {
+-	auto it = tags_.find(control);
+-	return it == tags_.end() ? std::vector<PresetMenuEntry>{} : manager_->menuEntries(it->second);
++	const ParameterSpec* spec = host()->services().parameters().spec(control);
++	return spec == nullptr ? std::vector<PresetMenuEntry>{} : presetMenuEntriesOf(spec->options);
+ }
+ 
+ std::string PresetsExtension::tagOf(ParameterId control) const
+@@ -688,29 +662,9 @@ void PresetsExtension::record(ParameterId control, std::string_view name)
+ 
+ void PresetsExtension::restoreSelections()
+ {
+-	ParameterService& params = host()->services().parameters();
++	// The recorded name keeps the selection stable when the menu differs from the last session's.
+ 	for (ParameterId control : controls_) {
+-		const std::string name = selectedName(control);
+-		Value current;
+-		if (!params.getCurrent(control, current).ok()) {
+-			continue;
+-		}
+-		lastIndex_[control] = current.toInt(0);
+-		const std::vector<PresetMenuEntry> list = entries(control);
+-		shown_[control] = list;
+-		if (name.empty()) {
+-			continue;
+-		}
+-		// The host persists a choice by index; the recorded name keeps the selection stable when
+-		// the menu grows or shrinks between sessions.
+-		const int row = rowOfSelection(list, name);
+-		if (row < 0) {
+-			continue;
+-		}
+-		if (row != current.toInt(0) && params.canWrite()) {
+-			params.setCurrent(control, Value(row));
+-		}
+-		lastIndex_[control] = row;
++		lastIndex_[control] = std::max(0, rowOfSelection(entries(control), selectedName(control)));
+ 	}
+ }
+ 
+@@ -730,7 +684,7 @@ void PresetsExtension::select(ParameterId control, int index)
+ {
+ 	HostServices& services = host()->services();
+ 	ParameterService& params = services.parameters();
+-	const std::vector<PresetMenuEntry> list = shownEntries(control);
++	const std::vector<PresetMenuEntry> list = entries(control);
+ 	auto restore = [&]() {
+ 		const int previous = lastIndex_[control];
+ 		if (previous != index) {
+@@ -764,7 +718,6 @@ void PresetsExtension::select(ParameterId control, int index)
+ 		if (!preset) {
+ 			services.log().warning("The preset " + entry.name + " is no longer available");
+ 			restore();
+-			stale_ = true;
+ 			return;
+ 		}
+ 		Preset copy = *preset;
+@@ -791,14 +744,8 @@ void PresetsExtension::select(ParameterId control, int index)
+ 		preset.createdBy = control;
+ 		if (Error e = manager_->saveUserPreset(preset)) {
+ 			services.feedback().message(MessageKind::Error, "aegrip.presets.save", "The preset could not be saved: " + e.message());
+-		} else if (services.profile().has(Quirk::NoDynamicChoices) || services.profile().has(Quirk::ChoiceOptionsFrozenAfterDescribe)) {
+-			services.feedback().message(MessageKind::Message, "aegrip.presets.save", "Saved " + preset.name + ". It is listed after the host restarts.");
+ 		} else {
+-			watchUserFolders();
+-			restore();
+-			stale_ = true;
+-			refreshMenus();
+-			return;
++			services.feedback().message(MessageKind::Message, "aegrip.presets.save", "Saved " + preset.name + ". It is listed after the application restarts.");
+ 		}
+ 		restore();
+ 		return;

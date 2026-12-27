@@ -105,6 +105,22 @@ struct Options {
 	const SuiteTable* suites{nullptr};  /*!< Without a table, the ones of After Effects. */
 };
 
+/*! A mask of the layer, in the layer's full-size pixels. */
+struct Mask {
+	bool open{false};
+	std::vector<PF_PathVertex> vertices;
+};
+
+/*! An effect as a project file keeps it: the sequence data, and the values by their disk IDs. */
+struct Project {
+	struct Saved {
+		PF_ParamDef def{};
+		Bytes arbitrary;
+	};
+	Bytes sequence;
+	std::map<A_long, Saved> values;
+};
+
 class Scene;
 
 /*! A plug-in the host has set up. */
@@ -145,6 +161,10 @@ private:
 	bool isSetUp_{false};
 };
 
+/*! Adobe states a point in the pixels of the render: a frame of half the size halves it. The header says
+    so of every parameter with a width and a height. */
+void scalePoint(PF_ParamDef& def, int downsampleX, int downsampleY) noexcept;
+
 /*! An effect's state that a render reads: parameter values, layers, and sequence data. */
 class Scene {
 public:
@@ -169,6 +189,10 @@ public:
 	/*! The exact colors of the color parameters. */
 	std::map<int, PF_PixelFloat> colors;
 	std::map<int, Picture> layers;
+	/*! The layer's masks by their path ID. */
+	std::map<PF_PathID, Mask> masks;
+	/*! The keyframes of a parameter, in seconds. */
+	std::map<int, std::vector<double>> keys;
 	A_long number{0};  /*!< The applied effect. Its copies have the same one. */
 	PF_Handle sequence{nullptr};
 	PF_Handle flatSequence{nullptr};
@@ -184,12 +208,16 @@ public:
 	AppliedEffect(const Plugin& plugin, Picture layer);
 	/*! Opens a saved effect. */
 	AppliedEffect(const Plugin& plugin, Picture layer, const Bytes& saved);
+	/*! Opens a project. A parameter it lacks starts as Adobe's flag for old projects says. */
+	AppliedEffect(const Plugin& plugin, Picture layer, const Project& project);
 	~AppliedEffect();
 	AppliedEffect(const AppliedEffect&) = delete;
 	AppliedEffect& operator=(const AppliedEffect&) = delete;
 
 	/*! The sequence data as a project file keeps it, without disturbing the effect. */
 	Bytes save();
+	/*! The effect as a project file keeps it. */
+	Project project();
 	/*! The older way to save, which replaces the effect's data. The effect is then set up again. */
 	Bytes flatten();
 	/*! The user changes a parameter. */

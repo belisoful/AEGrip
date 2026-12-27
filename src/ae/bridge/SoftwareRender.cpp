@@ -97,6 +97,7 @@ public:
 		RenderInfo info;
 		info.time = HostTime(in.current_time, in.time_scale);
 		info.frameRate = frameRate(in);
+		info.duration = HostTime(in.total_time, in.time_scale);
 		info.requested = output_.bounds;
 		info.layerWidth = input_.bounds.empty() ? output_.bounds.width() : input_.bounds.width();
 		info.layerHeight = input_.bounds.empty() ? output_.bounds.height() : input_.bounds.height();

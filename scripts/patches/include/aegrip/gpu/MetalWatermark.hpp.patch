@@ -1,0 +1,15 @@
+diff --git a/include/aegrip/gpu/MetalWatermark.hpp b/include/aegrip/gpu/MetalWatermark.hpp
+--- a/include/aegrip/gpu/MetalWatermark.hpp
++++ b/include/aegrip/gpu/MetalWatermark.hpp
+@@ -20,8 +20,9 @@ AEGRIP_NAMESPACE_BEGIN
+ namespace metal {
+ 
+ /*! Blends `mark` over `window` of a Metal `MTLBuffer` frame. `frameSize` and `frameOrigin`
+-    place the mark on the whole frame the window belongs to. */
+-Error metalWatermark(const GpuImage& image, const RectI& window, Point2D frameSize, Point2D frameOrigin, const Watermark& mark);
++    place the mark on the whole frame the window belongs to. `rowsAscend` states whether the first row
++    in memory is the bottom one. An RGBA frame may have the BGRA order. */
++Error metalWatermark(const GpuImage& image, const RectI& window, Point2D frameSize, Point2D frameOrigin, const Watermark& mark, bool rowsAscend = true);
+ 
+ }  // namespace metal
+ 

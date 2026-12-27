@@ -1,0 +1,49 @@
+diff --git a/include/aegrip/adapters/fxgrip/HostServices.hpp b/include/aegrip/adapters/fxgrip/HostServices.hpp
+--- a/include/aegrip/adapters/fxgrip/HostServices.hpp
++++ b/include/aegrip/adapters/fxgrip/HostServices.hpp
+@@ -6,7 +6,7 @@
+ 	       reach the host through.
+ 
+ 	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripEffectHost` plus `FxGripAPIAccessing`
+-	retyped as the neutral interface `Research/Comparison.md` §5.5 proposes. The OFX adapter
++	retyped as the neutral interface `Research/Comparison.md` §5.5 proposes. The adapter
+ 	implements every service over the suites; the mini host and the tests implement them over
+ 	fakes. Each service names the phases in which it is valid, and the adapter checks the phase in
+ 	debug builds.
+@@ -32,10 +32,24 @@
+ 
+ AEGRIP_FXGRIP_NAMESPACE_BEGIN
+ 
++/*! What the host does with an effect while the author's code runs. Introduced in AEGrip 0.1.0. */
++enum class Phase : std::uint8_t {
++	None = 0,
++	CreateInstance,   /*!< A new, opened, or duplicated effect. The host gives no parameters here. */
++	InstanceChanged,  /*!< The user changed a value or clicked a button. The one phase that writes values. */
++	UpdateInterface,  /*!< The host refreshes the Effect Controls panel. The phase that hides and renames. */
++	Interact,         /*!< An event of a control the effect draws. */
++	BuildSnapshot,    /*!< Before a render: every value is read. */
++	Render,
++	Destroy,
++};
++/*! The name of a phase. */
++std::string_view toString(Phase phase) noexcept;
++
+ /*! The plug-in's and the instance's identity. The plug-in identity comes from the manifest,
+     which ends FxGrip's dependency on a private host member. */
+ struct Identity {
+-	std::string pluginId;         /*!< The OFX identifier. */
++	std::string pluginId;         /*!< `EffectIdentity::pluginId`. */
+ 	std::string pluginUuid;       /*!< The manifest UUID. */
+ 	Version pluginVersion;
+ 	std::string instanceId;       /*!< Unique per instance in this process. */
+@@ -97,8 +111,8 @@ public:
+ };
+ 
+ /*! An RAII window for parameter writes outside a host callback: AEGrip's form of FxGrip's
+-    out-of-band access. On OFX it brackets `paramEditBegin`/`paramEditEnd`, so the writes form one
+-    undo step. The destructor closes the window and posts `Flush` when `flush` was requested. */
++    out-of-band access. Adobe's hosts take writes in a click or a change only, and make each one an
++    undo step of its own. The destructor closes the window and posts `Flush` when `flush` was requested. */
+ class EditScope {
+ public:
+ 	EditScope(HostServices& services, std::string_view name, bool flushOnClose = true);

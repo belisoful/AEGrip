@@ -1,0 +1,25 @@
+diff --git a/tests/core/ManifestJsonTests.cpp b/tests/core/ManifestJsonTests.cpp
+--- a/tests/core/ManifestJsonTests.cpp
++++ b/tests/core/ManifestJsonTests.cpp
+@@ -1,10 +1,11 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/ManifestJson.hpp>
++#include <aegrip/adapters/fxgrip/ManifestJson.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ namespace {
+ 
+@@ -35,7 +36,7 @@ TEST(ManifestJson, ParsesTheSample)
+ 	EffectManifest m;
+ 	Error e = parseManifestJson(kSample, m);
+ 	ASSERT_TRUE(e.ok()) << e.describe();
+-	EXPECT_EQ(m.identity.ofxId, "com.example.glow");
++	EXPECT_EQ(m.identity.pluginId, "com.example.glow");
+ 	EXPECT_EQ(m.version, (Version{2, 3, 1}));
+ 	EXPECT_EQ(m.deprecatedMajors, std::vector<unsigned>{1});
+ 	EXPECT_TRUE(m.capabilities.metalRender);

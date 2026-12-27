@@ -1,0 +1,37 @@
+diff --git a/tests/core/ParametersTests.cpp b/tests/core/ParametersTests.cpp
+--- a/tests/core/ParametersTests.cpp
++++ b/tests/core/ParametersTests.cpp
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/Parameters.hpp>
++#include <aegrip/adapters/fxgrip/Parameters.hpp>
+ 
+ #include <aegrip/core/Plist.hpp>
+ 
+@@ -9,6 +9,7 @@
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ using namespace aegrip::testing;
+ 
+ namespace {
+@@ -18,7 +19,7 @@ enum : ParameterId { kGain = 1, kMode = 2, kOn = 3, kCenter = 4, kColor = 5, kTi
+ EffectManifest manifest()
+ {
+ 	EffectManifest m;
+-	m.identity.ofxId = "com.test.params";
++	m.identity.pluginId = "com.test.params";
+ 	m.identity.name = "Params";
+ 	m.parameters.push_back(ParameterSpec::floatParam(kGain, "gain", "Gain", 1.0, 0, 10).withTags({"a"}).withMeta("unit", Value("x")).withResetValue(Value(2.0)));
+ 	m.parameters.push_back(ParameterSpec::menuParam(kMode, "mode", "Mode", {{"soft", "Soft"}, {"hard", "Hard"}}, 1));
+@@ -232,7 +233,7 @@ TEST(Parameters, ACustomDictionaryAnswersTheTypedReadsAndWrites)
+ 	seed.setNumber(0.25);
+ 	seed.setString("label");
+ 	EffectManifest m;
+-	m.identity.ofxId = "com.test.params.custom";
++	m.identity.pluginId = "com.test.params.custom";
+ 	m.identity.name = "Custom";
+ 	ParameterSpec state;
+ 	state.id = kState;

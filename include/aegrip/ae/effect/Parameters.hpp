@@ -123,9 +123,15 @@ struct ParamSpec {
 	ParameterId id{kParameterIdNone};
 	ParamType type{ParamType::FloatSlider};
 	std::string name;
+	/*! A name for code that finds the parameter by text: rules, presets, and the adapters. It is never
+	    shown, and it may be empty. */
+	std::string key;
 	/*! The value a new effect starts with. A point's is a percentage of the layer. A popup's is the
 	    entry's place. Empty for a type without a value and for an arbitrary parameter. */
 	Value defaultValue;
+	/*! The value in a project from before the parameter existed, in the units of `defaultValue`. Without
+	    one, such a project gets the default. */
+	std::optional<ParamValue> oldProjectValue;
 
 	double min{0};
 	double max{100};
@@ -147,6 +153,7 @@ struct ParamSpec {
 	bool collapsed{false};                     /*!< A topic starts closed. */
 	bool hidden{false};                        /*!< Starts hidden. */
 	std::optional<Capability> needs;           /*!< A host without it gets a hidden placeholder. */
+	bool framework{false};                     /*!< A feature declares it, and may use a reserved ID. */
 
 	/*! Whether the effect draws the parameter's control. */
 	bool hasControl() const noexcept { return controlWidth != 0 || controlHeight != 0; }
@@ -159,7 +166,7 @@ struct ParamSpec {
 	    host does not offer. */
 	ParamValue initialValue(Point2D layerSize) const;
 	/*! The place of a popup entry by its key, from 1. 0 when no entry has it. */
-	int entryIndex(std::string_view key) const noexcept;
+	int entryIndex(std::string_view entryKey) const noexcept;
 	/*! The popup entry at a place, or null. */
 	const PopupEntry* entry(int index) const noexcept;
 	/*! The value brought into the parameter's type and range, or an error for a value of another kind.
@@ -180,6 +187,8 @@ public:
 	explicit ParamBuilder(ParamSpec& spec) : spec_(&spec) {}
 	operator Handle() const noexcept { return Handle{spec_->id}; }  // NOLINT(google-explicit-constructor)
 
+	/*! Names the parameter for rules, presets, and the adapters. */
+	ParamBuilder& key(std::string key) { return with([&key](ParamSpec& s) { s.key = std::move(key); }); }
 	/*! A change of the parameter calls `Effect::paramChanged`. */
 	ParamBuilder& notifies() { return with([](ParamSpec& s) { s.notifies = true; }); }
 	/*! The parameter has no keyframes. */
@@ -230,6 +239,12 @@ public:
 	{
 		return with([&value](ParamSpec& s) { s.defaultValue = Value(std::move(value)); });
 	}
+	/*! The value a new effect starts with, in place of the type's own default. */
+	template <typename V>
+	ParamBuilder& defaultValue(V value) requires(Handle::kType == ParamType::Arbitrary && std::same_as<V, typename Handle::ValueType>)
+	{
+		return with([&value](ParamSpec& s) { s.arbitrary = std::make_shared<ArbitraryTypeOf<V>>(std::move(value)); });
+	}
 	ParamBuilder& defaultValue(int value) requires std::same_as<typename Handle::ValueType, double>
 	{
 		return defaultValue(static_cast<double>(value));
@@ -239,6 +254,22 @@ public:
 	ParamBuilder& defaultEntry(std::string_view key) requires std::same_as<Handle, PopupParam>
 	{
 		return with([key](ParamSpec& s) { s.defaultValue = Value(s.entryIndex(key)); });
+	}
+	/*! The value in a project from before the parameter existed, where the default would change the
+	    picture. */
+	template <typename V>
+	ParamBuilder& valueInOldProjects(V value) requires(kPlain && std::same_as<V, typename Handle::ValueType>)
+	{
+		return with([&value](ParamSpec& s) { s.oldProjectValue = ParamValue{Value(std::move(value)), nullptr}; });
+	}
+	template <typename V>
+	ParamBuilder& valueInOldProjects(V value) requires(Handle::kType == ParamType::Arbitrary && std::same_as<V, typename Handle::ValueType>)
+	{
+		return with([&value](ParamSpec& s) { s.oldProjectValue = ParamValue{{}, std::make_shared<const V>(std::move(value))}; });
+	}
+	ParamBuilder& entryInOldProjects(std::string_view key) requires std::same_as<Handle, PopupParam>
+	{
+		return with([key](ParamSpec& s) { s.oldProjectValue = ParamValue{Value(s.entryIndex(key)), nullptr}; });
 	}
 	ParamBuilder& defaultLayer(LayerDefault layer) requires std::same_as<Handle, LayerParam>
 	{
@@ -288,12 +319,17 @@ public:
 	/*! Reserves the ID of a parameter that an earlier release had, so nothing uses it again. */
 	void retired(ParameterId id) { retired_.push_back(id); }
 
+	/*! The declarations so far, in order. A feature edits them in `EffectFeature::paramsDeclared`. */
+	std::deque<ParamSpec>& specs() noexcept { return specs_; }
+
 private:
 	friend class ParamTable;
+	friend class EffectDeclaration;
 	ParamSpec& add(ParamType type, ParameterId id, std::string name);
 	// A builder points at a specification, so the container must not move one.
 	std::deque<ParamSpec> specs_;
 	std::vector<ParameterId> retired_;
+	bool framework_{false};
 };
 
 /*! The checked parameters. Index 0 is the layer the effect is applied to, and the first declared
@@ -309,6 +345,8 @@ public:
 	int hostCount() const noexcept { return static_cast<int>(specs_.size()) + 1; }
 	/*! A parameter by its disk ID, or null. */
 	const ParamSpec* find(ParameterId id) const noexcept;
+	/*! A parameter by its key, or null. */
+	const ParamSpec* findKey(std::string_view key) const noexcept;
 	/*! A parameter by the host's index, or null for the input layer and beyond the end. */
 	const ParamSpec* at(int index) const noexcept;
 	/*! The host's index of a disk ID, or -1. */
@@ -320,6 +358,7 @@ public:
 private:
 	std::deque<ParamSpec> specs_;
 	std::map<ParameterId, int> indexes_;
+	std::map<std::string, int, std::less<>> keys_;
 };
 
 AEGRIP_NAMESPACE_END

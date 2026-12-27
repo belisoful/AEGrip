@@ -1,0 +1,32 @@
+diff --git a/src/adapters/fxgrip/HostServices.cpp b/src/adapters/fxgrip/HostServices.cpp
+--- a/src/adapters/fxgrip/HostServices.cpp
++++ b/src/adapters/fxgrip/HostServices.cpp
+@@ -30,6 +30,28 @@ EditScope::Hooks hooksFor(HostServices& services)
+ 
+ }  // namespace
+ 
++std::string_view toString(Phase phase) noexcept
++{
++	switch (phase) {
++	case Phase::CreateInstance:
++		return "CreateInstance";
++	case Phase::InstanceChanged:
++		return "InstanceChanged";
++	case Phase::UpdateInterface:
++		return "UpdateInterface";
++	case Phase::Interact:
++		return "Interact";
++	case Phase::BuildSnapshot:
++		return "BuildSnapshot";
++	case Phase::Render:
++		return "Render";
++	case Phase::Destroy:
++		return "Destroy";
++	default:
++		return "None";
++	}
++}
++
+ void EditScope::setHooks(HostServices& services, Hooks hooks)
+ {
+ 	std::lock_guard<std::mutex> lock(hooksMutex());

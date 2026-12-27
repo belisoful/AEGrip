@@ -58,6 +58,11 @@ class ArbitraryTypeOf final : public FlatTypeOf<T, ArbitraryType> {
 	};
 
 public:
+	ArbitraryTypeOf() = default;
+	/*! A type whose new values start as `initial`. */
+	explicit ArbitraryTypeOf(T initial) : initial_(std::move(initial)) {}
+
+	std::shared_ptr<void> make() const override { return std::make_shared<T>(initial_); }
 	bool interpolates() const noexcept override { return kInterpolates; }
 	std::shared_ptr<void> interpolate(const void* a, const void* b, double t) const override
 	{
@@ -97,6 +102,9 @@ public:
 			return nullptr;
 		}
 	}
+
+private:
+	T initial_{};
 };
 
 AEGRIP_NAMESPACE_END

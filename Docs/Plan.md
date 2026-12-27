@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-26. Status: in work. Steps 1 to 6 are done. `Layering.md` holds the design.
+Date: 2026-12-27. Status: in work. Steps 1 to 7 are done. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -37,13 +37,14 @@ and one sample.
 | Premiere render | Software in BGRA 8 and 32 float, GPU filter on Metal | YUV frames, DirectX 12, CUDA |
 | User interface | Events, Drawbot kit, one overlay part, one effect control | More parts |
 | Host modules | Hidden streams, clip and sequence facts | Transitions, camera, lights, scripts |
-| Archetypes, features | Those that the adapters need, among them the kernel effect, licensing, versioning, and visibility | Others |
+| Archetypes, features | Those that the adapters need: the kernel effect, licensing, versioning, visibility, About, debug menu, localization, instance tracker | Others |
 | Adapters | FxGrip and OfxGrip | — |
 | Mini host | After Effects and Premiere profiles | DirectX 12 and CUDA frames |
-| Samples | One effect | `AEGrip-Examples` |
+| Samples | One native effect, and one for each adapter | `AEGrip-Examples` |
 
-The sample is a blur with a matte layer. It covers layer requests, a grown rectangle, a kernel on four
-render paths, an arbitrary value, and an overlay part.
+The native sample, Soften, is a blur with a matte layer. It covers layer requests, a grown rectangle, a kernel on four
+render paths, an arbitrary value, and an overlay part. Spotlight is the FxGrip adapter's sample: a manifest, a kernel, a menu with
+target presets, a rule, and a placed image.
 
 ## 4. Steps to 0.1
 
@@ -55,9 +56,9 @@ render paths, an arbitrary value, and an overlay part.
 | 4 | The bridge and the After Effects profile of the mini host. PiPL step. Done 2026-12-26 | After Effects | The sample renders through its real entry point, on several threads |
 | 5 | Premiere's software path and GPU filter, and the Premiere profile. Done 2026-12-26 | Both | The sample's four paths agree within a stated tolerance: 1e-4 for 32-bit float frames, 2e-3 for 16-bit float frames, 0.01 for 8-bit frames |
 | 6 | User interface. Done 2026-12-26 | After Effects | Events and drawing pass in the mini host |
-| 7 | Features the adapters need, and the FxGrip adapter | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
+| 7 | Features the adapters need, and the FxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
 | 8 | The OfxGrip adapter | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
-| 9 | The port matrix. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
+| 9 | The port matrix, with the parts that step 7 left to it (below). Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
 | 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
 
 Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the After Effects SDK's folder from step 4 on. Without
@@ -70,8 +71,18 @@ path, and in Premiere's GPU filter on Metal. This is checked in the mini host.
 After step 6 a circle over the layer sets the sample's radius, and a curve in the Effect Controls panel sets
 its falloff. Events and drawing are checked in the mini host. Nothing has drawn on a real screen yet.
 
-A path parameter is declared, and reading its mask
-follows in step 7 with the path tools.
+After step 7 an effect written in FxGrip's model renders on After Effects' CPU and Metal paths and in Premiere's
+software path. Its presets, tags, meta, labels, migrations, licensing, and buttons work. This is checked in the
+mini host. A render reads the mask of a path parameter.
+
+Step 7 leaves these parts of FxGrip's model to step 9. Step 7's goal needs none of them, and each has a row in `Parity.md`:
+
+- Analysis and object tracking. An analyzer button reports a click, and nothing hands it frames yet.
+- Channel relay, native windows, and inference.
+- The editors for gradients, curves, histograms, and trackers, and overlay parts named by a manifest. A
+  subclass of `ManifestEffect` can add native controls meanwhile.
+- Transform, generator, and transition archetypes, and the component parameters.
+- Space, particles, and simulations.
 
 The matrix of step 9 is `Parity.md`. It grows with each step.
 
@@ -148,4 +159,9 @@ repository of decision 7 exists. Publishing it waits for a yes.
 | Has a field in a native format half the frame's height, and in which pixels are its points? | Half the height. Points are read in whole-frame pixels |
 | Do Premiere's render copies start with empty sequence data, as the SDK's notes say? | They join the shared data |
 | Does Premiere send the command that asks for a flat copy of the sequence data? | It is answered |
+| Does the host save an arbitrary value that equals its default? | The mini host saves every value |
+| Who owns the handle of an arbitrary parameter that an old project lacks? | The parameter's own default, made by the effect |
+| Are the vertices of a mask in full-size layer pixels? | Read so, and scaled by the downsample factors |
+| Does a 3D point follow the downsample factors as a point does? | Assumed |
+| Does a message without the error flag show as plain information after a click? | Assumed |
 | Does every After Effects and Premiere quirk in the registry hold? | Each stays `reported` |

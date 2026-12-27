@@ -1,0 +1,16 @@
+diff --git a/tests/core/FlagsTests.cpp b/tests/core/FlagsTests.cpp
+--- a/tests/core/FlagsTests.cpp
++++ b/tests/core/FlagsTests.cpp
+@@ -1,10 +1,11 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/Flags.hpp>
++#include <aegrip/adapters/fxgrip/Flags.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ TEST(Flags, SetTestClear)
+ {

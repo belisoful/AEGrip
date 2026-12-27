@@ -1,0 +1,16 @@
+diff --git a/tests/core/ExtensionTests.cpp b/tests/core/ExtensionTests.cpp
+--- a/tests/core/ExtensionTests.cpp
++++ b/tests/core/ExtensionTests.cpp
+@@ -1,10 +1,11 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/Extension.hpp>
++#include <aegrip/adapters/fxgrip/Extension.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ namespace {
+ 

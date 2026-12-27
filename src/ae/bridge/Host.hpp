@@ -7,6 +7,7 @@
 #pragma once
 
 #include <aegrip/core/Error.hpp>
+#include <aegrip/ae/host/SystemServices.hpp>
 #include <aegrip/core/Services.hpp>
 #include <aegrip/raw/Premiere.hpp>
 
@@ -33,11 +34,6 @@ inline void require(PF_Err code, const char* function)
 	}
 }
 
-// ---- log --------------------------------------------------------------------------------------------
-
-/*! The system's log. */
-LogService& systemLog() noexcept;
-
 // ---- suites -----------------------------------------------------------------------------------------
 
 struct SuiteName {
@@ -61,6 +57,10 @@ template <>
 inline constexpr SuiteName kSuiteName<PF_AngleParamSuite1>{kPFAngleParamSuite, kPFAngleParamSuiteVersion1};
 template <>
 inline constexpr SuiteName kSuiteName<PF_ParamUtilsSuite3>{kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3};
+template <>
+inline constexpr SuiteName kSuiteName<PF_PathQuerySuite1>{kPFPathQuerySuite, kPFPathQuerySuiteVersion1};
+template <>
+inline constexpr SuiteName kSuiteName<PF_PathDataSuite1>{kPFPathDataSuite, kPFPathDataSuiteVersion1};
 template <>
 inline constexpr SuiteName kSuiteName<PF_EffectSequenceDataSuite1>{kPFEffectSequenceDataSuite, kPFEffectSequenceDataSuiteVersion1};
 template <>

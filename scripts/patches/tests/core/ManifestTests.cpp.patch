@@ -1,0 +1,73 @@
+diff --git a/tests/core/ManifestTests.cpp b/tests/core/ManifestTests.cpp
+--- a/tests/core/ManifestTests.cpp
++++ b/tests/core/ManifestTests.cpp
+@@ -1,17 +1,18 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/Manifest.hpp>
++#include <aegrip/adapters/fxgrip/Manifest.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ namespace {
+ 
+ EffectManifest validManifest()
+ {
+ 	EffectManifest m;
+-	m.identity.ofxId = "com.example.test";
++	m.identity.pluginId = "com.example.test";
+ 	m.identity.name = "Test";
+ 	m.identity.grouping = "Tests";
+ 	m.version = Version{1, 0, 0};
+@@ -31,10 +32,10 @@ TEST(Manifest, ValidManifestPasses)
+ TEST(Manifest, RejectsMissingIdentity)
+ {
+ 	EffectManifest m = validManifest();
+-	m.identity.ofxId.clear();
++	m.identity.pluginId.clear();
+ 	EXPECT_EQ(m.validate().code(), ErrorCode::InvalidManifest);
+ 	m = validManifest();
+-	m.identity.ofxId = "has space";
++	m.identity.pluginId = "has space";
+ 	EXPECT_FALSE(m.validate().ok());
+ 	m = validManifest();
+ 	m.identity.name.clear();
+@@ -260,7 +261,7 @@ TEST(Manifest, ValidatesRulesAndTargetPresets)
+ {
+ 	auto base = []() {
+ 		EffectManifest m;
+-		m.identity.ofxId = "com.example.rules";
++		m.identity.pluginId = "com.example.rules";
+ 		m.identity.name = "Rules";
+ 		m.parameters.push_back(ParameterSpec::menuParam(1, "mode", "Mode", {{"soft", "Soft"}, {"hard", "Hard"}}));
+ 		m.parameters.push_back(ParameterSpec::floatParam(2, "amount", "Amount", 1, 0, 1));
+@@ -390,7 +391,7 @@ TEST(Manifest, ACurvesParameterDeclaresItsChannels)
+ {
+ 	auto withCurves = [](std::vector<CurveChannel> channels) {
+ 		EffectManifest m;
+-		m.identity.ofxId = "com.example.curves";
++		m.identity.pluginId = "com.example.curves";
+ 		m.identity.name = "Curves";
+ 		m.parameters.push_back(ParameterSpec::curvesParam(1, "curves", "Curves", std::move(channels)));
+ 		return m;
+@@ -405,3 +406,17 @@ TEST(Manifest, ACurvesParameterDeclaresItsChannels)
+ 	misplaced.parameters[0].type = ParameterType::String;
+ 	EXPECT_FALSE(misplaced.validate().ok());
+ }
++
++TEST(Manifest, TheMatchNameFitsAdobesHosts)
++{
++	EffectManifest manifest;
++	manifest.identity.pluginId = "org.belisoful.aegrip.a-long-identifier";
++	manifest.identity.name = "Long";
++	EXPECT_EQ(manifest.identity.effectiveMatchName(), manifest.identity.pluginId);
++	EXPECT_EQ(manifest.validate().code(), ErrorCode::InvalidManifest);
++	manifest.identity.matchName = "BELI Long";
++	EXPECT_EQ(manifest.identity.effectiveMatchName(), "BELI Long");
++	EXPECT_TRUE(manifest.validate().ok()) << manifest.validate().describe();
++	manifest.identity.matchName = "BELI L\u00e4nge";
++	EXPECT_EQ(manifest.validate().code(), ErrorCode::InvalidManifest);
++}

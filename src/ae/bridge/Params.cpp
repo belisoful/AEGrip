@@ -4,6 +4,7 @@
 
 #include "ArbitraryData.hpp"
 #include "Fixed.hpp"
+#include "RenderCall.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -141,6 +142,23 @@ PF_ParamDef definitionOf(const PF_InData& in, const ParamSpec& spec, bool offere
 	return def;
 }
 
+/*! A parameter from the host, which goes back on every way out. */
+class CheckedOutParam {
+public:
+	CheckedOutParam(const PF_InData& in, int index, const TimeArguments& at) : in_(in)
+	{
+		require(in.inter.checkout_param(in.effect_ref, index, at.time, at.step, at.scale, &def_), "checkout_param");
+	}
+	~CheckedOutParam() { in_.inter.checkin_param(in_.effect_ref, &def_); }
+	CheckedOutParam(const CheckedOutParam&) = delete;
+	CheckedOutParam& operator=(const CheckedOutParam&) = delete;
+	const PF_ParamDef& def() const noexcept { return def_; }
+
+private:
+	const PF_InData& in_;
+	PF_ParamDef def_{};
+};
+
 std::optional<A_long> fitting(std::int64_t value) noexcept
 {
 	if (value < std::numeric_limits<A_long>::min() || value > std::numeric_limits<A_long>::max()) {
@@ -157,7 +175,11 @@ void addParams(const PF_InData& in, PF_OutData& out, const ParamTable& params, c
 		std::string text;
 		const bool takesControl = profile.supports(Capability::CustomUI) && (spec.type == ParamType::Arbitrary || profile.supports(Capability::CustomUIOnStandardParameters));
 		PF_ParamDef def = definitionOf(in, spec, spec.isOfferedBy(profile), spec.hasControl() && takesControl, text);
-		// The index -1 adds at the end. The host owns the default of an arbitrary parameter from here on.
+		if (spec.oldProjectValue && spec.isOfferedBy(profile)) {
+			def.flags |= PF_ParamFlag_USE_VALUE_FOR_OLD_PROJECTS;
+			setValue(in, spec, *spec.oldProjectValue, def);
+		}
+		// The index -1 adds at the end. The host owns the values of an arbitrary parameter from here on.
 		if (Error error = hostError(in.inter.add_param(in.effect_ref, -1, &def), "add_param")) {
 			throw AEGripException(error.with("parameter", spec.name));
 		}
@@ -270,16 +292,57 @@ TimeArguments timeArguments(const PF_InData& in, HostTime time) noexcept
 
 ParamValue checkedOutValue(const PF_InData& in, const ParamSpec& spec, int index, HostTime time)
 {
+	const CheckedOutParam param(in, index, timeArguments(in, time));
+	return valueOf(in, spec, param.def());
+}
+
+PathData checkedOutPath(const PF_InData& in, int index, HostTime time)
+{
+	const Suite<PF_PathQuerySuite1> masks(in);
+	const Suite<PF_PathDataSuite1> data(in);
+	if (!masks || !data) {
+		return {};
+	}
 	const TimeArguments at = timeArguments(in, time);
-	PF_ParamDef def{};
-	require(in.inter.checkout_param(in.effect_ref, index, at.time, at.step, at.scale, &def), "checkout_param");
-	/*! Gives the parameter back on every way out. */
+	const CheckedOutParam param(in, index, at);
+	const PF_PathID id = param.def().u.path_d.path_id;
+	if (id == PF_PathID_NONE) {
+		return {};
+	}
+	PF_PathOutlinePtr outline = nullptr;
+	require(masks->PF_CheckoutPath(in.effect_ref, id, at.time, at.step, at.scale, &outline), "PF_CheckoutPath");
+	if (outline == nullptr) {
+		// The mask was deleted.
+		return {};
+	}
+	/*! Gives the mask back on every way out. */
 	struct CheckIn {
 		const PF_InData& in;
-		PF_ParamDef& def;
-		~CheckIn() { in.inter.checkin_param(in.effect_ref, &def); }
-	} checkIn{in, def};
-	return valueOf(in, spec, def);
+		const PF_PathQuerySuite1& masks;
+		PF_PathID id;
+		PF_PathOutlinePtr outline;
+		~CheckIn() { masks.PF_CheckinPath(in.effect_ref, id, FALSE, outline); }
+	} checkIn{in, *masks.operator->(), id, outline};
+
+	PF_Boolean open = FALSE;
+	A_long segments = 0;
+	require(data->PF_PathIsOpen(in.effect_ref, outline, &open), "PF_PathIsOpen");
+	require(data->PF_PathNumSegments(in.effect_ref, outline, &segments), "PF_PathNumSegments");
+	// The last vertex of a closed path is its first one again.
+	const A_long count = open != FALSE ? segments + 1 : segments;
+	const Point2D scale{ratioOf(in.downsample_x), ratioOf(in.downsample_y)};
+	std::vector<PathVertex> vertices;
+	for (A_long i = 0; i < count; ++i) {
+		PF_PathVertex vertex{};
+		require(data->PF_PathVertexInfo(in.effect_ref, outline, i, &vertex), "PF_PathVertexInfo");
+		PathVertex out;
+		out.location = {vertex.x * scale.x, vertex.y * scale.y};
+		out.inTangent = {vertex.tan_in_x * scale.x, vertex.tan_in_y * scale.y};
+		out.outTangent = {vertex.tan_out_x * scale.x, vertex.tan_out_y * scale.y};
+		out.style = PathStyle::Bezier;
+		vertices.push_back(out);
+	}
+	return PathData(vertices, open == FALSE);
 }
 
 // ---- CommandParams ----------------------------------------------------------------------------------
@@ -299,6 +362,36 @@ Error CommandParams::write(const ParamSpec& spec, int index, const ParamValue& v
 	setValue(in_, spec, value, def);
 	def.uu.change_flags = PF_ChangeFlag_CHANGED_VALUE;
 	return Error::none();
+}
+
+Error CommandParams::readAt(const ParamSpec& spec, int index, HostTime time, ParamValue& out)
+{
+	out = checkedOutValue(in_, spec, index, time);
+	return Error::none();
+}
+
+Result<std::vector<HostTime>> CommandParams::keyTimes(const ParamSpec& spec, int index)
+{
+	const Suite<PF_ParamUtilsSuite3> suite(in_);
+	if (!suite) {
+		return Error::make(ErrorCode::Unsupported, "The application does not support this request.", "the host does not tell a parameter's keyframes").with("parameter", spec.name);
+	}
+	PF_KeyIndex count = 0;
+	require(suite->PF_GetKeyframeCount(in_.effect_ref, index, &count), "PF_GetKeyframeCount");
+	std::vector<HostTime> times;
+	// A parameter without keyframes answers with a negative number.
+	for (PF_KeyIndex key = 0; key < count; ++key) {
+		A_long time = 0;
+		A_u_long scale = 1;
+		require(suite->PF_KeyIndexToTime(in_.effect_ref, index, key, &time, &scale), "PF_KeyIndexToTime");
+		times.emplace_back(time, scale);
+	}
+	return times;
+}
+
+Rational CommandParams::frameRate() const
+{
+	return bridge::frameRate(in_);
 }
 
 PF_ParamDef& CommandParams::shown(int index)

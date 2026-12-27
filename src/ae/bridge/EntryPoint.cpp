@@ -15,6 +15,7 @@
 #include <aegrip/raw/EntryArguments.hpp>
 #if defined(AEGRIP_HAS_METAL)
 #include <aegrip/gpu/MetalKernelBackend.hpp>
+#include <aegrip/gpu/MetalWatermark.hpp>
 #endif
 
 #include <mutex>
@@ -98,6 +99,9 @@ void registerGpuBackends()
 {
 #if defined(AEGRIP_HAS_METAL)
 	MetalKernelBackend::registerWithEngine();
+	registerGpuWatermark(GpuApi::Metal, [](const GpuImage& image, const RectI& window, Point2D frameSize, const Watermark& mark) {
+		return metal::metalWatermark(image, window, frameSize, {}, mark, false);
+	});
 #endif
 }
 
@@ -208,7 +212,7 @@ std::shared_ptr<const EffectDeclaration> EffectModule::State::declared()
 	if (declaration == nullptr) {
 		declaration = EffectDeclaration::make(make(), problems);
 		for (const Error& problem : problems) {
-			bridge::systemLog().error(problem.describe());
+			systemLog().error(problem.describe());
 		}
 	}
 	if (declaration == nullptr) {
@@ -220,7 +224,7 @@ std::shared_ptr<const EffectDeclaration> EffectModule::State::declared()
 void EffectModule::State::report(PF_OutData* out, const Error& error) const noexcept
 {
 	try {
-		bridge::systemLog().error(error.describe());
+		systemLog().error(error.describe());
 		if (out == nullptr || error.message().empty()) {
 			return;
 		}
@@ -335,7 +339,7 @@ Error EffectModule::State::globalSetup(const raw::EntryArguments& call)
 	call.out->my_version = bridge::packedVersion(declaration->descriptor().version);
 	call.out->out_flags = words.first;
 	call.out->out_flags2 = words.second;
-	bridge::systemLog().info(declaration->descriptor().name + " runs in " + profile.describe());
+	systemLog().info(declaration->descriptor().name + " runs in " + profile.describe());
 	return Error::none();
 }
 
@@ -357,7 +361,7 @@ Instance EffectModule::State::instanceOf(const PF_InData& in) const
 Error EffectModule::State::setUpSequence(Command command, const raw::EntryArguments& call, const bridge::SharedSequence& shared)
 {
 	const PF_InData& in = *call.in;
-	const Effect& effect = declaration->effect();
+	const EffectDeclaration& effect = *declaration;
 	const std::shared_ptr<const FlatType>& type = declaration->descriptor().sequenceType;
 	const auto store = [&](const Instance& instance, bridge::Identity identity, std::optional<bridge::EffectNumber> reference) {
 		const Bytes bytes = bridge::encodeSequence(instance, identity, reference);
@@ -425,7 +429,7 @@ Error EffectModule::State::sequence(Command command, const raw::EntryArguments& 
 			const bool refers = reference && reference == shared.number();
 			// The effect lives on in its other copies.
 			if (refers ? shared.leave() : shared.read() == nullptr) {
-				declaration->effect().sequenceDestroyed(instance);
+				declaration->sequenceDestroyed(instance);
 			}
 		}
 		call.out->sequence_data = nullptr;
@@ -486,10 +490,15 @@ Error EffectModule::State::userChangedParam(const raw::EntryArguments& call)
 		return hostError(PF_Err_INVALID_INDEX, "USER_CHANGED_PARAM");
 	}
 	bridge::CommandParams host(*call.in, call.params, profile, plugin);
-	return editSequence(call, [&](Instance& instance) {
+	const Error error = editSequence(call, [&](Instance& instance) {
 		ParamChange change(spec->id, instance, declaration->params(), host);
-		return declaration->effect().paramChanged(change);
+		return declaration->paramChanged(change);
 	});
+	if (!error && !host.message().empty()) {
+		// Without the error flag the host shows it as plain information.
+		bridge::copyText(host.message(), call.out->return_msg, sizeof call.out->return_msg);
+	}
+	return error;
 }
 
 Error EffectModule::State::updateParamsUI(const raw::EntryArguments& call)
@@ -500,7 +509,7 @@ Error EffectModule::State::updateParamsUI(const raw::EntryArguments& call)
 	bridge::CommandParams host(*call.in, call.params, profile, plugin);
 	ParamAppearance appearance(declaration->params(), host);
 	const Instance instance = instanceOf(*call.in);
-	return declaration->effect().updateParamsUI(appearance, instance);
+	return declaration->updateParamsUI(appearance, instance);
 }
 
 Error EffectModule::State::externalDependencies(const raw::EntryArguments& call)

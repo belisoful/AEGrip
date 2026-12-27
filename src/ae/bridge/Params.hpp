@@ -12,9 +12,12 @@
 #include <aegrip/ae/effect/ParamEdit.hpp>
 #include <aegrip/ae/effect/Parameters.hpp>
 #include <aegrip/ae/host/HostProfile.hpp>
+#include <aegrip/core/Path.hpp>
 
 #include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -40,6 +43,10 @@ TimeArguments timeArguments(const PF_InData& in, HostTime time) noexcept;
 /*! Reads a parameter at a time through a checkout. */
 ParamValue checkedOutValue(const PF_InData& in, const ParamSpec& spec, int index, HostTime time);
 
+/*! The mask a path parameter names at a time, in the pixels of the render, y down. Empty without a mask,
+    and in a host without masks. */
+PathData checkedOutPath(const PF_InData& in, int index, HostTime time);
+
 /*! The parameters of a command on the main thread. Values come from the array the host passes, or
     from checkouts for a command without one. */
 class CommandParams final : public ParamHost {
@@ -56,6 +63,14 @@ public:
 	Error setHidden(const ParamSpec& spec, int index, bool hidden) override;
 	Error setEnabled(const ParamSpec& spec, int index, bool enabled) override;
 	Error setName(const ParamSpec& spec, int index, const std::string& name) override;
+	Error readAt(const ParamSpec& spec, int index, HostTime time, ParamValue& out) override;
+	Result<std::vector<HostTime>> keyTimes(const ParamSpec& spec, int index) override;
+	HostTime currentTime() const override { return HostTime(in_.current_time, in_.time_scale); }
+	Rational frameRate() const override;
+	HostTime duration() const override { return HostTime(in_.total_time, in_.time_scale); }
+	void showMessage(std::string text) override { message_ = std::move(text); }
+	/*! The text to show after the command, or empty. */
+	const std::string& message() const noexcept { return message_; }
 
 private:
 	/*! The definition as this command shows it so far. The host wants a copy, not its own one. */
@@ -68,6 +83,7 @@ private:
 	const HostProfile& profile_;
 	AEGP_PluginID plugin_;
 	std::map<int, PF_ParamDef> shown_;
+	std::string message_;
 };
 
 }  // namespace bridge

@@ -1,0 +1,12 @@
+diff --git a/src/adapters/fxgrip/Telemetry.cpp b/src/adapters/fxgrip/Telemetry.cpp
+--- a/src/adapters/fxgrip/Telemetry.cpp
++++ b/src/adapters/fxgrip/Telemetry.cpp
+@@ -76,7 +76,7 @@ bool TelemetryExtension::load(EffectHost& host, int index)
+ 		return false;
+ 	}
+ 	const EffectManifest& manifest = host.manifest();
+-	uuid_ = manifest.identity.uuid.empty() ? manifest.identity.ofxId : manifest.identity.uuid;
++	uuid_ = manifest.identity.uuid.empty() ? manifest.identity.pluginId : manifest.identity.uuid;
+ 	pluginName_ = manifest.identity.name;
+ 	addCaptureEvent(toString(EventId::FinishSetup));
+ 	addCaptureEvent(toString(EventId::AddedToDocument));

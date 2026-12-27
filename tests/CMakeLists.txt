@@ -19,10 +19,16 @@ add_executable(aegrip_core_tests
   core/CodecTests.cpp
   core/ColorGamutTests.cpp
   core/CurveTests.cpp
+  core/CustomInterpolationTests.cpp
   core/DigestTests.cpp
+  core/DividerTests.cpp
   core/ErrorTests.cpp
   core/FlatTypeTests.cpp
+  core/FolderWatcherTests.cpp
+  core/FontCatalogTests.cpp
+  core/FxFactoryLicensingTests.cpp
   core/GradientTests.cpp
+  core/HistogramTests.cpp
   core/ImageTests.cpp
   core/JsonValueTests.cpp
   core/KernelTests.cpp
@@ -34,22 +40,45 @@ add_executable(aegrip_core_tests
   core/RulesTests.cpp
   core/ServicesTests.cpp
   core/SharedCacheTests.cpp
+  core/SharedFileTests.cpp
+  core/StoreKitLicensingTests.cpp
+  core/StoreKitTransactionTests.cpp
   core/StringTableTests.cpp
   core/TimecodeTests.cpp
   core/Transform2DTests.cpp
   core/TypesTests.cpp
   core/UuidTests.cpp
-  core/ValueTests.cpp)
-target_link_libraries(aegrip_core_tests PRIVATE AEGrip::tools aegrip_test_main nlohmann_json::nlohmann_json)
+  core/ValueDictionaryTests.cpp
+  core/ValueTests.cpp
+  core/WatermarkTests.cpp)
+target_link_libraries(aegrip_core_tests PRIVATE AEGrip::stores AEGrip::tools aegrip_test_main nlohmann_json::nlohmann_json)
 target_include_directories(aegrip_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(aegrip_core_tests PRIVATE AEGRIP_KERNEL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/kernels")
 gtest_discover_tests(aegrip_core_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 
+# FxGrip's model without a host: the parts of the adapter that come from OfxGrip.
+add_executable(aegrip_fxgrip_tests
+  core/EventsTests.cpp
+  core/ExtensionTests.cpp
+  core/FlagsTests.cpp
+  core/ManifestJsonTests.cpp
+  core/ManifestTests.cpp
+  core/MetaManagerTests.cpp
+  core/ParameterExtensionTests.cpp
+  core/ParametersTests.cpp
+  core/PresetTests.cpp
+  core/PresetsTests.cpp
+  core/TelemetryTests.cpp)
+target_link_libraries(aegrip_fxgrip_tests PRIVATE AEGrip::fxgrip aegrip_test_main nlohmann_json::nlohmann_json)
+target_include_directories(aegrip_fxgrip_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+gtest_discover_tests(aegrip_fxgrip_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
+
 add_executable(aegrip_kernel_tests
+  gpu/AlphaConversionTests.cpp
   gpu/KernelColorTests.cpp
   gpu/KernelEngineTests.cpp
   gpu/KernelFormatTests.cpp)
-target_link_libraries(aegrip_kernel_tests PRIVATE aegrip_test_main)
+target_link_libraries(aegrip_kernel_tests PRIVATE AEGrip::kernels aegrip_test_main)
 if(APPLE)
   target_sources(aegrip_kernel_tests PRIVATE gpu/MetalBackendTests.cpp)
   target_link_libraries(aegrip_kernel_tests PRIVATE AEGrip::gpu_metal)
@@ -75,6 +104,12 @@ if(APPLE)
 endif()
 gtest_discover_tests(aegrip_ae_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 
+add_executable(aegrip_features_tests
+  features/FeatureTests.cpp
+  features/SystemServicesTests.cpp)
+target_link_libraries(aegrip_features_tests PRIVATE AEGrip::features aegrip_test_main)
+gtest_discover_tests(aegrip_features_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
+
 # The mini host sends a plug-in the commands of After Effects. It needs Adobe's headers.
 if(TARGET Soften)
   add_library(aegrip_minihost STATIC
@@ -90,13 +125,18 @@ if(TARGET Soften)
 
   add_executable(aegrip_bridge_tests
     bridge/BridgeTests.cpp
+    bridge/FeatureTests.cpp
     bridge/PanelTests.cpp
     bridge/PremiereTests.cpp
-    bridge/SoftenTests.cpp)
-  target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge aegrip_minihost aegrip_test_main)
+    bridge/SoftenTests.cpp
+    bridge/SpotlightTests.cpp
+    bridge/FxGripEffectTests.cpp
+    bridge/FxGripKernelTests.cpp)
+  target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge AEGrip::fxgrip AEGrip::features aegrip_minihost aegrip_test_main)
+  aegrip_add_kernels(TARGET aegrip_bridge_tests KERNELS fixtures/kernels/GripInspect.slang fixtures/kernels/GripTrail.slang)
   target_include_directories(aegrip_bridge_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
-  add_dependencies(aegrip_bridge_tests Soften)
-  target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_BUNDLE="$<TARGET_BUNDLE_DIR:Soften>")
+  add_dependencies(aegrip_bridge_tests Soften Spotlight)
+  target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_BUNDLE="$<TARGET_BUNDLE_DIR:Soften>" AEGRIP_SPOTLIGHT_BUNDLE="$<TARGET_BUNDLE_DIR:Spotlight>")
   gtest_discover_tests(aegrip_bridge_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 endif()
 

@@ -34,16 +34,43 @@ ParamValue ParamReader::read(ParameterId id) const
 	if (Error error = host_.readCurrent(wanted, params_.indexOf(id), out)) {
 		throw AEGripException(error.with("parameter", wanted.name));
 	}
-	if (wanted.type != ParamType::Arbitrary) {
-		Result<Value> accepted = wanted.accept(out.value);
-		if (!accepted.ok()) {
-			throw AEGripException(accepted.error());
-		}
-		out.value = accepted.value();
-	} else if (out.arbitrary == nullptr) {
-		out.arbitrary = wanted.arbitrary->make();
+	return accepted(wanted, std::move(out));
+}
+
+ParamValue ParamReader::readAt(ParameterId id, HostTime time) const
+{
+	const ParamSpec& wanted = spec(id);
+	if (!wanted.isOfferedBy(host_.profile())) {
+		return wanted.initialValue(host_.layerSize());
 	}
-	return out;
+	ParamValue out;
+	if (Error error = host_.readAt(wanted, params_.indexOf(id), time, out)) {
+		throw AEGripException(error.with("parameter", wanted.name));
+	}
+	return accepted(wanted, std::move(out));
+}
+
+ParamValue ParamReader::accepted(const ParamSpec& wanted, ParamValue value) const
+{
+	if (wanted.type != ParamType::Arbitrary) {
+		Result<Value> plain = wanted.accept(value.value);
+		if (!plain.ok()) {
+			throw AEGripException(plain.error());
+		}
+		value.value = plain.value();
+	} else if (value.arbitrary == nullptr) {
+		value.arbitrary = wanted.arbitrary->make();
+	}
+	return value;
+}
+
+Result<std::vector<HostTime>> ParamReader::keyTimes(ParameterId id) const
+{
+	const ParamSpec& wanted = spec(id);
+	if (!wanted.animates || !wanted.hasValue() || !wanted.isOfferedBy(host_.profile())) {
+		return std::vector<HostTime>{};
+	}
+	return host_.keyTimes(wanted, params_.indexOf(id));
 }
 
 std::string ParamReader::entry(PopupParam popup) const

@@ -9,6 +9,7 @@
 */
 #pragma once
 
+#include <aegrip/ae/effect/HostTime.hpp>
 #include <aegrip/ae/effect/Instance.hpp>
 #include <aegrip/ae/effect/Parameters.hpp>
 #include <aegrip/ae/host/HostProfile.hpp>
@@ -17,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -33,6 +35,18 @@ public:
 	virtual Error setHidden(const ParamSpec& spec, int index, bool hidden) = 0;
 	virtual Error setEnabled(const ParamSpec& spec, int index, bool enabled) = 0;
 	virtual Error setName(const ParamSpec& spec, int index, const std::string& name) = 0;
+	/*! Reads the value at a time. */
+	virtual Error readAt(const ParamSpec& spec, int index, HostTime time, ParamValue& out) = 0;
+	/*! The times of the parameter's keyframes, in order. Empty for a parameter without any. */
+	virtual Result<std::vector<HostTime>> keyTimes(const ParamSpec& spec, int index) = 0;
+	/*! The time of the command. */
+	virtual HostTime currentTime() const = 0;
+	/*! The frames per second of the composition or the sequence. */
+	virtual Rational frameRate() const = 0;
+	/*! How long the layer is. */
+	virtual HostTime duration() const = 0;
+	/*! Shows a text to the user after the command. A later text replaces it. */
+	virtual void showMessage(std::string text) = 0;
 };
 
 /*! Reads the parameters' current values. */
@@ -57,9 +71,26 @@ public:
 	std::string entry(PopupParam popup) const;
 	const HostProfile& profile() const noexcept { return host_.profile(); }
 
+	/*! The value of a parameter by its disk ID, for code that works on any declaration. An undeclared ID
+	    throws, here and below. */
+	ParamValue read(ParameterId id) const;
+	/*! The value at a time. */
+	ParamValue readAt(ParameterId id, HostTime time) const;
+	/*! The times of a parameter's keyframes. An error where the host does not tell. */
+	Result<std::vector<HostTime>> keyTimes(ParameterId id) const;
+	/*! The time of the command. */
+	HostTime currentTime() const { return host_.currentTime(); }
+	/*! The frames per second of the composition or the sequence. */
+	Rational frameRate() const { return host_.frameRate(); }
+	/*! How long the layer is. */
+	HostTime duration() const { return host_.duration(); }
+	/*! The size in pixels of the layer the effect is on. */
+	Point2D layerSize() const { return host_.layerSize(); }
+	const ParamTable& table() const noexcept { return params_; }
+
 protected:
 	const ParamSpec& spec(ParameterId id) const;
-	ParamValue read(ParameterId id) const;
+	ParamValue accepted(const ParamSpec& spec, ParamValue value) const;
 	const ParamTable& params_;
 	ParamHost& host_;
 };
@@ -83,9 +114,11 @@ public:
 	}
 	/*! Chooses a popup entry by its key. */
 	Error setEntry(PopupParam popup, std::string_view key);
-
-private:
+	/*! Writes the value of a parameter by its disk ID. */
 	Error write(ParameterId id, ParamValue value);
+	/*! Shows a text to the user after the command. A later text replaces it, and an error does too. Adobe
+	    cuts it at 255 bytes. */
+	void showMessage(std::string text) { host_.showMessage(std::move(text)); }
 };
 
 /*! A user's change of a parameter, or a click on a button. */
@@ -133,7 +166,7 @@ public:
 		return rename(handle.id, name);
 	}
 
-private:
+	/*! The same by a disk ID. */
 	Error hide(ParameterId id, bool hidden);
 	Error enable(ParameterId id, bool enabled);
 	Error rename(ParameterId id, const std::string& name);

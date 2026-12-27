@@ -1,0 +1,12 @@
+diff --git a/include/aegrip/adapters/fxgrip/ParameterExtension.hpp b/include/aegrip/adapters/fxgrip/ParameterExtension.hpp
+--- a/include/aegrip/adapters/fxgrip/ParameterExtension.hpp
++++ b/include/aegrip/adapters/fxgrip/ParameterExtension.hpp
+@@ -6,7 +6,7 @@
+ 
+ 	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripParameterExtension`, with
+ 	`FxGripToggleExtension` and `FxGripCustomExtension`. FxGrip's extension tags its parameter as
+-	the parameter registers. OpenFX declares parameters at describe, before any instance and
++	the parameter registers. Adobe's hosts take parameters at setup, before any instance and
+ 	extension exist, so the declaration comes first:
+ 
+ 	- `declaration()` is the manifest entry, tagged `extension:<name>`. A factory appends it in

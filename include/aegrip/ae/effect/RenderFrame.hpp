@@ -19,6 +19,7 @@
 #include <aegrip/core/Error.hpp>
 #include <aegrip/core/Image.hpp>
 #include <aegrip/core/Services.hpp>
+#include <aegrip/core/Watermark.hpp>
 #include <aegrip/gpu/KernelEngine.hpp>
 
 #include <cstddef>
@@ -96,6 +97,12 @@ private:
 	HostPixels pixels_;
 };
 
+/*! Blends a mark over a GPU frame whose first row is the top one. */
+using GpuWatermark = Error (*)(const GpuImage& image, const RectI& window, Point2D frameSize, const Watermark& mark);
+/*! Registers the function that draws a mark on a kind of device. A library that drives a GPU calls it at
+    its start, before any render. */
+void registerGpuWatermark(GpuApi api, GpuWatermark draw);
+
 /*! The object `Effect::render` works with. Its functions are safe on several threads at once. */
 class RenderFrame {
 public:
@@ -111,6 +118,8 @@ public:
 	}
 	/*! The key of the chosen popup entry. */
 	const std::string& entry(PopupParam popup) const { return snapshot_.entry(popup); }
+	/*! The mask a path parameter names, as `RenderSnapshot::path` gives it. */
+	const PathData& path(PathParam path) const { return snapshot_.path(path); }
 	/*! The author's sequence data as it was at pre-render. */
 	template <FlatValue T>
 	const T& instanceData() const
@@ -133,6 +142,8 @@ public:
 	bool isGpu() const noexcept { return output_.isGpu(); }
 	/*! Whether to stop. `forEachPixel` and a bound kernel ask by themselves. */
 	bool aborted() const { return host_.aborted(); }
+	/*! The threads of this render. */
+	ThreadingService& threading() const { return host_.threading(); }
 
 	/*! Computes every output pixel: `work(x, y)` returns its color. Rows run on several threads. The
 	    result is `Cancelled` when the host stopped the render. */
@@ -162,6 +173,8 @@ public:
 	Error forEachRow(const std::function<void(int left, int y, std::span<PixelF> row)>& work) const;
 	/*! Copies a layer to the output. */
 	Error copy(LayerRequest source) const;
+	/*! Draws a mark over the output, on the CPU or the GPU. It is placed on the layer. */
+	Error draw(const Watermark& mark) const;
 
 	/*! Fills in what a kernel dispatch takes from the frame: the destination, the window, the image
 	    bounds, the scale, the row direction, the threads, and the positional sources in order. */

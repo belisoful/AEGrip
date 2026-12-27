@@ -97,7 +97,7 @@ void checkSpec(const ParamSpec& spec, std::vector<Error>& problems)
 {
 	if (spec.id < 1 || spec.id > kMaxDiskId) {
 		problems.push_back(problem(spec, "the disk ID is not 1 to 9999"));
-	} else if (isReservedParameterId(spec.id)) {
+	} else if (isReservedParameterId(spec.id) && !spec.framework) {
 		problems.push_back(problem(spec, "the disk IDs 9991 to 9999 belong to the framework"));
 	}
 	if (spec.type != ParamType::TopicEnd) {
@@ -107,6 +107,9 @@ void checkSpec(const ParamSpec& spec, std::vector<Error>& problems)
 	}
 	if (!isFinite(spec.defaultValue)) {
 		problems.push_back(problem(spec, "the default is not a finite number"));
+	}
+	if (spec.oldProjectValue && spec.type != ParamType::Arbitrary && !spec.accept(spec.oldProjectValue->value).ok()) {
+		problems.push_back(problem(spec, "the value for old projects is not one the parameter takes"));
 	}
 	if (spec.hasControl() && (spec.controlWidth < 1 || spec.controlHeight < 1 || spec.controlWidth > kMostControlPixels || spec.controlHeight > kMostControlPixels)) {
 		problems.push_back(problem(spec, "the control's size is not 1 to 4096 pixels"));
@@ -180,10 +183,10 @@ bool ParamSpec::hasValue() const noexcept
 	}
 }
 
-int ParamSpec::entryIndex(std::string_view key) const noexcept
+int ParamSpec::entryIndex(std::string_view entryKey) const noexcept
 {
 	for (std::size_t i = 0; i < entries.size(); ++i) {
-		if (!entries[i].isSeparator() && entries[i].key == key) {
+		if (!entries[i].isSeparator() && entries[i].key == entryKey) {
 			return static_cast<int>(i) + 1;
 		}
 	}
@@ -282,6 +285,7 @@ ParamSpec& ParamDeclarations::add(ParamType type, ParameterId id, std::string na
 	spec.type = type;
 	spec.id = id;
 	spec.name = std::move(name);
+	spec.framework = framework_;
 	return spec;
 }
 
@@ -395,6 +399,9 @@ ParamTable ParamTable::build(ParamDeclarations declarations, std::vector<Error>&
 		if (!isNew) {
 			problems.push_back(problem(spec, "the disk ID is used twice").with("other", table.at(other->second)->name));
 		}
+		if (!spec.key.empty() && !table.keys_.emplace(spec.key, index).second) {
+			problems.push_back(problem(spec, "the key " + spec.key + " is used twice"));
+		}
 	}
 	return table;
 }
@@ -402,6 +409,12 @@ ParamTable ParamTable::build(ParamDeclarations declarations, std::vector<Error>&
 const ParamSpec* ParamTable::find(ParameterId id) const noexcept
 {
 	return at(indexOf(id));
+}
+
+const ParamSpec* ParamTable::findKey(std::string_view key) const noexcept
+{
+	const auto found = keys_.find(key);
+	return found == keys_.end() ? nullptr : at(found->second);
 }
 
 const ParamSpec* ParamTable::at(int index) const noexcept

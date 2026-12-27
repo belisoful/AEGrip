@@ -1,0 +1,20 @@
+diff --git a/include/aegrip/adapters/fxgrip/Events.hpp b/include/aegrip/adapters/fxgrip/Events.hpp
+--- a/include/aegrip/adapters/fxgrip/Events.hpp
++++ b/include/aegrip/adapters/fxgrip/Events.hpp
+@@ -32,13 +32,11 @@
+ #include <string>
+ #include <vector>
+ 
+-AEGRIP_NAMESPACE_BEGIN
+-class RenderSnapshotBuilder;
+-AEGRIP_NAMESPACE_END
+-
+ AEGRIP_FXGRIP_NAMESPACE_BEGIN
+ 
+-/*! The closed set of events. Lifecycle events follow the OpenFX action order; API events wrap
++class RenderSnapshotBuilder;
++
++/*! The closed set of events. Lifecycle events follow the order of the host's commands; API events wrap
+     parameter traffic. */
+ enum class EventId : std::uint8_t {
+ 	Load = 0,

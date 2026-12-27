@@ -1,0 +1,14 @@
+diff --git a/src/adapters/fxgrip/Regression.cpp b/src/adapters/fxgrip/Regression.cpp
+--- a/src/adapters/fxgrip/Regression.cpp
++++ b/src/adapters/fxgrip/Regression.cpp
+@@ -37,8 +37,8 @@ std::vector<RegressionReport> checkManifest(const EffectManifest& manifest)
+ 	if (manifest.version.major == 0) {
+ 		report("version", LogLevel::Warning, "The effect's major version is 0; hosts key plug-ins by major version.");
+ 	}
+-	if (manifest.identity.ofxId.find('.') == std::string::npos) {
+-		report("identifier", LogLevel::Warning, "The OFX identifier is not reverse-DNS: " + manifest.identity.ofxId);
++	if (manifest.identity.pluginId.find('.') == std::string::npos) {
++		report("identifier", LogLevel::Warning, "The plug-in identifier is not reverse-DNS: " + manifest.identity.pluginId);
+ 	}
+ 	for (const ParameterSpec& spec : manifest.flattenedParameters()) {
+ 		if (spec.label.empty() && spec.type != ParameterType::Divider) {

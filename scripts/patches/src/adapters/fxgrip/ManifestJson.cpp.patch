@@ -1,0 +1,26 @@
+diff --git a/src/adapters/fxgrip/ManifestJson.cpp b/src/adapters/fxgrip/ManifestJson.cpp
+--- a/src/adapters/fxgrip/ManifestJson.cpp
++++ b/src/adapters/fxgrip/ManifestJson.cpp
+@@ -510,7 +510,9 @@ Error parseManifestJson(std::string_view json, EffectManifest& out)
+ 		if (!e.is_object()) {
+ 			return fail("$.effect", "expected an object");
+ 		}
+-		m.identity.ofxId = e.value("ofxId", "");
++		// A manifest shared with OfxGrip names the identifier `ofxId`.
++		m.identity.pluginId = e.value("pluginId", e.value("ofxId", ""));
++		m.identity.matchName = e.value("matchName", "");
+ 		m.identity.uuid = e.value("uuid", "");
+ 		m.identity.name = e.value("name", "");
+ 		m.identity.shortName = e.value("shortName", "");
+@@ -800,7 +802,10 @@ std::string writeManifestJson(const EffectManifest& m)
+ 	Json root;
+ 	root["schemaVersion"] = m.schemaVersion;
+ 	Json effect;
+-	effect["ofxId"] = m.identity.ofxId;
++	effect["pluginId"] = m.identity.pluginId;
++	if (!m.identity.matchName.empty()) {
++		effect["matchName"] = m.identity.matchName;
++	}
+ 	effect["uuid"] = m.identity.uuid;
+ 	effect["name"] = m.identity.name;
+ 	if (!m.identity.shortName.empty()) {

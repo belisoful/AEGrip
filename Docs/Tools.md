@@ -27,6 +27,10 @@ Metal cases of OfxGrip's tests of the same names.
 
 `src/core/Services.cpp` is not taken. It holds only the names of OpenFX's action phases.
 
+The parts of the FxGrip adapter that name no host are units of the same list: the manifest, its JSON form, the
+events, the extensions, tags and meta, presets, and parameters. Their patches replace OpenFX's phases, clips, and
+documentation with Adobe's.
+
 ## Offered to FxGrip and OfxGrip
 
 The sessions that own those repositories make the change there.
@@ -40,6 +44,9 @@ The sessions that own those repositories make the change there.
 | BGRA GPU frames, with the reorder joined to the color conversion | Patch of `KernelEngine` | — | Open |
 | Fix: `writeComponent` stores a NaN as 0 in an integer depth. The result was undefined | Patch of `Image` | — | Open |
 | Fix: the Metal backend refuses a row length that is no whole number of pixels. Metal copied such a frame with wrong pixels and no error | Patch of `MetalKernelBackend` | To be checked | Open |
+| `AlphaConversion`: straight frames to premultiplied 32-bit float and back, on the CPU and on a GPU | `gpu/AlphaConversion`, `kernels/GripAlphaConvert.slang` | Open | Open |
+| Fix: a watermark reads the channel order of the frame. It colored BGRA and ARGB frames wrongly | Patches of `Watermark` and `MetalWatermark` | — | Open |
+| A watermark on GPU frames whose first row is the top one | Patch of `MetalWatermark` | — | Open |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
 
 ## Found in FxGrip only

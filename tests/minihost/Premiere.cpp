@@ -656,6 +656,7 @@ Rendered render(const Scene& copy, const FrameSettings& settings)
 	std::vector<PF_ParamDef*> pointers;
 	for (std::size_t i = 0; i < values.size(); ++i) {
 		copy.valueAt(static_cast<int>(i), seconds, values[i]);
+		scalePoint(values[i], settings.downsample, settings.downsample);
 		pointers.push_back(&values[i]);
 		context.definitions[&values[i]] = static_cast<int>(i);
 	}

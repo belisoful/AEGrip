@@ -35,11 +35,8 @@ Result<std::shared_ptr<const RenderSnapshot>> PreRender::run(const EffectDeclara
 	if (Error error = pre.readAll()) {
 		return error;
 	}
-	if (Error error = declaration.effect().preRender(pre)) {
+	if (Error error = declaration.preRender(pre)) {
 		return error;
-	}
-	if (!pre.hasResult_) {
-		misuse("preRender stated no output. Call resultFrom or setResult");
 	}
 	return std::shared_ptr<const RenderSnapshot>(std::move(pre.snapshot_));
 }
@@ -47,6 +44,13 @@ Result<std::shared_ptr<const RenderSnapshot>> PreRender::run(const EffectDeclara
 Error PreRender::readAll()
 {
 	for (const ParamSpec& spec : declaration_.params().specs()) {
+		if (spec.type == ParamType::Path) {
+			Result<PathData> path = spec.isOfferedBy(profile()) ? host_.readPath(spec, declaration_.params().indexOf(spec.id), info().time) : PathData{};
+			if (!path.ok()) {
+				return Error(path.error()).with("parameter", spec.name);
+			}
+			snapshot_->paths_[spec.id] = std::move(path.value());
+		}
 		if (!spec.hasValue()) {
 			continue;
 		}
@@ -83,6 +87,30 @@ ParamValue PreRender::read(ParameterId id, HostTime time)
 	}
 	out.value = std::move(accepted.value());
 	return out;
+}
+
+Error PreRender::replaceValue(ParameterId id, ParamValue value)
+{
+	const ParamSpec* spec = declaration_.params().find(id);
+	if (spec == nullptr || !spec->hasValue()) {
+		misuse("the parameter " + std::to_string(id) + " is not declared or has no value");
+	}
+	if (spec->type != ParamType::Arbitrary) {
+		Result<Value> accepted = spec->accept(value.value);
+		if (!accepted.ok()) {
+			return accepted.error();
+		}
+		value.value = std::move(accepted.value());
+	}
+	snapshot_->values_[id] = std::move(value);
+	return Error::none();
+}
+
+void PreRender::requireResult() const
+{
+	if (!hasResult_) {
+		misuse("preRender stated no output. Call resultFrom or setResult");
+	}
 }
 
 void PreRender::requireOtherTimes(HostTime time) const

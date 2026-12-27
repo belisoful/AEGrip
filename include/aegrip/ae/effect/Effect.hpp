@@ -155,11 +155,24 @@ public:
 	const ParamTable& params() const noexcept { return params_; }
 	/*! The flags the resource and the running effect both state. */
 	EffectFlags flags() const noexcept;
-	/*! Calls `Effect::teardown`. The framework calls this once, when no other command runs. */
-	void tearDown() const { effect_->teardown(); }
+
+	/*! The hooks of the effect and of its features, in the order `EffectFeature.hpp` states. The framework
+	    calls these in place of the effect's own ones. */
+	Error sequenceCreated(Instance& instance) const;
+	Error sequenceRestored(Instance& instance) const;
+	void sequenceDestroyed(const Instance& instance) const;
+	Error paramChanged(ParamChange& change) const;
+	Error updateParamsUI(ParamAppearance& params, const Instance& instance) const;
+	Error preRender(PreRender& pre) const;
+	Error render(const RenderFrame& frame) const;
+	/*! Calls `teardown`. The framework calls this once, when no other command runs. */
+	void tearDown() const;
 
 private:
 	EffectDeclaration() = default;
+	/*! Runs a hook of every feature until one fails. */
+	template <typename Hook>
+	Error eachFeature(const Hook& hook) const;
 	std::unique_ptr<Effect> effect_;
 	EffectDescriptor descriptor_;
 	ParamTable params_;

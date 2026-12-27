@@ -26,10 +26,15 @@ add_library(aegrip_tools STATIC
   core/Codec.cpp
   core/ColorGamut.cpp
   core/Curve.cpp
+  core/CustomInterpolation.cpp
   core/Digest.cpp
+  core/Divider.cpp
   core/Error.cpp
   core/FlatType.cpp
+  core/FolderWatcher.cpp
+  core/FontCatalog.cpp
   core/Gradient.cpp
+  core/Histogram.cpp
   core/Image.cpp
   core/JsonValue.cpp
   core/KernelCatalog.cpp
@@ -38,6 +43,8 @@ add_library(aegrip_tools STATIC
   core/KernelMetadata.cpp
   core/KernelTile.cpp
   core/KernelValues.cpp
+  core/LicensingProviders.cpp
+  core/LicensingSeam.cpp
   core/Overlay.cpp
   core/OverlayPath.cpp
   core/OverlayPoint.cpp
@@ -46,12 +53,15 @@ add_library(aegrip_tools STATIC
   core/Plist.cpp
   core/Rules.cpp
   core/SharedCache.cpp
+  core/SharedFile.cpp
   core/StringTable.cpp
   core/Timecode.cpp
   core/Transform2D.cpp
   core/Types.cpp
   core/Uuid.cpp
-  core/Value.cpp)
+  core/Value.cpp
+  core/ValueDictionary.cpp
+  core/Watermark.cpp)
 add_library(AEGrip::tools ALIAS aegrip_tools)
 add_dependencies(aegrip_tools aegrip_layers)
 target_include_directories(aegrip_tools PUBLIC "${PROJECT_SOURCE_DIR}/include")
@@ -60,12 +70,29 @@ target_compile_features(aegrip_tools PUBLIC cxx_std_20)
 find_package(Threads REQUIRED)
 target_link_libraries(aegrip_tools PUBLIC Threads::Threads)
 if(APPLE)
-  target_link_libraries(aegrip_tools PUBLIC "-framework CoreFoundation")
+  target_link_libraries(aegrip_tools PUBLIC "-framework CoreFoundation" "-framework CoreServices" "-framework CoreText")
+endif()
+
+# ---- aegrip_stores: the store providers and their registration (D-010) -------------------------------
+
+add_library(aegrip_stores STATIC
+  core/FxFactoryLicensing.cpp
+  core/StoreKitLicensing.cpp
+  core/StoreKitTransaction.cpp
+  core/StoreProviders.cpp)
+add_library(AEGrip::stores ALIAS aegrip_stores)
+target_link_libraries(aegrip_stores PUBLIC AEGrip::tools PRIVATE nlohmann_json::nlohmann_json)
+if(APPLE)
+  set(_store_mac_sources mac/FxFactoryRuntime.mm mac/StoreKitLauncher.mm mac/StoreKitSignature.mm)
+  target_sources(aegrip_stores PRIVATE ${_store_mac_sources})
+  set_source_files_properties(${_store_mac_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(aegrip_stores PUBLIC "-framework Foundation" "-framework AppKit" "-framework Security")
 endif()
 
 # ---- aegrip_kernels: the kernel engine and the CPU backend over the Slang C++ prelude ---------------
 
 add_library(aegrip_kernels STATIC
+  gpu/AlphaConversion.cpp
   gpu/CpuKernelBackend.cpp
   gpu/KernelBuilds.cpp
   gpu/KernelColor.cpp
@@ -76,6 +103,8 @@ target_link_libraries(aegrip_kernels PUBLIC AEGrip::tools)
 target_include_directories(aegrip_kernels SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/slang-prelude")
 # The conversion of color and channel order that the engine runs around a kernel.
 aegrip_add_kernels(TARGET aegrip_kernels KERNELS "${PROJECT_SOURCE_DIR}/kernels/GripColorConvert.slang" ENTRY gripColorConvert)
+# The change between straight and premultiplied color that an adapter runs around a render.
+aegrip_add_kernels(TARGET aegrip_kernels KERNELS "${PROJECT_SOURCE_DIR}/kernels/GripAlphaConvert.slang" ENTRY gripAlphaConvert)
 
 # ---- aegrip_gpu_metal: the Metal backend over metal-cpp ----------------------------------------------
 # One static library holds metal-cpp's implementation, so a binary links it once.
@@ -89,7 +118,8 @@ if(APPLE)
   add_library(aegrip_gpu_metal STATIC
     gpu/MetalBackend.cpp
     gpu/MetalCppImpl.cpp
-    gpu/MetalKernelBackend.cpp)
+    gpu/MetalKernelBackend.cpp
+    gpu/MetalWatermark.cpp)
   add_library(AEGrip::gpu_metal ALIAS aegrip_gpu_metal)
   target_link_libraries(aegrip_gpu_metal PUBLIC AEGrip::kernels PRIVATE AEGrip::metal_cpp)
   target_compile_definitions(aegrip_gpu_metal PUBLIC AEGRIP_HAS_METAL=1)
@@ -104,6 +134,7 @@ add_library(aegrip_ae STATIC
   ae/effect/FrameKernel.cpp
   ae/effect/HostTime.cpp
   ae/effect/Instance.cpp
+  ae/effect/InstanceState.cpp
   ae/effect/ParamEdit.cpp
   ae/effect/Parameters.cpp
   ae/effect/PreRender.cpp
@@ -111,10 +142,25 @@ add_library(aegrip_ae STATIC
   ae/effect/RenderSnapshot.cpp
   ae/host/HostProfile.cpp
   ae/host/Quirks.cpp
+  ae/host/SystemServices.cpp
   ae/ui/ControlSession.cpp
   ae/ui/EffectControl.cpp)
 add_library(AEGrip::ae ALIAS aegrip_ae)
 target_link_libraries(aegrip_ae PUBLIC AEGrip::kernels)
+
+# ---- aegrip_features: the parts that work beside an effect --------------------------------------------
+
+add_library(aegrip_features STATIC
+  ae/features/About.cpp
+  ae/features/Debug.cpp
+  ae/features/InstanceTracker.cpp
+  ae/features/Licensing.cpp
+  ae/features/Localization.cpp
+  ae/features/MenuFeature.cpp
+  ae/features/Versioning.cpp
+  ae/features/Visibility.cpp)
+add_library(AEGrip::features ALIAS aegrip_features)
+target_link_libraries(aegrip_features PUBLIC AEGrip::ae AEGrip::stores)
 
 # ---- aegrip_bridge: Adobe's entry point. The one library that includes Adobe's headers ---------------
 
@@ -139,3 +185,29 @@ if(TARGET AEGrip::ae_sdk)
     target_link_libraries(aegrip_bridge PUBLIC AEGrip::gpu_metal)
   endif()
 endif()
+
+# ---- aegrip_fxgrip: FxGrip's model on the native API (Docs/Layering.md, section 5) ---------------------
+
+add_library(aegrip_fxgrip STATIC
+  adapters/fxgrip/AdobeServices.cpp
+  adapters/fxgrip/Effect.cpp
+  adapters/fxgrip/Events.cpp
+  adapters/fxgrip/Extension.cpp
+  adapters/fxgrip/Flags.cpp
+  adapters/fxgrip/HostServices.cpp
+  adapters/fxgrip/KernelEffect.cpp
+  adapters/fxgrip/KernelManifest.cpp
+  adapters/fxgrip/Lowering.cpp
+  adapters/fxgrip/Manifest.cpp
+  adapters/fxgrip/ManifestJson.cpp
+  adapters/fxgrip/MetaExtension.cpp
+  adapters/fxgrip/MetaManager.cpp
+  adapters/fxgrip/ParameterExtension.cpp
+  adapters/fxgrip/Parameters.cpp
+  adapters/fxgrip/Preset.cpp
+  adapters/fxgrip/Presets.cpp
+  adapters/fxgrip/Regression.cpp
+  adapters/fxgrip/RenderSnapshot.cpp
+  adapters/fxgrip/Telemetry.cpp)
+add_library(AEGrip::fxgrip ALIAS aegrip_fxgrip)
+target_link_libraries(aegrip_fxgrip PUBLIC AEGrip::features AEGrip::ae PRIVATE nlohmann_json::nlohmann_json)

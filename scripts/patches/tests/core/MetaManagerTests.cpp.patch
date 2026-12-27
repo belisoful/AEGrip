@@ -1,0 +1,18 @@
+diff --git a/tests/core/MetaManagerTests.cpp b/tests/core/MetaManagerTests.cpp
+--- a/tests/core/MetaManagerTests.cpp
++++ b/tests/core/MetaManagerTests.cpp
+@@ -1,12 +1,13 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/MetaManager.hpp>
++#include <aegrip/adapters/fxgrip/MetaManager.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+ #include <thread>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ TEST(MetaManager, RecordsTagsAndTheReverseIndex)
+ {

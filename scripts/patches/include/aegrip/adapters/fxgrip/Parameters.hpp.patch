@@ -1,0 +1,16 @@
+diff --git a/include/aegrip/adapters/fxgrip/Parameters.hpp b/include/aegrip/adapters/fxgrip/Parameters.hpp
+--- a/include/aegrip/adapters/fxgrip/Parameters.hpp
++++ b/include/aegrip/adapters/fxgrip/Parameters.hpp
+@@ -6,9 +6,9 @@
+ 	       service, grouped into a tree, looked up by ID or key.
+ 
+ 	Introduced in AEGrip 0.1.0. This is FxGrip's parameter model (`FxGripParameterBase`, the
+-	typed classes, groups, and the effect's subscripts) without the per-kind class hierarchy: OFX
+-	answers a parameter's type, flags, and options itself, so one class with typed accessors
+-	covers every kind. A parameter reads and writes through `ParameterService`, so every access
++	typed classes, groups, and the effect's subscripts) without the per-kind class hierarchy: the
++	record holds a parameter's type, flags, and options, so one class with typed accessors covers
++	every kind. A parameter reads and writes through `ParameterService`, so every access
+ 	posts the API-traffic events; tags and meta read through the instance's `MetaManager` when
+ 	one is loaded and fall back to the manifest record otherwise.
+ */

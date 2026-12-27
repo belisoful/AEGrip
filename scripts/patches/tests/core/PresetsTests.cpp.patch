@@ -1,0 +1,219 @@
+diff --git a/tests/core/PresetsTests.cpp b/tests/core/PresetsTests.cpp
+--- a/tests/core/PresetsTests.cpp
++++ b/tests/core/PresetsTests.cpp
+@@ -2,8 +2,8 @@
+ // Copyright © 2026 Belisoful
+ // The preset service and the presets control over the fake services: capture, apply inside the
+ // tag boundary, listing from the manifest, the bundle, and the user folder, and the menu rows.
+-#include <aegrip/core/MetaExtension.hpp>
+-#include <aegrip/core/Presets.hpp>
++#include <aegrip/adapters/fxgrip/MetaExtension.hpp>
++#include <aegrip/adapters/fxgrip/Presets.hpp>
+ 
+ #include "FakeServices.hpp"
+ 
+@@ -11,12 +11,11 @@
+ 
+ #include <gtest/gtest.h>
+ 
+-#include <chrono>
+ #include <filesystem>
+ #include <fstream>
+-#include <thread>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ using namespace aegrip::testing;
+ 
+ namespace {
+@@ -36,7 +35,7 @@ std::filesystem::path freshDirectory(const char* name)
+ EffectManifest manifest()
+ {
+ 	EffectManifest m;
+-	m.identity.ofxId = "com.test.presets";
++	m.identity.pluginId = "com.test.presets";
+ 	m.identity.uuid = "11111111-2222-4333-8444-555555555555";
+ 	m.identity.name = "Presets";
+ 	m.identity.author = "Belisoful";
+@@ -169,11 +168,11 @@ TEST(Presets, ResolvesManifestPresetsAndCoercesValues)
+ TEST(Presets, BundleDirectoriesAndFileListings)
+ {
+ 	EXPECT_TRUE(bundleDirectoryFor({}).empty());
+-	EXPECT_EQ(bundleDirectoryFor("/Library/OFX/Plugins/X.ofx.bundle/Contents/MacOS/X.ofx"), std::filesystem::path("/Library/OFX/Plugins/X.ofx.bundle"));
+-	EXPECT_EQ(bundleDirectoryFor("/Library/OFX/Plugins/X.ofx.bundle"), std::filesystem::path("/Library/OFX/Plugins/X.ofx.bundle"));
++	EXPECT_EQ(bundleDirectoryFor("/Library/Plug-ins/X.plugin/Contents/MacOS/X"), std::filesystem::path("/Library/Plug-ins/X.plugin"));
++	EXPECT_EQ(bundleDirectoryFor("/Library/Plug-ins/X.plugin"), std::filesystem::path("/Library/Plug-ins/X.plugin"));
+ 	const std::filesystem::path dir = freshDirectory("bundle");
+ 	EXPECT_EQ(bundleDirectoryFor(dir), dir);
+-	EXPECT_EQ(bundleDirectoryFor(dir / "plugin.ofx"), dir);
++	EXPECT_EQ(bundleDirectoryFor(dir / "plugin"), dir);
+ 
+ 	const std::filesystem::path presets = dir / "Contents" / "Resources" / "Presets" / "look";
+ 	std::filesystem::create_directories(presets);
+@@ -362,6 +361,19 @@ TEST(Presets, CapturesKeyframesFromTheEffectStart)
+ 	EXPECT_EQ(animated.frameRate, 24.0);
+ }
+ 
++TEST(Presets, AppliesTheValueWhereTheHostTakesNoKeyframes)
++{
++	FakeEffectHost host(manifest());
++	PresetManager presets(host, nullptr);
++	host.params().keysWritable = false;
++	Preset p;
++	p.tag = "look";
++	p.values[kAmount] = Value(0.9);
++	p.keyframes[kAmount] = {{0, Value(0.2)}, {24, Value(0.8)}};
++	ASSERT_TRUE(presets.apply(p, {}, Time{4}).ok());
++	EXPECT_EQ(host.params().valueRef(kAmount), Value(0.9));
++}
++
+ TEST(Presets, AppliesKeyframesInPlaceOfTheParameterKeys)
+ {
+ 	FakeEffectHost host(manifest());
+@@ -420,13 +432,13 @@ TEST(Presets, AppliesKeyframesInPlaceOfTheParameterKeys)
+ 
+ TEST(Presets, ListsManifestBundleAndUserPresetsAndSavesUserFiles)
+ {
+-	const std::filesystem::path bundle = freshDirectory("Plugin.ofx.bundle");
++	const std::filesystem::path bundle = freshDirectory("Preset.plugin");
+ 	const std::filesystem::path support = freshDirectory("list-support");
+ 	std::filesystem::create_directories(bundle / "Contents" / "Resources" / "Presets" / "look");
+ 	writePreset(bundle / "Contents" / "Resources" / "Presets" / "look", "Bundled", 0.3);
+ 	writePreset(bundle / "Contents" / "Resources" / "Presets" / "look", "Warm", 0.33);  // shadowed by neither: same name as the manifest's
+ 	FakeEffectHost host(manifest());
+-	host.fakes().ident.bundlePath = bundle / "Contents" / "MacOS" / "plugin.ofx";
++	host.fakes().ident.bundlePath = bundle / "Contents" / "MacOS" / "plugin";
+ 	host.fakes().pathService.support = support;
+ 	PresetManager presets(host, nullptr);
+ 	EXPECT_EQ(presets.bundlePresetDirectory("look"), bundle / "Contents" / "Resources" / "Presets" / "look");
+@@ -466,55 +478,14 @@ TEST(Presets, ListsManifestBundleAndUserPresetsAndSavesUserFiles)
+ 	(void)entries;
+ }
+ 
+-TEST(PresetsExtension, AFileAddedToTheUserFolderJoinsTheMenuAtTheNextChange)
+-{
+-	const std::filesystem::path support = freshDirectory("watch-support");
+-	FakeEffectHost host(manifest());
+-	host.fakes().pathService.support = support;
+-	host.fakes().hostProfile.override(Quirk::NoDynamicChoices, false);
+-	PresetManager writer(host, nullptr);
+-	std::error_code ec;
+-	std::filesystem::create_directories(writer.userPresetDirectory("look"), ec);
+-	ExtensionSystem system(host);
+-	auto* metaExt = static_cast<MetaExtension*>(system.load(std::make_unique<MetaExtension>()));
+-	auto* ext = static_cast<PresetsExtension*>(system.load(std::make_unique<PresetsExtension>(&metaExt->manager())));
+-	ASSERT_NE(ext, nullptr);
+-	host.post(EventId::CreateInstance);
+-	FakeParameterService& params = host.params();
+-	params.valueRef(kControl) = Value(3);
+-	ASSERT_TRUE(host.change("presets").ok());
+-	ASSERT_EQ(ext->selectedName(kControl), "Cold");
+-	ASSERT_EQ(ext->shownEntries(kControl).size(), 7u);
+-	EXPECT_EQ(params.optionWrites.count(kControl), 0u);
+-
+-	Preset added = writer.capture("Added", "look");
+-	ASSERT_TRUE(writer.saveUserPreset(added).ok());
+-	for (int i = 0; i < 500 && !ext->menusStale(); ++i) {
+-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+-	}
+-	ASSERT_TRUE(ext->menusStale());
+-	EXPECT_EQ(ext->shownEntries(kControl).size(), 7u);
+-	// One save is several file events on Linux; a late one would mark the rebuilt menus stale
+-	// again, so the folder settles first.
+-	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+-
+-	ASSERT_TRUE(host.change("amount").ok());
+-	EXPECT_FALSE(ext->menusStale());
+-	EXPECT_EQ(params.optionWrites[kControl].size(), 9u);
+-	const std::vector<PresetMenuEntry> shown = ext->shownEntries(kControl);
+-	ASSERT_EQ(shown.size(), 9u);  // default, sep, Added, sep, Warm, Cold, sep, reveal, save
+-	EXPECT_EQ(shown[2].name, "Added");
+-	// The selection follows Cold to its new row.
+-	EXPECT_EQ(params.valueRef(kControl), Value(5));
+-	EXPECT_EQ(ext->selectedName(kControl), "Cold");
+-}
+-
+ TEST(PresetsExtension, DrivesTheControl)
+ {
+ 	const std::filesystem::path support = freshDirectory("ext-support");
+ 	FakeEffectHost host(manifest());
+ 	host.fakes().pathService.support = support;
+-	host.fakes().hostProfile.override(Quirk::NoDynamicChoices, false);
++	// The adapter declares the control's rows. Adobe keeps them until the application restarts.
++	const auto declareRows = [&] { host.params().specRef(kControl).options = presetMenuOptions(presetMenuEntriesForTag(host.manifest(), {}, support, "look")); };
++	declareRows();
+ 	ExtensionSystem system(host);
+ 	auto* metaExt = static_cast<MetaExtension*>(system.load(std::make_unique<MetaExtension>()));
+ 	auto* ext = static_cast<PresetsExtension*>(system.load(std::make_unique<PresetsExtension>(&metaExt->manager())));
+@@ -568,51 +539,49 @@ TEST(PresetsExtension, DrivesTheControl)
+ 	ASSERT_TRUE(host.change("presets").ok());
+ 	EXPECT_EQ(host.fakes().feedbackService.messages.size(), 1u);
+ 
+-	// Save captures the instance into the user folder and refreshes the options on a host with
+-	// dynamic choices.
++	// Save captures the instance into the user folder. The declared rows stay as they are, and the user is told.
++	host.fakes().feedbackService.messages.clear();
+ 	params.valueRef(kAmount) = Value(0.42);
+ 	params.valueRef(kControl) = Value(6);
+ 	ASSERT_TRUE(host.change("presets").ok());
+ 	ASSERT_EQ(ext->manager().userPresets("look").size(), 1u);
+ 	EXPECT_EQ(ext->manager().userPresets("look")[0].values.at(kAmount), Value(0.42));
+ 	EXPECT_EQ(ext->manager().userPresets("look")[0].createdBy, kControl);
+-	EXPECT_EQ(params.optionWrites.count(kControl), 1u);
+-	EXPECT_EQ(params.optionWrites[kControl].size(), 9u);
++	EXPECT_EQ(params.optionWrites.count(kControl), 0u);
+ 	EXPECT_EQ(params.valueRef(kControl), Value(0));
+-	entries = ext->entries(kControl);
+-	ASSERT_EQ(entries.size(), 9u);
+-	EXPECT_EQ(entries[2].kind, PresetMenuEntry::Kind::User);
+-
+-	// On a host that freezes choices, saving reports instead of refreshing.
+-	host.fakes().hostProfile.override(Quirk::NoDynamicChoices, true);
+-	host.fakes().feedbackService.messages.clear();
+-	params.valueRef(kControl) = Value(8);
+-	ASSERT_TRUE(host.change("presets").ok());
++	EXPECT_EQ(ext->entries(kControl).size(), 7u);
+ 	ASSERT_EQ(host.fakes().feedbackService.messages.size(), 1u);
+ 	EXPECT_NE(host.fakes().feedbackService.messages[0].find("restarts"), std::string::npos);
+-	EXPECT_EQ(params.optionWrites[kControl].size(), 9u);
+ 
+-	// The user preset applies (index 2) and the selection name survives a reordered menu.
+-	const std::string userName = entries[2].name;
++	// The next start declares the new preset, and it applies.
++	declareRows();
++	entries = ext->entries(kControl);
++	ASSERT_EQ(entries.size(), 9u);
++	EXPECT_EQ(entries[2].kind, PresetMenuEntry::Kind::User);
+ 	params.valueRef(kAmount) = Value(0.0);
+ 	params.valueRef(kControl) = Value(2);
+ 	ASSERT_TRUE(host.change("presets").ok());
+ 	EXPECT_EQ(params.valueRef(kAmount), Value(0.42));
+-	EXPECT_EQ(ext->selectedName(kControl), userName);
+-	params.valueRef(kControl) = Value(0);
++	EXPECT_EQ(ext->selectedName(kControl), entries[2].name);
++
++	// A new object of the same applied effect finds the recorded row, and it writes nothing.
+ 	host.post(EventId::CreateInstance);
++	params.valueRef(kControl) = Value(1);
++	ASSERT_TRUE(host.change("presets").ok());
+ 	EXPECT_EQ(params.valueRef(kControl), Value(2));
+-	// A recorded name that no longer lists leaves the index alone.
++	// A recorded name without a row leads back to the first row.
+ 	metaExt->manager().setMeta(kControl, MetaManager::kSelectedPresetKey, Value("Gone"));
+-	params.valueRef(kControl) = Value(4);
+ 	host.post(EventId::CreateInstance);
+-	EXPECT_EQ(params.valueRef(kControl), Value(4));
++	params.valueRef(kControl) = Value(1);
++	ASSERT_TRUE(host.change("presets").ok());
++	EXPECT_EQ(params.valueRef(kControl), Value(0));
++
+ 	// Save failing is reported: a folder under a regular file cannot be created on any platform.
+ 	const std::filesystem::path blocker = freshDirectory("blocker") / "file";
+ 	std::ofstream(blocker) << "not a directory";
+ 	host.fakes().pathService.support = blocker / "nowhere";
+ 	host.fakes().feedbackService.messages.clear();
+-	entries = ext->shownEntries(kControl);
++	entries = ext->entries(kControl);
+ 	params.valueRef(kControl) = Value(static_cast<int>(entries.size() - 1));
+ 	ASSERT_TRUE(host.change("presets").ok());
+ 	ASSERT_EQ(host.fakes().feedbackService.messages.size(), 1u);

@@ -1,0 +1,37 @@
+diff --git a/src/adapters/fxgrip/Manifest.cpp b/src/adapters/fxgrip/Manifest.cpp
+--- a/src/adapters/fxgrip/Manifest.cpp
++++ b/src/adapters/fxgrip/Manifest.cpp
+@@ -328,12 +328,20 @@ Error EffectManifest::validate() const
+ 		}
+ 		return e;
+ 	};
+-	if (identity.ofxId.empty()) {
+-		return fail("The effect has no OFX identifier", nullptr);
++	if (identity.pluginId.empty()) {
++		return fail("The effect has no plug-in identifier", nullptr);
+ 	}
+-	for (char c : identity.ofxId) {
++	for (char c : identity.pluginId) {
+ 		if (c <= ' ' || c > '~') {
+-			return fail("The OFX identifier must be printable ASCII without whitespace", nullptr);
++			return fail("The plug-in identifier must be printable ASCII without whitespace", nullptr);
++		}
++	}
++	if (identity.effectiveMatchName().size() > 31) {
++		return fail("The match name has more than 31 characters. Set `matchName` beside a longer identifier", nullptr);
++	}
++	for (char c : identity.matchName) {
++		if (c < ' ' || c > '~') {
++			return fail("The match name must be printable ASCII", nullptr);
+ 		}
+ 	}
+ 	if (identity.name.empty()) {
+@@ -695,7 +703,7 @@ std::vector<ClipSpec> standardClips(EffectKind kind)
+ 	return {};
+ }
+ 
+-/*! The clips OpenFX requires in a context. General requires none. */
++/*! The clips FxGrip's model has in a context. General requires none. */
+ std::vector<ClipSpec> requiredClips(EffectKind context)
+ {
+ 	return context == EffectKind::General ? std::vector<ClipSpec>{} : standardClips(context);

@@ -194,7 +194,11 @@ PF_Err checkoutParam(PF_ProgPtr reference, PF_ParamIndex index, A_long time, A_l
 		broken("checkout_param got a layer; smart render has its own call for it");
 	}
 	call.parameterTimes.push_back(seconds);
-	return call.scene->valueAt(index, seconds, *out);
+	const PF_Err error = call.scene->valueAt(index, seconds, *out);
+	if (error == PF_Err_NONE && call.job != nullptr) {
+		scalePoint(*out, call.job->settings.downsampleX, call.job->settings.downsampleY);
+	}
+	return error;
 }
 
 PF_Err checkinParam(PF_ProgPtr reference, PF_ParamDef* def)
@@ -229,8 +233,8 @@ PF_Err addParam(PF_ProgPtr reference, PF_ParamIndex index, PF_ParamDef* def)
 		: def->param_type == PF_Param_BUTTON             ? def->u.button_d.u.PF_DEF_NAMESPTR
 														 : "";
 	if (def->param_type == PF_Param_ARBITRARY_DATA) {
-		if (def->u.arb_d.dephault == nullptr || def->u.arb_d.value != nullptr) {
-			broken("an arbitrary parameter needs a default and no value");
+		if (def->u.arb_d.dephault == nullptr || (def->u.arb_d.value != nullptr) != has(def->flags, PF_ParamFlag_USE_VALUE_FOR_OLD_PROJECTS)) {
+			broken("an arbitrary parameter needs a default, and a value for old projects only");
 		}
 		if (!has(def->ui_flags, PF_PUI_CONTROL | PF_PUI_TOPIC | PF_PUI_NO_ECW_UI)) {
 			broken("an arbitrary parameter needs a control or the flag for none");
@@ -448,6 +452,90 @@ PF_Err updateParamUI(PF_ProgPtr reference, PF_ParamIndex index, const PF_ParamDe
 
 namespace {
 
+/*! The keyframes of a parameter, for the functions of the user interface. */
+const std::vector<double>& keysOf(PF_ProgPtr reference, PF_ParamIndex index)
+{
+	static const std::vector<double> none;
+	const Call& call = callOf(reference, "a keyframe function");
+	if (call.effect == nullptr) {
+		broken("a keyframe function was called outside a command of the user interface");
+		return none;
+	}
+	const auto found = call.effect->state.keys.find(static_cast<int>(index));
+	return found == call.effect->state.keys.end() ? none : found->second;
+}
+
+PF_Err keyCount(PF_ProgPtr reference, PF_ParamIndex index, PF_KeyIndex* count)
+{
+	const std::vector<double>& keys = keysOf(reference, index);
+	*count = keys.empty() ? PF_KeyIndex_NONE : static_cast<PF_KeyIndex>(keys.size());
+	return PF_Err_NONE;
+}
+
+PF_Err keyTime(PF_ProgPtr reference, PF_ParamIndex index, PF_KeyIndex key, A_long* time, A_u_long* scale)
+{
+	const std::vector<double>& keys = keysOf(reference, index);
+	if (key < 0 || static_cast<std::size_t>(key) >= keys.size()) {
+		broken("a keyframe that does not exist was asked for");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	*scale = 24000;
+	*time = static_cast<A_long>(std::lround(keys[static_cast<std::size_t>(key)] * 24000));
+	return PF_Err_NONE;
+}
+
+PF_Err checkOutMask(PF_ProgPtr reference, PF_PathID id, A_long, A_long, A_u_long, PF_PathOutlinePtr* out)
+{
+	Call& call = callOf(reference, "PF_CheckoutPath");
+	const auto found = call.scene->masks.find(id);
+	if (found == call.scene->masks.end()) {
+		*out = nullptr;
+		return PF_Err_NONE;
+	}
+	++call.references;
+	*out = reinterpret_cast<PF_PathOutlinePtr>(const_cast<Mask*>(&found->second));
+	return PF_Err_NONE;
+}
+
+PF_Err checkInMask(PF_ProgPtr reference, PF_PathID, PF_Boolean changed, PF_PathOutlinePtr)
+{
+	if (changed != FALSE) {
+		broken("a render changed a mask");
+	}
+	--callOf(reference, "PF_CheckinPath").references;
+	return PF_Err_NONE;
+}
+
+const Mask& maskOf(PF_PathOutlinePtr outline)
+{
+	return *reinterpret_cast<const Mask*>(outline);
+}
+
+PF_Err maskIsOpen(PF_ProgPtr, PF_PathOutlinePtr outline, PF_Boolean* open)
+{
+	*open = maskOf(outline).open ? TRUE : FALSE;
+	return PF_Err_NONE;
+}
+
+PF_Err maskSegments(PF_ProgPtr, PF_PathOutlinePtr outline, A_long* count)
+{
+	const Mask& mask = maskOf(outline);
+	*count = static_cast<A_long>(mask.vertices.size()) - (mask.open ? 1 : 0);
+	return PF_Err_NONE;
+}
+
+PF_Err maskVertex(PF_ProgPtr, PF_PathOutlinePtr outline, A_long index, PF_PathVertex* vertex)
+{
+	const Mask& mask = maskOf(outline);
+	const auto count = static_cast<A_long>(mask.vertices.size());
+	if (index < 0 || index > (mask.open ? count - 1 : count)) {
+		broken("a vertex that does not exist was asked for");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	*vertex = mask.vertices[static_cast<std::size_t>(index % count)];
+	return PF_Err_NONE;
+}
+
 PF_Err constSequence(PF_ProgPtr reference, PF_ConstHandle* out)
 {
 	const Call& call = callOf(reference, "PF_GetConstSequenceData");
@@ -559,7 +647,20 @@ const SuiteTable& suites()
 			{{kPFColorParamSuite, 1}, make(PF_ColorParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointColorFromColorDef = &exactColor; })},
 			{{kPFPointParamSuite, 1}, make(PF_PointParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromPointDef = &exactPoint; })},
 			{{kPFAngleParamSuite, 1}, make(PF_AngleParamSuite1{}, [](auto& s) { s.PF_GetFloatingPointValueFromAngleDef = &exactAngle; })},
-			{{kPFParamUtilsSuite, 3}, make(PF_ParamUtilsSuite3{}, [](auto& s) { s.PF_UpdateParamUI = &updateParamUI; })},
+			{{kPFParamUtilsSuite, 3}, make(PF_ParamUtilsSuite3{}, [](auto& s) {
+				 s.PF_UpdateParamUI = &updateParamUI;
+				 s.PF_GetKeyframeCount = &keyCount;
+				 s.PF_KeyIndexToTime = &keyTime;
+			 })},
+			{{kPFPathQuerySuite, 1}, make(PF_PathQuerySuite1{}, [](auto& s) {
+				 s.PF_CheckoutPath = &checkOutMask;
+				 s.PF_CheckinPath = &checkInMask;
+			 })},
+			{{kPFPathDataSuite, 1}, make(PF_PathDataSuite1{}, [](auto& s) {
+				 s.PF_PathIsOpen = &maskIsOpen;
+				 s.PF_PathNumSegments = &maskSegments;
+				 s.PF_PathVertexInfo = &maskVertex;
+			 })},
 			{{kPFEffectSequenceDataSuite, 1}, make(PF_EffectSequenceDataSuite1{}, [](auto& s) { s.PF_GetConstSequenceData = &constSequence; })},
 #if defined(AEGRIP_HAS_METAL)
 			{{kPFGPUDeviceSuite, 1}, make(PF_GPUDeviceSuite1{}, [](auto& s) {
@@ -721,7 +822,11 @@ PF_Err Plugin::tearDown()
 	tearDownGpu();
 	for (std::size_t i = 0; i < params.size(); ++i) {
 		if (params[i].param_type == PF_Param_ARBITRARY_DATA) {
-			Arbitrary(*this, static_cast<int>(i)).dispose(params[i].u.arb_d.dephault);
+			const Arbitrary arbitrary(*this, static_cast<int>(i));
+			arbitrary.dispose(params[i].u.arb_d.dephault);
+			if (params[i].u.arb_d.value != nullptr) {
+				arbitrary.dispose(params[i].u.arb_d.value);
+			}
 		}
 	}
 	const PF_Err error = send(PF_Cmd_GLOBAL_SETDOWN);
@@ -781,6 +886,17 @@ Scene::~Scene()
 	}
 	if (flatSequence != nullptr) {
 		dispose(flatSequence);
+	}
+}
+
+void scalePoint(PF_ParamDef& def, int downsampleX, int downsampleY) noexcept
+{
+	if (def.param_type == PF_Param_POINT) {
+		def.u.td.x_value /= downsampleX;
+		def.u.td.y_value /= downsampleY;
+	} else if (def.param_type == PF_Param_POINT_3D) {
+		def.u.point3d_d.x_value /= downsampleX;
+		def.u.point3d_d.y_value /= downsampleY;
 	}
 }
 
@@ -974,7 +1090,41 @@ AppliedEffect::AppliedEffect(const Plugin& plugin, Picture layer, const Bytes& s
 	send(PF_Cmd_SEQUENCE_RESETUP);
 }
 
+AppliedEffect::AppliedEffect(const Plugin& plugin, Picture layer, const Project& project) : AppliedEffect(plugin, std::move(layer), project.sequence)
+{
+	for (std::size_t i = 1; i < state.values.size(); ++i) {
+		PF_ParamDef& def = state.values[i];
+		const auto found = project.values.find(def.uu.id);
+		const bool isNew = found == project.values.end();
+		if (isNew && !has(def.flags, PF_ParamFlag_USE_VALUE_FOR_OLD_PROJECTS)) {
+			continue;
+		}
+		if (def.param_type != PF_Param_ARBITRARY_DATA) {
+			def.u = isNew ? plugin.params[i].u : found->second.def.u;
+			continue;
+		}
+		const Arbitrary arbitrary(plugin, static_cast<int>(i));
+		arbitrary.dispose(def.u.arb_d.value);
+		def.u.arb_d.value = isNew ? arbitrary.copy(plugin.params[i].u.arb_d.value) : arbitrary.unflatten(found->second.arbitrary);
+	}
+}
+
 AppliedEffect::~AppliedEffect() = default;
+
+Project AppliedEffect::project()
+{
+	Project out;
+	out.sequence = save();
+	for (std::size_t i = 1; i < state.values.size(); ++i) {
+		Project::Saved saved;
+		saved.def = state.values[i];
+		if (saved.def.param_type == PF_Param_ARBITRARY_DATA) {
+			saved.arbitrary = Arbitrary(plugin_, static_cast<int>(i)).flatten(saved.def.u.arb_d.value);
+		}
+		out.values[saved.def.uu.id] = saved;
+	}
+	return out;
+}
 
 PF_Err AppliedEffect::send(PF_Cmd command, void* extra)
 {
@@ -1076,6 +1226,7 @@ std::shared_ptr<Scene> AppliedEffect::values() const
 	copy->animated = state.animated;
 	copy->colors = state.colors;
 	copy->layers = state.layers;
+	copy->masks = state.masks;
 	for (std::size_t i = 0; i < state.values.size(); ++i) {
 		PF_ParamDef def = state.values[i];
 		if (def.param_type == PF_Param_ARBITRARY_DATA) {

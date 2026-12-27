@@ -1,0 +1,28 @@
+diff --git a/tests/core/ParameterExtensionTests.cpp b/tests/core/ParameterExtensionTests.cpp
+--- a/tests/core/ParameterExtensionTests.cpp
++++ b/tests/core/ParameterExtensionTests.cpp
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/ParameterExtension.hpp>
++#include <aegrip/adapters/fxgrip/ParameterExtension.hpp>
+ 
+ #include "FakeServices.hpp"
+ 
+@@ -9,6 +9,7 @@
+ #include <algorithm>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ using aegrip::testing::FakeEffectHost;
+ 
+ namespace {
+@@ -19,7 +20,7 @@ constexpr ParameterId kShape = 31;
+ EffectManifest manifestWith(std::vector<ParameterSpec> specs)
+ {
+ 	EffectManifest m;
+-	m.identity.ofxId = "com.belisoful.aegrip.test.paramext";
++	m.identity.pluginId = "com.belisoful.aegrip.test.paramext";
+ 	m.parameters = std::move(specs);
+ 	return m;
+ }

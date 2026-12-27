@@ -156,8 +156,22 @@ public:
 	Error setHidden(const ParamSpec&, int index, bool) override { return touch(index); }
 	Error setEnabled(const ParamSpec&, int index, bool) override { return touch(index); }
 	Error setName(const ParamSpec&, int index, const std::string&) override { return touch(index); }
+	Error readAt(const ParamSpec& spec, int index, HostTime, ParamValue& out) override { return readCurrent(spec, index, out); }
+	Result<std::vector<HostTime>> keyTimes(const ParamSpec& spec, int) override
+	{
+		const auto found = keys.find(spec.id);
+		return found == keys.end() ? std::vector<HostTime>{} : found->second;
+	}
+	HostTime currentTime() const override { return HostTime(0, 24); }
+	Rational frameRate() const override { return {24, 1}; }
+	HostTime duration() const override { return HostTime(240, 24); }
+	void showMessage(std::string text) override { message = std::move(text); }
+	Result<PathData> readPath(const ParamSpec&, int, HostTime) override { return mask; }
 
 	std::map<ParameterId, ParamValue> values;
+	std::map<ParameterId, std::vector<HostTime>> keys;
+	std::string message;
+	PathData mask;
 	std::vector<int> reads;
 	std::vector<HostTime> times;
 	std::vector<int> checkouts;

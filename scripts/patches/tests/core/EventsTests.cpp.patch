@@ -1,0 +1,16 @@
+diff --git a/tests/core/EventsTests.cpp b/tests/core/EventsTests.cpp
+--- a/tests/core/EventsTests.cpp
++++ b/tests/core/EventsTests.cpp
+@@ -1,10 +1,11 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+-#include <aegrip/core/Events.hpp>
++#include <aegrip/adapters/fxgrip/Events.hpp>
+ 
+ #include <gtest/gtest.h>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ TEST(Events, DeliversInAscendingPriority)
+ {

@@ -9,13 +9,6 @@
 #include <new>
 #include <string>
 
-#if defined(__APPLE__)
-#include <os/log.h>
-#elif defined(_WIN32)
-#include <windows.h>
-#else
-#include <cstdio>
-#endif
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -24,24 +17,6 @@ namespace bridge {
 namespace {
 
 constexpr const char* kCodeKey = "code";
-
-class SystemLog final : public LogService {
-public:
-	void log(LogLevel level, std::string_view message) override
-	{
-		const std::string text(message);
-#if defined(__APPLE__)
-		static const os_log_t sink = os_log_create("org.belisoful.aegrip", "effect");
-		os_log_with_type(sink, level == LogLevel::Error ? OS_LOG_TYPE_ERROR : level == LogLevel::Debug ? OS_LOG_TYPE_DEBUG : OS_LOG_TYPE_DEFAULT, "%{public}s", text.c_str());
-#elif defined(_WIN32)
-		static_cast<void>(level);
-		OutputDebugStringA(("AEGrip: " + text + "\n").c_str());
-#else
-		static_cast<void>(level);
-		std::fprintf(stderr, "AEGrip: %s\n", text.c_str());
-#endif
-	}
-};
 
 }  // namespace
 
@@ -98,12 +73,6 @@ Error caught() noexcept
 	} catch (...) {
 		return Error(ErrorCode::Memory, {});
 	}
-}
-
-LogService& systemLog() noexcept
-{
-	static SystemLog log;
-	return log;
 }
 
 PF_Handle newHandle(const PF_InData& in, const void* bytes, std::size_t size)

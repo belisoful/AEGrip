@@ -23,7 +23,11 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-RENAMES = (("OFXGRIP", "AEGRIP"), ("OfxGrip", "AEGrip"), ("ofxgrip", "aegrip"))
+RENAMES = (
+    ("OFXGRIP", "AEGRIP"), ("OfxGrip", "AEGrip"), ("ofxgrip", "aegrip"),
+    # The native layer's folders. The FxGrip adapter's shared files include a few of its headers.
+    ("ofx/host/", "ae/host/"), ("ofx/features/", "ae/features/"), ("ofx/components/", "ae/effect/"),
+)
 SUFFIXES = (".hpp", ".cpp", ".mm")
 # The version a tool arrives in. The gap may hold a line break inside a comment.
 INTRODUCED = re.compile(r"(Introduced in OfxGrip)(\s+)\d+\.\d+\.\d+")
