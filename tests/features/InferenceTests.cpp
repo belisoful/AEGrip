@@ -262,6 +262,9 @@ TEST(InferenceClip, AnOutputNamesAPathOrAFileUrl)
 	EXPECT_TRUE(clipPathFromOutput(Value(1.0)).empty());
 	const std::filesystem::path wide(u8"/tmp/caf\u00e9.mov");
 	EXPECT_EQ(InferenceClip::decoded(InferenceClip::encoded(wide)), wide);
+	const Bytes damaged{'a', 0xFF, 'b'};
+	EXPECT_FALSE(std::filesystem::exists(InferenceClip::decoded(damaged))) << "a damaged project loses only its clip";
+	EXPECT_TRUE(InferenceClip::decoded({}).empty());
 }
 
 TEST(InferenceClip, AFinishedRunWaitsForASaveAndThenFollowsTheData)

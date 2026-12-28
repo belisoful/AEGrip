@@ -22,7 +22,8 @@ AEGRIP_NAMESPACE_BEGIN
     AEGrip 0.1.0. */
 std::string pathText(const std::filesystem::path& path);
 
-/*! The path that UTF-8 text names. Introduced in AEGrip 0.1.0. */
+/*! The path that UTF-8 text names. It never fails: on Windows bytes that are no UTF-8 become U+FFFD, so damaged
+    text names a file that does not exist. Introduced in AEGrip 0.1.0. */
 std::filesystem::path pathFromText(std::string_view text);
 
 AEGRIP_NAMESPACE_END

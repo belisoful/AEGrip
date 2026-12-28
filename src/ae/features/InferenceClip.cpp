@@ -223,13 +223,13 @@ void InferenceClip::follow(const std::filesystem::path& stored)
 
 Bytes InferenceClip::encoded(const std::filesystem::path& path)
 {
-	const std::u8string text = path.u8string();
+	const std::string text = pathText(path);
 	return {text.begin(), text.end()};
 }
 
 std::filesystem::path InferenceClip::decoded(std::span<const std::uint8_t> bytes)
 {
-	return {std::u8string(bytes.begin(), bytes.end())};
+	return pathFromText({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
 }
 
 std::filesystem::path InferenceClip::storedIn(PersistenceService& state)

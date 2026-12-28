@@ -17,6 +17,18 @@ TEST(PathText, KeepsCharactersOfEveryLanguage)
 	EXPECT_TRUE(pathFromText("").empty());
 }
 
+TEST(PathText, TextThatIsNotUtf8StillGivesAPath)
+{
+	const std::filesystem::path path = pathFromText("a\xFF" "b\xE6\x98");
+	EXPECT_FALSE(path.empty());
+	EXPECT_FALSE(std::filesystem::exists(path));
+#if defined(_WIN32)
+	EXPECT_EQ(path.native().substr(0, 3), (std::wstring{L'a', wchar_t{0xFFFD}, L'b'}));
+#else
+	EXPECT_EQ(pathText(path), "a\xFF" "b\xE6\x98") << "the system takes every byte";
+#endif
+}
+
 #if defined(_WIN32)
 TEST(PathText, ANameThatIsNotUnicodeStillHasAText)
 {

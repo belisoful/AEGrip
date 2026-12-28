@@ -62,6 +62,7 @@ The sessions that own those repositories make the change there.
 | The events of `OverlayControl` are virtual, so a control can stand in for another one | Patch of `Overlay` | — | Done, `fe74469` |
 | `PerInstance`: an object for each applied effect, found by its identifier | `ae/features/PerInstance` | — | Not needed. OfxGrip has an object per instance |
 | `PathText`: a path as UTF-8 text and back. On Windows `path.string()` uses the system's code page, which changes or refuses other characters | `core/PathText`, with patches of `Preset`, `Presets`, `InferenceDiskCache`, `InstanceChannel`, `LicensingProviders`, `SharedFile`, `StoreKitLicensing`, `StringTable`, `FxFactoryLicensing`, `InferKitBackend` | — | Done, `e3ffbda`. `pathFromText` for presets, license folders, and InferKit is open there |
+| Fix: `pathFromText` takes text that is no UTF-8. A path made from a `u8string` throws for it on Windows | `core/PathText` | — | Open. The form is agreed |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
 
 ### Found by the code audit of step 10

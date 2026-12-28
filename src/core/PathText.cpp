@@ -2,6 +2,8 @@
 // Copyright © 2026 Belisoful
 #include <aegrip/core/PathText.hpp>
 
+#include <utility>
+
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -31,7 +33,16 @@ std::string pathText(const std::filesystem::path& path)
 
 std::filesystem::path pathFromText(std::string_view text)
 {
-	return std::filesystem::path(std::u8string(text.begin(), text.end()));
+#if defined(_WIN32)
+	// A path made from a `u8string` throws for text that is no UTF-8. Without a flag, the wrong bytes become U+FFFD.
+	const int bytes = static_cast<int>(text.size());
+	const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), bytes, nullptr, 0);
+	std::wstring wide(static_cast<std::size_t>(size), L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, text.data(), bytes, wide.data(), size);
+	return std::filesystem::path(std::move(wide));
+#else
+	return std::filesystem::path(text);
+#endif
 }
 
 AEGRIP_NAMESPACE_END
