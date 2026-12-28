@@ -64,6 +64,13 @@ class RunList(unittest.TestCase):
         self.assertEqual(built, set(module.PROBES + module.BY_NAME_ONLY))
 
 
+    def test_the_run_list_names_the_files_that_the_script_makes(self):
+        script = text("scripts/live-media.swift")
+        made = {f"{name}.mov" for name in re.findall(r'Clip\(name: "(\w+)"', script)} | set(re.findall(r'"([A-Z]\w+\.png)"', script))
+        self.assertEqual(len(made), 5)
+        self.assertEqual(set(re.findall(r"`(\w+\.(?:mov|png))`", text("Docs/Live.md"))), made)
+
+
 class Report(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

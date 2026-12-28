@@ -12,24 +12,30 @@ change the design, and it runs first. After Effects comes before Premiere Pro, a
 - [ ] The release build is there: `cmake --preset release-universal && cmake --build --preset release-universal`. On
   Windows the preset is `windows-release`.
 - [ ] `scripts/probes.py install --to <an empty folder>` copies every bundle.
-- [ ] The media of section 2 is on the disk.
-- [ ] The Windows PC has the same commit and the same media.
+- [ ] The files of section 2 are on the disk: `swift -suppress-warnings scripts/live-media.swift local/live-media` makes
+  and checks them on the Mac.
+- [ ] The Windows PC has the same commit and a copy of the same files.
 
 The clock of the trial starts with the first sign-in, so everything above comes first.
 
 ## 2. Material
 
+The script makes five files: `Main.mov`, `Long.mov`, `Anamorphic.mov`, `Fields.mov`, and `Fade.png`. Every frame of a
+clip shows its number as text. The square in the middle repeats the number as a color, so a log can be compared with it:
+red is the hundreds, green the tens, and blue the ones, each in tenths. Frame 247 is (0.2, 0.4, 0.7). In `Fields.mov`
+each field has a number of its own, and the upper field comes first. The rest is made in the two applications.
+
 | Name | What it is | For |
 | --- | --- | --- |
-| Main | A composition of 1920 × 1080 at 24 frames a second, 10 s, with one opaque video layer | Most steps |
-| Fade | A picture with a soft edge: solid red whose alpha falls from 1 to 0 | L-17 |
+| Main | A composition of 1920 × 1080 at 24 frames a second, 10 s, with `Main.mov` | Most steps |
+| Fade | `Fade.png`: solid red whose alpha falls from 1 at the left to 0 at the right. Import it with straight alpha | L-17 |
 | Wide | A composition of 20000 × 1000 with a solid | L-30, L-31 |
 | Odd | A composition of 1921 × 1081 | L-13 |
-| Anamorphic | A clip with a pixel aspect of 1.33 or 1.46 | Q-ADOBE-ANY-013, L-51 |
-| Fields | An interlaced clip of 1920 × 1080 in a sequence with fields | L-27, L-28 |
+| Anamorphic | `Anamorphic.mov`: 1440 × 1080 with a pixel aspect of 4:3 | Q-ADOBE-ANY-013, L-51 |
+| Fields | `Fields.mov`: 25 interlaced frames a second of 1920 × 1080, in a sequence with the upper field first | L-27, L-28 |
 | Camera | Main with a camera, a spot light with a feather of 25 percent, and a point light, each off the center | L-49 to L-52 |
-| Subclip | A subclip that starts 10 s into its media | Q-PPRO-016 |
-| Speeds | One clip at 200 percent, and one with time remapping from 50 to 200 percent | L-25, L-35 |
+| Subclip | A subclip of `Long.mov` that starts at 10 s, which is frame 240 | Q-PPRO-016 |
+| Speeds | `Long.mov` at 200 percent, and again with time remapping from 50 to 200 percent | L-25, L-35 |
 
 ## 3. How to work
 
@@ -103,7 +109,7 @@ A step says *Log* where the report shows the answer, and *See* where a person ha
 | B16 | Probe Params: use the checks *Hide*, *Disable*, and *Rename the target*. Then click *Hide raw*, *Show raw*, and *Disable and rename raw* | See: what changes in the Effect Controls panel and in the Timeline | Q-AE-007 |
 | B17 | Probe Params: click *Add two to Number*, then undo | See: two keyframes, and how many undos remove them. Log: `keyframe` without an error | Q-ADOBE-ANY-012 |
 | B18 | Probe Params: look at the Effect Controls panel | See: the whole number without decimals, the group *Look* that closes, the line in the popup, and no field for text | Q-ADOBE-ANY-005, Q-ADOBE-ANY-006, Q-ADOBE-ANY-009, Q-ADOBE-ANY-010 |
-| B19 | Probe Scene on a layer that starts at 2 s of its composition: put a clip with burnt-in frame numbers there and click *Read five frames* | Log: the middle pixel of each frame against the frame of the layer's own time | L-43 |
+| B19 | Probe Scene on a layer that starts at 2 s of its composition: put `Main.mov` there and click *Read five frames* | Log: the frame number in the color of the middle pixel, against the layer's own time | L-43 |
 | B20 | Probe Scene: click *Work for ten seconds*, and cancel the second time | See: one progress window or two | L-46 |
 | B21 | Probe Scene: click *Finish in 5 seconds*, and touch nothing | See: the picture turns red. Whether it turns green by itself after 5 s is the answer. Then change the time and come back | L-48 |
 | B22 | Probe Scene on Camera, at half resolution, and in a composition with a pixel aspect of 1.46 | Log: the size of the image plane | L-51 |

@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-28. Status: steps 1 to 11 are done. The Windows build passes its tests on x64, with the plug-ins and the mini host, and compiles for ARM. The live phase follows (section 5). `Layering.md` holds the design.
+Date: 2026-12-28. Status: steps 1 to 12 are done. The Windows build passes its tests on x64, with the plug-ins, the probes, and the mini host, and compiles for ARM. The live phase follows (section 5). `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -115,9 +115,10 @@ binaries with the entry points and the resource of the x64 ones. These points ar
 - An effect that uses the window thread without `EffectWindow` does not call `releaseWindowPlatform`. The window class
   may then outlive the plug-in.
 
-Step 12 adds twelve probe effects in `probes/`, the run list `Live.md`, and two scripts. `scripts/probes.py` installs the
-samples and the probes and removes them. `scripts/probe-report.py` prints what the logs say about a question. The probes
-pass in the mini host, and nothing is installed yet. A test compares the questions, the quirks, the run list, and the scripts.
+Step 12 adds twelve probe effects in `probes/`, the run list `Live.md`, and three scripts. `scripts/probes.py` installs the
+samples and the probes and removes them. `scripts/probe-report.py` prints what the logs say about a question.
+`scripts/live-media.swift` makes the test clips. The probes pass in the mini host on the Mac and on Windows, and nothing
+is installed yet. A test compares the questions, the quirks, the run list, and the scripts.
 
 The audit of step 10 covered the bridge, the adapters and features, the render path, the tools that read foreign data,
 and the documentation. It proved 84 findings, each with a case that shows it. All of them are fixed, and the fixes of the
