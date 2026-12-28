@@ -93,6 +93,7 @@ The audit read AEGrip. The columns state what a reading of the other repository 
 | An image's byte count and the stated length of compressed data are checked before memory is reserved. Two components keep their values in a lossy codec | `ImageCompression`, `CompressedImage`, `ImageIOCodecs`, `LinuxCompression`, `WicCodecs` | To be checked | Open |
 | A license key that unlocks nothing leaves the license that works. No license is valid without a secret, and a line break in a field is refused. The license entry shows its folder | `LicensingProviders` | To be checked | Open. Its licensing feature calls the new `setReveal` |
 | Dates read their time zone, and an unreadable expiry is an error | `LicensingSeam`, `StoreKitLicensing` | To be checked | Open |
+| The test of a failed preset save has a folder of its own in each build. Tests that run at once removed each other's files | `tests/core/PresetTests.cpp` | — | Open |
 | JSON of another type gives an error. It threw | `JsonValue`, `KernelMetadata`, `LicensingSeam`, `inference/InferKitBackend` | — | Open |
 | A kernel's layout is checked against its own sizes. Its comments are read in linear time | `KernelLayout`, `KernelMetadata` | To be checked | Open |
 | A stale record of the channel is the file that goes. A time far in the future counts as stale | `InstanceChannel` | To be checked | Open |

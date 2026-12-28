@@ -469,7 +469,7 @@
     "tests/core/ParticleSystemTests.cpp": "7268fd2c8ca1822e26e4cf41685b7097015e98c81f67932aa20d1d44fc81a861",
     "tests/core/PathTests.cpp": "9bca44cc4bdfd9b9d73fcffc5cd4f480dc94c160841b4ee0c9214135b66e6205",
     "tests/core/PlistTests.cpp": "44d434935fa7135231617af256f92fa3b7e28f51e7c9e235bffdb51ad180897e",
-    "tests/core/PresetTests.cpp": "324d974b3778f1323156efb19cf43f2e18c438426be41f2a26a1b0c309e5339a",
+    "tests/core/PresetTests.cpp": "5ee511c8f7b81f032eca46e7c01124ad34c1734069895e03765eb6515fcb5b42",
     "tests/core/PresetsTests.cpp": "823581fb835a3c5fbfddc35098aa7a68aa073d36ce9d1df0c6fa0862b21faeee",
     "tests/core/RulesTests.cpp": "4c4935d9968ba8f649b625c563801ce3fce9398f10b87e47a241b98b5d293226",
     "tests/core/SceneEngineTests.cpp": "0ebfe76e99d829db1b6a39dc71d49e5075674bb5f2de91fae4d3e1d431a6d3ae",

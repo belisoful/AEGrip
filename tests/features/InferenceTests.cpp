@@ -69,7 +69,7 @@ public:
 
 class Paths final : public PathService {
 public:
-	std::filesystem::path cacheDirectory() override { return ::testing::TempDir() + "aegrip-inference"; }
+	std::filesystem::path cacheDirectory() override { return ::testing::TempDir() + "aegrip-inference-" + aegrip::testing::currentTestTag(); }
 	std::filesystem::path userSupportDirectory() override { return cacheDirectory(); }
 	std::filesystem::path logDirectory() override { return cacheDirectory(); }
 };

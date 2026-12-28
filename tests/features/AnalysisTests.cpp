@@ -265,7 +265,7 @@ TEST(AnalysisFeature, AHostWithoutFramesSaysSo)
 
 TEST(AnalysisFeature, ALargeRecordOfAnEarlierPassStaysForUndo)
 {
-	const std::filesystem::path folder = ::testing::TempDir() + "aegrip-analysis";
+	const std::filesystem::path folder = ::testing::TempDir() + "aegrip-analysis-" + aegrip::testing::currentTestTag();
 	const StoredFrames frames("key", std::make_shared<Paths>(folder), "analysis");
 	Film film;
 	Large pass;

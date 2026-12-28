@@ -118,7 +118,7 @@ TEST(Preset, RoundTripsThroughTheFileForm)
 
 TEST(Preset, ASaveThatFailsKeepsTheOldFile)
 {
-	const std::filesystem::path folder = std::filesystem::temp_directory_path() / "aegrip-preset-save";
+	const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("aegrip-preset-save-" + aegrip::testing::currentTestTag());
 	std::filesystem::remove_all(folder);
 	const std::filesystem::path file = folder / "Look.fxpreset";
 	ASSERT_TRUE(samplePreset().save(file).ok());

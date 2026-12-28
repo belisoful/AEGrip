@@ -38,6 +38,8 @@ ADAPTER_RENAMES = (
     ("AEGRIP_AEGRIP_NAMESPACE", "AEGRIP_OFXGRIP_NAMESPACE"), ("@ofx@", "ofxgrip"), ("@adapter@", "aegrip/adapters/ofxgrip"),
     ("#pragma once\n\n", "#pragma once\n\n#include <aegrip/adapters/ofxgrip/Namespace.hpp>\n\n"),
 )
+# Git for Windows turns line endings on its own, also in the files it patches.
+GIT = ("git", "-c", "core.autocrlf=false")
 SUFFIXES = (".hpp", ".cpp", ".mm")
 # A version of OfxGrip becomes the one a tool arrives in. The gap may hold a line break inside a comment.
 VERSION = re.compile(r"(\bOfxGrip)(\s+)\d+\.\d+\.\d+")
@@ -153,7 +155,7 @@ class Importer:
             target = pathlib.Path(folder) / path
             target.parent.mkdir(parents=True)
             target.write_bytes(base)
-            apply = ["git", "apply", "-p1", "--whitespace=nowarn", str(patch.resolve())]
+            apply = [*GIT, "apply", "-p1", "--whitespace=nowarn", str(patch.resolve())]
             result = subprocess.run(apply, cwd=folder, capture_output=True)
             if result.returncode != 0:
                 # OfxGrip took the change over: the patch comes off the source, so the source holds all of it.
@@ -168,7 +170,7 @@ class Importer:
                 target = pathlib.Path(folder) / side / path
                 target.parent.mkdir(parents=True)
                 target.write_bytes(data)
-            result = subprocess.run(["git", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-prefix", f"a/{path}", f"b/{path}"], cwd=folder, capture_output=True)
+            result = subprocess.run([*GIT, "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-prefix", f"a/{path}", f"b/{path}"], cwd=folder, capture_output=True)
             if result.returncode != 1:
                 raise ImportProblem(f"git diff failed for {path}: {result.stderr.decode(errors='replace').strip()}")
             # The index line changes with git's settings and carries nothing the patch needs.
@@ -178,7 +180,7 @@ class Importer:
 
     def write_lock(self, files):
         self.lock = {"commit": self.config["commit"], "files": dict(sorted(files.items()))}
-        self.lock_path.write_text(json.dumps(self.lock, indent=2) + "\n", encoding="utf-8")
+        self.lock_path.write_text(json.dumps(self.lock, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     def edited(self):
         """The imported files whose bytes are not the recorded ones."""

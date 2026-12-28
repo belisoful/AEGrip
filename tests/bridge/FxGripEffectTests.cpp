@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright © 2026 Belisoful
 // Effects in FxGrip's model, run by the bridge in the mini host.
+#include "../TestEnvironment.hpp"
 #include "FxModel.hpp"
 
 #include <aegrip/adapters/fxgrip/Presets.hpp>
@@ -913,7 +914,7 @@ TEST_F(FxGripEffect, APresetOfFxGripKeepsItsPlaceAndItsAngle)
 	ParameterSpec center = ParameterSpec::pointParam(kCenter, "center", "Center", {0.1, 0.1});
 	center.fractionalDefault = true;
 	script.manifest.parameters = {center, ParameterSpec::angleParam(kAmount, "turn", "Turn", 0), ParameterSpec::buttonParam(kGo, "go", "Go", "go")};
-	const std::filesystem::path file = std::filesystem::temp_directory_path() / "aegrip-fxgrip-units.fxpreset";
+	const std::filesystem::path file = std::filesystem::temp_directory_path() / ("aegrip-fxgrip-units-" + aegrip::testing::currentTestTag() + ".fxpreset");
 	{
 		std::ofstream out(file);
 		out << R"(<?xml version="1.0" encoding="UTF-8"?>

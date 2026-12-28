@@ -3,11 +3,13 @@
 # Copyright © 2026 Belisoful
 """Tests scripts/import-tools.py against a small source repository in a temporary folder."""
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts/import-tools.py"
 HEADER = "/*! Introduced in OfxGrip\n    0.5.0. */\nOFXGRIP_NAMESPACE_BEGIN\nint one();\nint two();\nint three();\nint four();\nint five();\nint six();\nOFXGRIP_NAMESPACE_END\n"
@@ -145,6 +147,17 @@ class ImportTools(unittest.TestCase):
         self.assertEqual((self.root / "external/lib/a.h").read_bytes(), (self.source / "external/lib/a.h").read_bytes())
         self.assertFalse((self.root / "external/lib/b.h").exists())
         self.assert_ok(self.run_script("check"))
+
+    def test_a_setting_that_turns_line_endings_changes_nothing(self):
+        setting = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "true"}
+        with unittest.mock.patch.dict(os.environ, setting):
+            self.assert_ok(self.run_script("import"))
+            self.header.write_bytes(self.header.read_bytes().replace(b"two", b"deux"))
+            self.assert_ok(self.run_script("record"))
+            self.assert_ok(self.run_script("check"))
+            edited = self.header.read_bytes()
+            self.assert_ok(self.run_script("import"))
+        self.assertEqual(self.header.read_bytes(), edited)
 
     def test_a_listed_file_that_does_not_exist_fails(self):
         self.commit_empty(files=["cmake/None.cmake"])

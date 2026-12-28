@@ -1,0 +1,2 @@
+# Every checkout has LF line endings. The digests and patches of the imported tools are compared byte by byte.
+* text=auto eol=lf
