@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-28. Status: steps 1 to 10 are done. The Windows build (step 11) runs on x64, with the plug-ins and the mini host. A second run there and ARM are open. The live phase follows (section 5). `Layering.md` holds the design.
+Date: 2026-12-28. Status: steps 1 to 11 are done. The Windows build passes its tests on x64, with the plug-ins and the mini host, and compiles for ARM. The live phase follows (section 5). `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -61,7 +61,7 @@ target presets, a rule, and a placed image.
 | 8 | The OfxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
 | 9 | The port matrix, with the parts that steps 7 and 8 left to it. Done 2026-12-27. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason. A part outside the contents of 0.1 is marked After 0.1 | For the mini host tests | No row is open |
 | 10 | Documentation and the code audit. Done 2026-12-27 | For the mini host tests | Every finding is fixed or accepted by the developer |
-| 11 | The Windows build: a preset, a plug-in as `.aex` with its resource, the Windows forms of the system services, windows, dialogs, and views, and the Windows image codecs | Both, for Windows | The tests and the mini host pass on Windows x64 without a GPU. The ARM build compiles. No machine is there to run it |
+| 11 | The Windows build: a preset, a plug-in as `.aex` with its resource, the Windows forms of the system services, windows, dialogs, and views, and the Windows image codecs. Done 2026-12-28 | Both, for Windows | The tests and the mini host pass on Windows x64 without a GPU. The ARM build compiles. No machine is there to run it |
 | 12 | Preparation of the live phase: installed bundles, probes, and the run list for both platforms | Both | Section 5 lists what must be ready |
 
 Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the After Effects SDK's folder from step 4 on. Without
@@ -103,10 +103,15 @@ The first build with Adobe's SDKs ran on 2026-12-28. The three sample plug-ins a
 effect offered GPU renders in a build without a GPU backend. The flags now leave that out.
 
 Adobe's `PiPLtool.exe` gave the same resource for the three samples, except for the length of `eINF`. AEGrip now writes
-Adobe's length. After Effects has not read one yet. These points are open:
+Adobe's length, and all three are the same byte for byte. After Effects has not read one yet.
 
-- A second run of that build, with the fix.
-- The compilation for ARM. The compiler is not installed there.
+At `2293f91` no test fails on x64 and no compiler warns. With the SDKs 1234 of 1261 tests pass. 11 are skipped because
+Windows has no GPU backend yet, and 16 because they need a part of the Mac or FxFactory.
+
+The same commit compiles for ARM without an error or a warning, with and without the SDKs. The three plug-ins are ARM
+binaries with the entry points and the resource of the x64 ones. These points are open:
+
+- No ARM program has run. There is no machine for it.
 - An effect that uses the window thread without `EffectWindow` does not call `releaseWindowPlatform`. The window class
   may then outlive the plug-in.
 

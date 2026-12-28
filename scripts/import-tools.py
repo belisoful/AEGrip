@@ -68,11 +68,12 @@ class Importer:
         self.lock_path = self.root / "scripts/tools.lock.json"
         self.lock = json.loads(self.lock_path.read_text(encoding="utf-8")) if self.lock_path.exists() else {}
         self.patches = self.root / "scripts/patches"
+        self.contents = {}
 
     # ---- the source repository ----
 
-    def git(self, *arguments):
-        result = subprocess.run(["git", "-C", str(self.source), *arguments], capture_output=True)
+    def git(self, *arguments, given=None):
+        result = subprocess.run(["git", "-C", str(self.source), *arguments], input=given, capture_output=True)
         if result.returncode != 0:
             raise ImportProblem(f"git {' '.join(arguments)}: {result.stderr.decode(errors='replace').strip()}")
         return result.stdout
@@ -135,10 +136,26 @@ class Importer:
     def is_verbatim(self, source_path):
         return any(source_path == name or (name.endswith("/") and source_path.startswith(name)) for name in self.config.get("verbatim", []))
 
+    def load(self, source_paths):
+        """Reads files of the pinned commit with one git process. One process per file takes minutes on Windows."""
+        answer = self.git("cat-file", "--batch", given="".join(f"{self.config['commit']}:{path}\n" for path in source_paths).encode("utf-8"))
+        at = 0
+        for path in source_paths:
+            end = answer.index(b"\n", at)
+            header = answer[at:end].split(b" ")
+            if len(header) != 3 or header[1] != b"blob":
+                raise ImportProblem(f"{path} is not a file in OfxGrip at {self.config['commit']}")
+            at = end + 1 + int(header[2])
+            self.contents[path] = answer[end + 1:at]
+            at += 1
+
     def renamed(self, source_path):
+        if source_path not in self.contents:
+            self.load([source_path])
+        data = self.contents[source_path]
         if self.is_verbatim(source_path):
-            return self.git("show", f"{self.config['commit']}:{source_path}")
-        text = self.git("show", f"{self.config['commit']}:{source_path}").decode("utf-8")
+            return data
+        text = data.decode("utf-8")
         return rename(text, ADAPTER_RENAMES if self.is_adapter(source_path) else RENAMES).encode("utf-8")
 
     # ---- patches ----
@@ -163,6 +180,28 @@ class Importer:
                     return base
                 raise ImportProblem(f"the patch for {path} does not apply: {result.stderr.decode(errors='replace').strip()}")
             return target.read_bytes()
+
+    def patched_together(self, bases):
+        """What `patched` gives for each file, with one git process for all patches."""
+        patches = {path: self.patch_path(path).read_bytes() for path in bases if self.patch_path(path).exists()}
+        # A patch that names another file takes the way of its own, which fails.
+        alone = all(data.startswith(f"diff --git a/{path} b/{path}\n".encode("utf-8")) and data.count(b"\ndiff --git ") == 0 for path, data in patches.items())
+        if patches and alone:
+            with tempfile.TemporaryDirectory() as folder:
+                for path in patches:
+                    target = pathlib.Path(folder) / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(bases[path])
+                apply = [*GIT, "apply", "-p1", "--whitespace=nowarn", "-"]
+                if subprocess.run(apply, cwd=folder, input=b"".join(patches.values()), capture_output=True).returncode == 0:
+                    return {path: (pathlib.Path(folder) / path).read_bytes() if path in patches else base for path, base in bases.items()}
+        # One patch does not apply, and git then applies none. One by one tells which, and why.
+        return {path: self.patched(path, base) for path, base in bases.items()}
+
+    def built(self, pairs):
+        """The bytes the import writes, by the path here."""
+        self.load([source for source, _ in pairs])
+        return self.patched_together({path: self.renamed(source) for source, path in pairs})
 
     def make_patch(self, path, base, current):
         with tempfile.TemporaryDirectory() as folder:
@@ -198,7 +237,7 @@ class Importer:
         if blocked:
             raise ImportProblem("run `record` first, or the import would lose the edits in:\n  " + "\n  ".join(blocked))
         # Everything is built before the first file is written.
-        built = {path: self.patched(path, self.renamed(source)) for source, path in self.pairs()}
+        built = self.built(self.pairs())
         known = self.lock.get("files", {})
         for path, data in built.items():
             file = self.root / path
@@ -218,7 +257,9 @@ class Importer:
 
     def run_record(self):
         files = {}
-        for source, path in self.pairs():
+        pairs = self.pairs()
+        self.load([source for source, _ in pairs])
+        for source, path in pairs:
             file = self.root / path
             if not file.exists():
                 if path in self.lock.get("files", {}):
@@ -250,9 +291,9 @@ class Importer:
             pairs = self.pairs()
             if {path for _, path in pairs} != set(self.lock.get("files", {})):
                 problems.append("tools.lock.json lists other files than tools.json")
-            for source, path in pairs:
+            for path, data in self.built(pairs).items():
                 file = self.root / path
-                if file.exists() and file.read_bytes() != self.patched(path, self.renamed(source)):
+                if file.exists() and file.read_bytes() != data:
                     problems.append(f"{path} is not what the import writes")
         for problem in problems:
             print(problem, file=sys.stderr)
