@@ -115,6 +115,10 @@ binaries with the entry points and the resource of the x64 ones. These points ar
 - An effect that uses the window thread without `EffectWindow` does not call `releaseWindowPlatform`. The window class
   may then outlive the plug-in.
 
+Step 12 adds twelve probe effects in `probes/`, the run list `Live.md`, and two scripts. `scripts/probes.py` installs the
+samples and the probes and removes them. `scripts/probe-report.py` prints what the logs say about a question. The probes
+pass in the mini host, and nothing is installed yet. A test compares the questions, the quirks, the run list, and the scripts.
+
 The audit of step 10 covered the bridge, the adapters and features, the render path, the tools that read foreign data,
 and the documentation. It proved 84 findings, each with a case that shows it. All of them are fixed, and the fixes of the
 code have tests. The fixes that OfxGrip or FxGrip needs are in `Tools.md`. These points stay open:
@@ -136,7 +140,7 @@ Adobe's free trial of two weeks, followed by one paid month of Creative Cloud. T
 
 - The trial starts only when these are ready: the installed bundles, a probe effect for each question in
   section 7, one probe for each After Effects and Premiere quirk, and a written run list.
-- The run list puts the questions that can change the design first.
+- The run list is `Live.md`. It puts the questions that can change the design first.
 - After Effects and Premiere Pro runs on the Mac come first. The runs on Windows follow in the same paid period.
 - 0.1 is published after the live phase corrects what the mini host got wrong.
 
@@ -170,58 +174,58 @@ repository of decision 7 exists. Publishing it waits for a yes.
 
 ## 7. Open questions for a live host
 
-| Question | Until then |
-| --- | --- |
-| Does each applied effect get its own context in a panel? | Controls belong to the context. Two effects in one context would share a control |
-| Does After Effects draw the handle of a point parameter that is hidden? | An overlay part for a point stands down |
-| Does a drag make one undo step or many? | One is assumed |
-| Do drag and key events in the Effect Controls panel name the row? | The bridge uses the row of the last click |
-| Are the colors of Drawbot images right in both pixel layouts, and are texts at their estimated heights? | The mini host checks the bytes and the places only |
-| Does Premiere apply a parameter write from an effect? (Q-PPRO-001) | The write returns an error in the Premiere profile |
-| Does Premiere support Drawbot and overlays in its monitor? (Q-PPRO-005, Q-PPRO-006) | Treated as unavailable |
-| Which row comes first in Premiere's software frames? | `HostProfile` holds the order, and the mini host tests both |
-| Does Premiere's registration call replace the PiPL? | Both are supplied |
-| Which threads does Premiere call the selectors on? The guide answers this for After Effects | Every hook except setup is treated as concurrent |
-| Does After Effects 22 load an effect whose resource and registration state API 13.27 while it is built with newer headers? | The mini host states 13.27 |
-| Is a world's origin the place of its first pixel in the layer, also for the output? | The bridge reads it so |
-| How does After Effects round the size of a downsampled layer? | Rounded up |
-| Does `checkout_output` work for an effect that requests no layer, or whose layers are all empty? The guide asks for a layer first | The bridge calls it |
-| Does a render copy of the sequence data arrive flat or set up again? | Both read the same |
-| Does After Effects show one dialog or two when a render fails with a message? | One is assumed |
-| Is color straight in every world, and on the GPU? | Read as straight |
-| Does Metal scratch memory outside the host's device suite cause a memory problem? | The kernel engine keeps its own pool |
-| In which form does Premiere's GPU filter get a color parameter? The headers do not say | The filter refuses an effect with a color parameter, and Premiere renders it in software |
-| In which form does the filter get an arbitrary value, and who frees its memory? | Read as the effect's own flat bytes, and never freed |
-| Does a popup count from 1 in the filter, and is a point a part of the frame's size? | Read so |
-| Does a layer parameter in the filter hold a track number, 0 for None, and -1 for the effect's own layer? | Read so |
-| Does the filter's parameter count equal the number of declared parameters, topics and hidden ones included? | The filter refuses another count |
-| Does the filter's downsample factor mean 0.5 or 2 for half? Do its width and height state the downsampled size? | Both factors mean half. The size is read as downsampled |
-| Do the filter's clip time and sequence time run at the same speed in a clip with a changed speed? | Assumed |
-| Does Premiere call the filter's entry point before the effect's global setup? | Either order works |
-| Has a field in a native format half the frame's height, and in which pixels are its points? | Half the height. Points are read in whole-frame pixels |
-| Has the GPU filter's frame half the rows for a field? | The effect gets the name of the field only |
-| Can After Effects bring other sequence data back after it flattened an effect's data? | The earlier data then gets no `sequenceDestroyed` |
-| Does the filter get a frame above 16384 pixels, the largest texture of Metal? | The render returns an error |
-| Does After Effects ask for such a frame on the GPU? | The pre-render does not offer the GPU, and the CPU renders |
-| In which order does Premiere call global setup, sequence setup, and the filter? | Any order works |
-| Does Premiere accept `EffectDependsOnClipName` at global setup, where no clip exists yet? Does a new name then render again? | A refusal is ignored. The effect counts as one that varies from frame to frame |
-| Does each clip function answer in a render and on a change, also for a color matte and an adjustment layer? | A clip without a file or a frame rate is accepted. Any other refusal gives no clip |
-| Do the clip's start and length count the sequence's frames or the media's, and does a changed speed scale them? | Passed on as the host states them |
-| Do Premiere's render copies start with empty sequence data, as the SDK's notes say? | They join the shared data |
-| Does Premiere send the command that asks for a flat copy of the sequence data? | It is answered |
-| Does the host save an arbitrary value that equals its default? | The mini host saves every value |
-| Who owns the handle of an arbitrary parameter that an old project lacks? | The parameter's own default, made by the effect |
-| Are the vertices of a mask in full-size layer pixels? | Read so, and scaled by the downsample factors |
-| Does a 3D point follow the downsample factors as a point does? | Assumed |
-| Does a message without the error flag show as plain information after a click? | Assumed |
-| Is the time of a layer's render options the layer's own time? | Read so. Analysis depends on it |
-| Does a layer rendered outside a render state its origin when an effect before this one grew it? | Read so |
-| Does a downsample factor of 1 give an analysis full resolution? (Q-AE-014) | It is asked for |
-| Does After Effects show its own progress dialog beside an effect's? | One is assumed |
-| Does Premiere hand an effect a layer's pixels in a change by the user? | No. An analysis returns `Unsupported` there |
-| Does After Effects show a generated movie when it finishes outside a command? | Only when the host asks for the frame again |
-| Do the camera and light functions work in the pre-render command on render threads? A header names three other commands | They are called there. A failure keeps the effect's own scene |
-| In which direction and unit is the effect camera's matrix? What does the function give without a camera? | Read as the camera's axes and place in the composition, in pixels. A composition without a camera is assumed to give an error or no camera |
-| Does the camera's image plane shrink at a reduced resolution, and does it follow a pixel aspect other than 1? | Full-size square pixels are assumed |
-| Is a light's cone feather a share of the cone? | Read so |
-| Does every After Effects and Premiere quirk in the registry hold? | Each stays `reported` |
+| No. | Question | Until then |
+| --- | --- | --- |
+| L-01 | Does each applied effect get its own context in a panel? | Controls belong to the context. Two effects in one context would share a control |
+| L-02 | Does After Effects draw the handle of a point parameter that is hidden? | An overlay part for a point stands down |
+| L-03 | Does a drag make one undo step or many? | One is assumed |
+| L-04 | Do drag and key events in the Effect Controls panel name the row? | The bridge uses the row of the last click |
+| L-05 | Are the colors of Drawbot images right in both pixel layouts, and are texts at their estimated heights? | The mini host checks the bytes and the places only |
+| L-06 | Does Premiere apply a parameter write from an effect? (Q-PPRO-001) | The write returns an error in the Premiere profile |
+| L-07 | Does Premiere support Drawbot and overlays in its monitor? (Q-PPRO-005, Q-PPRO-006) | Treated as unavailable |
+| L-08 | Which row comes first in Premiere's software frames? | `HostProfile` holds the order, and the mini host tests both |
+| L-09 | Does Premiere's registration call replace the PiPL? | Both are supplied |
+| L-10 | Which threads does Premiere call the selectors on? The guide answers this for After Effects | Every hook except setup is treated as concurrent |
+| L-11 | Does After Effects 22 load an effect whose resource and registration state API 13.27 while it is built with newer headers? | The mini host states 13.27 |
+| L-12 | Is a world's origin the place of its first pixel in the layer, also for the output? | The bridge reads it so |
+| L-13 | How does After Effects round the size of a downsampled layer? | Rounded up |
+| L-14 | Does `checkout_output` work for an effect that requests no layer, or whose layers are all empty? The guide asks for a layer first | The bridge calls it |
+| L-15 | Does a render copy of the sequence data arrive flat or set up again? | Both read the same |
+| L-16 | Does After Effects show one dialog or two when a render fails with a message? | One is assumed |
+| L-17 | Is color straight in every world, and on the GPU? | Read as straight |
+| L-18 | Does Metal scratch memory outside the host's device suite cause a memory problem? | The kernel engine keeps its own pool |
+| L-19 | In which form does Premiere's GPU filter get a color parameter? The headers do not say | The filter refuses an effect with a color parameter, and Premiere renders it in software |
+| L-20 | In which form does the filter get an arbitrary value, and who frees its memory? | Read as the effect's own flat bytes, and never freed |
+| L-21 | Does a popup count from 1 in the filter, and is a point a part of the frame's size? | Read so |
+| L-22 | Does a layer parameter in the filter hold a track number, 0 for None, and -1 for the effect's own layer? | Read so |
+| L-23 | Does the filter's parameter count equal the number of declared parameters, topics and hidden ones included? | The filter refuses another count |
+| L-24 | Does the filter's downsample factor mean 0.5 or 2 for half? Do its width and height state the downsampled size? | Both factors mean half. The size is read as downsampled |
+| L-25 | Do the filter's clip time and sequence time run at the same speed in a clip with a changed speed? | Assumed |
+| L-26 | Does Premiere call the filter's entry point before the effect's global setup? | Either order works |
+| L-27 | Has a field in a native format half the frame's height, and in which pixels are its points? | Half the height. Points are read in whole-frame pixels |
+| L-28 | Has the GPU filter's frame half the rows for a field? | The effect gets the name of the field only |
+| L-29 | Can After Effects bring other sequence data back after it flattened an effect's data? | The earlier data then gets no `sequenceDestroyed` |
+| L-30 | Does the filter get a frame above 16384 pixels, the largest texture of Metal? | The render returns an error |
+| L-31 | Does After Effects ask for such a frame on the GPU? | The pre-render does not offer the GPU, and the CPU renders |
+| L-32 | In which order does Premiere call global setup, sequence setup, and the filter? | Any order works |
+| L-33 | Does Premiere accept `EffectDependsOnClipName` at global setup, where no clip exists yet? Does a new name then render again? | A refusal is ignored. The effect counts as one that varies from frame to frame |
+| L-34 | Does each clip function answer in a render and on a change, also for a color matte and an adjustment layer? | A clip without a file or a frame rate is accepted. Any other refusal gives no clip |
+| L-35 | Do the clip's start and length count the sequence's frames or the media's, and does a changed speed scale them? | Passed on as the host states them |
+| L-36 | Do Premiere's render copies start with empty sequence data, as the SDK's notes say? | They join the shared data |
+| L-37 | Does Premiere send the command that asks for a flat copy of the sequence data? | It is answered |
+| L-38 | Does the host save an arbitrary value that equals its default? | The mini host saves every value |
+| L-39 | Who owns the handle of an arbitrary parameter that an old project lacks? | The parameter's own default, made by the effect |
+| L-40 | Are the vertices of a mask in full-size layer pixels? | Read so, and scaled by the downsample factors |
+| L-41 | Does a 3D point follow the downsample factors as a point does? | Assumed |
+| L-42 | Does a message without the error flag show as plain information after a click? | Assumed |
+| L-43 | Is the time of a layer's render options the layer's own time? | Read so. Analysis depends on it |
+| L-44 | Does a layer rendered outside a render state its origin when an effect before this one grew it? | Read so |
+| L-45 | Does a downsample factor of 1 give an analysis full resolution? (Q-AE-014) | It is asked for |
+| L-46 | Does After Effects show its own progress dialog beside an effect's? | One is assumed |
+| L-47 | Does Premiere hand an effect a layer's pixels in a change by the user? | No. An analysis returns `Unsupported` there |
+| L-48 | Does After Effects show a generated movie when it finishes outside a command? | Only when the host asks for the frame again |
+| L-49 | Do the camera and light functions work in the pre-render command on render threads? A header names three other commands | They are called there. A failure keeps the effect's own scene |
+| L-50 | In which direction and unit is the effect camera's matrix? What does the function give without a camera? | Read as the camera's axes and place in the composition, in pixels. A composition without a camera is assumed to give an error or no camera |
+| L-51 | Does the camera's image plane shrink at a reduced resolution, and does it follow a pixel aspect other than 1? | Full-size square pixels are assumed |
+| L-52 | Is a light's cone feather a share of the cone? | Read so |
+| L-53 | Does every After Effects and Premiere quirk in the registry hold? | Each stays `reported` |

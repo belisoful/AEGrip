@@ -612,6 +612,38 @@ A_Err freeReference(Handle handle)
 	return A_Err_NONE;
 }
 
+A_Err insertKeyframe(AEGP_StreamRefH stream, AEGP_LTimeMode, const A_Time* time, AEGP_KeyframeIndex* index)
+{
+	const auto& reference = *reinterpret_cast<const Reference*>(stream);
+	auto& keys = reference.call->effect->keyframes[reference.index];
+	const auto [key, inserted] = keys.try_emplace(static_cast<double>(time->value) / static_cast<double>(time->scale));
+	*index = static_cast<AEGP_KeyframeIndex>(std::distance(keys.begin(), key));
+	return A_Err_NONE;
+}
+
+A_Err setKeyframeValue(AEGP_StreamRefH stream, AEGP_KeyframeIndex index, const AEGP_StreamValue2* value)
+{
+	const auto& reference = *reinterpret_cast<const Reference*>(stream);
+	auto& keys = reference.call->effect->keyframes[reference.index];
+	if (index < 0 || index >= static_cast<AEGP_KeyframeIndex>(keys.size())) {
+		return A_Err_PARAMETER;
+	}
+	std::next(keys.begin(), index)->second = value->val.one_d;
+	return A_Err_NONE;
+}
+
+A_Err runScript(AEGP_PluginID plugin, const A_char* script, A_Boolean, AEGP_MemHandle* answer, AEGP_MemHandle* problem)
+{
+	if (plugin != 77 || runningEffect == nullptr) {
+		broken("AEGP_ExecuteScript got a wrong plug-in ID, or no command of an effect runs");
+		return A_Err_PARAMETER;
+	}
+	runningEffect->scripts.push_back(script);
+	*answer = reinterpret_cast<AEGP_MemHandle>(newHandle({'w', 'o', 'r', 'd', 0}));
+	*problem = reinterpret_cast<AEGP_MemHandle>(newHandle({0}));
+	return A_Err_NONE;
+}
+
 A_Err streamFlags(AEGP_StreamRefH stream, AEGP_DynStreamFlags* out)
 {
 	const auto& reference = *reinterpret_cast<const Reference*>(stream);
@@ -676,10 +708,42 @@ void needsFlag(PF_ProgPtr reference, long flag, const char* what)
 	}
 }
 
+/*! The command that asked for the effect's layer last on this thread. */
+thread_local Call* layerCall = nullptr;
+
 A_Err effectLayer(PF_ProgPtr reference, AEGP_LayerH* out)
 {
-	compositionOf(reference, "AEGP_GetEffectLayer");
+	layerCall = &callOf(reference, "AEGP_GetEffectLayer");
+	if (layerCall->command != PF_Cmd_USER_CHANGED_PARAM) {
+		compositionOf(reference, "AEGP_GetEffectLayer");
+	}
 	*out = handleOf(kOwnLayer);
+	return A_Err_NONE;
+}
+
+A_Err layerStream(AEGP_PluginID plugin, AEGP_LayerH layer, AEGP_LayerStream which, AEGP_StreamRefH* out)
+{
+	if (plugin != 77 || layerCall == nullptr || layer != handleOf(kOwnLayer) || which != AEGP_LayerStream_TIME_REMAP) {
+		broken("AEGP_GetNewLayerStream got a wrong plug-in ID, another layer, or another stream than time remapping");
+		return A_Err_PARAMETER;
+	}
+	++layerCall->references;
+	*out = reinterpret_cast<AEGP_StreamRefH>(new Reference{layerCall, 0});
+	return A_Err_NONE;
+}
+
+/*! The layer plays twice as fast as its source. */
+A_Err streamValue(AEGP_PluginID, AEGP_StreamRefH stream, AEGP_LTimeMode, const A_Time* time, A_Boolean, AEGP_StreamValue2* out)
+{
+	++reinterpret_cast<Reference*>(stream)->call->references;
+	out->streamH = stream;
+	out->val.one_d = 2 * secondsOf(*time);
+	return A_Err_NONE;
+}
+
+A_Err freeStreamValue(AEGP_StreamValue2* value)
+{
+	--reinterpret_cast<Reference*>(value->streamH)->call->references;
 	return A_Err_NONE;
 }
 
@@ -857,7 +921,19 @@ const SuiteTable& suites()
 				 s.GetGPUWorldData = &gpuData;
 			 })},
 #endif
-			{{kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6}, make(AEGP_UtilitySuite6{}, [](auto& s) { s.AEGP_RegisterWithAEGP = &registerPlugin; })},
+			{{kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6}, make(AEGP_UtilitySuite6{}, [](auto& s) {
+				 s.AEGP_RegisterWithAEGP = &registerPlugin;
+				 s.AEGP_ExecuteScript = &runScript;
+			 })},
+			{{kAEGPMemorySuite, kAEGPMemorySuiteVersion1}, make(AEGP_MemorySuite1{}, [](auto& s) {
+				 s.AEGP_LockMemHandle = [](AEGP_MemHandle handle, void** out) -> A_Err { return *out = *reinterpret_cast<PF_Handle>(handle), A_Err_NONE; };
+				 s.AEGP_UnlockMemHandle = [](AEGP_MemHandle) -> A_Err { return A_Err_NONE; };
+				 s.AEGP_FreeMemHandle = [](AEGP_MemHandle handle) -> A_Err { return dispose(reinterpret_cast<PF_Handle>(handle)), A_Err_NONE; };
+			 })},
+			{{kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5}, make(AEGP_KeyframeSuite5{}, [](auto& s) {
+				 s.AEGP_InsertKeyframe = &insertKeyframe;
+				 s.AEGP_SetKeyframeValue = &setKeyframeValue;
+			 })},
 			{{kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1}, make(AEGP_PFInterfaceSuite1{}, [](auto& s) {
 				 s.AEGP_GetNewEffectForEffect = &effectReference;
 				 s.AEGP_GetEffectLayer = &effectLayer;
@@ -895,6 +971,9 @@ const SuiteTable& suites()
 				 s.AEGP_GetNewEffectStreamByIndex = &streamReference;
 				 s.AEGP_DisposeStream = &freeReference<AEGP_StreamRefH>;
 				 s.AEGP_GetLayerStreamValue = &layerValue;
+				 s.AEGP_GetNewLayerStream = &layerStream;
+				 s.AEGP_GetNewStreamValue = &streamValue;
+				 s.AEGP_DisposeStreamValue = &freeStreamValue;
 			 })},
 			{{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4}, make(AEGP_DynamicStreamSuite4{}, [](auto& s) {
 				 s.AEGP_GetDynamicStreamFlags = &streamFlags;

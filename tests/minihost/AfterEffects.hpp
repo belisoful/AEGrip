@@ -277,6 +277,9 @@ public:
 	int renderCopies{0};              /*!< How often the render threads got new sequence data. */
 	std::map<int, PF_ParamDef> shown;  /*!< What the effect changed in the panel. */
 	std::set<int> hidden;              /*!< The parameters whose stream is hidden. */
+	/*! The keyframes the effect set: a parameter, a second, and the value. */
+	std::map<int, std::map<double, double>> keyframes;
+	std::vector<std::string> scripts;  /*!< The scripts the effect ran. Each one answers "word". */
 
 private:
 	const Plugin& plugin_;

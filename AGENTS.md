@@ -9,6 +9,7 @@ adapters on top of it offer FxGrip's and OfxGrip's models.
 - `Docs/Plan.md` — the scope of 0.1, the steps, the decisions.
 - `Docs/Layering.md` — the design and its rules. Read it before adding a file.
 - `Docs/Parity.md` — what AEGrip does with each part of FxGrip and OfxGrip.
+- `Docs/Live.md` — the run list for the live phase, and which probe answers which question.
 - `Docs/Tools.md` — the tools shared with OfxGrip and how to take or offer one.
 - `../Research/` — the decisions (D-…) and the host quirks registry (Q-…).
 
@@ -33,7 +34,7 @@ cmake --preset windows-arm64 && cmake --build --preset windows-arm64
 to `local/AfterEffectsSDK`.
 `AEGRIP_PPRO_SDK` names the Premiere Pro C++ SDK's folder, and defaults to the newest one in `local/`. Without it, the
 build leaves out Premiere's GPU filter and the shared sequence data. Without the After Effects SDK, it leaves
-out the bridge, `plugins/`, and `tests/minihost` with its tests.
+out the bridge, `plugins/`, `probes/`, and `tests/minihost` with its tests.
 
 The Full Check runs before every commit: the presets `debug`, `asan-ubsan`, `tsan`, and `coverage`, then
 `scripts/coverage.sh build/coverage`. Run long builds through the shared queue
@@ -42,8 +43,8 @@ The Full Check runs before every commit: the presets `debug`, `asan-ubsan`, `tsa
 ## Rules
 
 - **No Adobe file enters this repository.** Adobe's terms allow the SDK for development and forbid passing
-  its files on. The SDK's path is a build option. Only `src/ae/bridge/`, `include/aegrip/raw/`, and the
-  mini host include its headers.
+  its files on. The SDK's path is a build option. Only `src/ae/bridge/`, `include/aegrip/raw/`, `probes/`,
+  and the mini host include its headers.
 - The repositories under `local/` are for study (D-001). Never copy, port, or closely paraphrase their code.
 - A file includes only its own layer and the layers below it. The build fails otherwise.
 - An imported tool changes in place, followed by `scripts/import-tools.py record`. A fix that OfxGrip
@@ -53,6 +54,13 @@ The Full Check runs before every commit: the presets `debug`, `asan-ubsan`, `tsa
 - No lock is held across a call into the host. No environment variable is read at render time.
 - Code asks `HostProfile` for a quirk or a capability, never for a host name (D-005).
 - No exception crosses an entry point.
+
+## Probes
+
+`probes/` holds effects that log what a live host does. They are no samples, and no release contains them.
+`AEGRIP_BUILD_PROBES` turns them off. A new question in section 7 of `Docs/Plan.md` gets the next number and a step in
+`Docs/Live.md`, and so does a new Adobe quirk. A test fails otherwise. `scripts/probes.py` installs the bundles into the
+folder of the Adobe applications. Ask the developer before that. `scripts/probe-report.py` reads the logs.
 
 ## Code Conventions
 

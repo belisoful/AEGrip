@@ -11,6 +11,7 @@ FxGrip's and OfxGrip's models work in the test host. The [port matrix](Docs/Pari
 - [Plan](Docs/Plan.md)
 - [Layering](Docs/Layering.md)
 - [Port matrix](Docs/Parity.md)
+- [Live run list](Docs/Live.md)
 - [Tools](Docs/Tools.md)
 
 AEGrip contains no file of Adobe's SDKs. The parts that call After Effects or Premiere Pro need the SDK,

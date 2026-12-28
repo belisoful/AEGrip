@@ -11,6 +11,7 @@ project(AEGrip
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 option(AEGRIP_BUILD_TESTS "Build the test suite" ON)
+option(AEGRIP_BUILD_PROBES "Build the probes for the live runs" ON)
 option(AEGRIP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(AEGRIP_COVERAGE "Instrument for source-based coverage" OFF)
 option(AEGRIP_FULL_DEBUG_INFO "Write full debug information, which makes the build folder several times larger" OFF)
@@ -37,6 +38,9 @@ include(AEGripPlugin)
 add_subdirectory(src)
 if(TARGET AEGrip::bridge AND (APPLE OR WIN32))
   add_subdirectory(plugins)
+  if(AEGRIP_BUILD_PROBES)
+    add_subdirectory(probes)
+  endif()
 endif()
 
 if(AEGRIP_BUILD_TESTS)
