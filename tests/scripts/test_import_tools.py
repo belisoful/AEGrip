@@ -31,10 +31,10 @@ class ImportTools(unittest.TestCase):
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding="utf-8", newline="\n")
 
     def git(self, *arguments):
-        command = ["git", "-C", str(self.source), "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+        command = ["git", "-C", str(self.source), "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
         return subprocess.run([*command, *arguments], check=True, capture_output=True, text=True).stdout.strip()
 
     def commit(self, **changes):
@@ -71,7 +71,7 @@ class ImportTools(unittest.TestCase):
 
     def test_an_unrecorded_edit_fails_the_check_and_blocks_the_import(self):
         self.assert_ok(self.run_script("import"))
-        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
+        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8", newline="\n")
         self.assertEqual(self.run_script("check").returncode, 1)
         self.assertEqual(self.run_script("check", source=self.root / "none").returncode, 1)
         self.assertEqual(self.run_script("import").returncode, 1)
@@ -79,7 +79,7 @@ class ImportTools(unittest.TestCase):
 
     def test_a_recorded_edit_survives_a_new_pin(self):
         self.assert_ok(self.run_script("import"))
-        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
+        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8", newline="\n")
         self.assert_ok(self.run_script("record"))
         self.assert_ok(self.run_script("check"))
         self.write(self.source / "include/ofxgrip/core/One.hpp", HEADER.replace("OFXGRIP_NAMESPACE_END", "int seven();\nOFXGRIP_NAMESPACE_END"))
@@ -92,7 +92,7 @@ class ImportTools(unittest.TestCase):
 
     def test_an_edit_can_be_recorded_before_a_new_unit_arrives(self):
         self.assert_ok(self.run_script("import"))
-        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
+        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8", newline="\n")
         self.commit_empty(units=["core/One", "core/Two"])
         self.assert_ok(self.run_script("record"))
         self.assertEqual(self.run_script("check").returncode, 1)
@@ -103,7 +103,7 @@ class ImportTools(unittest.TestCase):
 
     def test_a_patch_that_no_longer_applies_writes_nothing(self):
         self.assert_ok(self.run_script("import"))
-        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
+        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8", newline="\n")
         self.assert_ok(self.run_script("record"))
         before = self.header.read_bytes()
         self.write(self.source / "include/ofxgrip/core/One.hpp", HEADER.replace("two", "zwei"))
@@ -117,7 +117,7 @@ class ImportTools(unittest.TestCase):
 
     def test_a_patch_the_source_took_over_is_no_obstacle(self):
         self.assert_ok(self.run_script("import"))
-        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
+        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8", newline="\n")
         self.assert_ok(self.run_script("record"))
         self.write(self.source / "include/ofxgrip/core/One.hpp", HEADER.replace("two", "deux").replace("OFXGRIP_NAMESPACE_END", "int seven();\nOFXGRIP_NAMESPACE_END"))
         self.commit()

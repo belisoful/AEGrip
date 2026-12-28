@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-27. Status: steps 1 to 10 are done. The Windows build (step 11) is written on the Mac and has not been compiled. The live phase follows (section 5). `Layering.md` holds the design.
+Date: 2026-12-27. Status: steps 1 to 10 are done. The Windows build (step 11) works on x64 without Adobe's SDKs. The plug-ins, the mini host, and ARM are open. The live phase follows (section 5). `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -91,10 +91,15 @@ interface with the Rust crate. A retimer, a paint effect, and a multi-plane effe
 The matrix is `Parity.md`.
 
 Step 11 is written on the Mac: the presets `windows`, `windows-release`, and `windows-arm64`, the `.aex` with its resource,
-the windows and views from OfxGrip, the dialogs, and the mini host's loading of an `.aex`. No Windows compiler has read
-it. The bytes of the resource are checked on the Mac. These points wait for the Windows machine:
+the windows and views from OfxGrip, the dialogs, and the mini host's loading of an `.aex`. The bytes of the resource are
+checked on the Mac.
 
-- The build and the tests on x64, and the compilation for ARM.
+The first build on Windows x64 ran on 2026-12-27 with Visual Studio 2022, without Adobe's SDKs, at `b84dd55`. The sources of
+the framework compiled without a warning. One test file needed a change, and so did two tests. The windows, views, dialogs, and
+image codecs pass their tests there. These points are open:
+
+- The bridge, the plug-ins, and the mini host on x64. They need Adobe's SDKs on that machine.
+- The compilation for ARM. The compiler is not installed there.
 - A comparison of the resource with the output of Adobe's `PiPLtool.exe`. The layout is taken from Adobe's template.
 - An effect that uses the window thread without `EffectWindow` does not call `releaseWindowPlatform`. The window class
   may then outlive the plug-in.
@@ -107,7 +112,7 @@ code have tests. The fixes that OfxGrip or FxGrip needs are in `Tools.md`. These
 - `SharedCache` never trims an entry of 0 bytes. A thread that waits for an entry does not look at the host's cancel.
   Two makers that ask for each other's entry wait forever.
 - The first render at a late time runs every particle step before it, without a look at the host's cancel.
-- The image codecs for Windows and Linux are changed by reading only. No build has compiled them. On Linux, `xz` data still
+- The image codecs for Linux are changed by reading only. No build has compiled them. There, `xz` data still
   states how much memory it takes.
 - An author names what a physics simulation follows from. Without a name, a changed simulation keeps its old steps.
 - A font menu can show another row than the font that renders, when the project comes from a machine with other fonts.

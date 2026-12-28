@@ -103,9 +103,9 @@ TEST_F(LiveImageTest, EveryChannelOrderShowsTheSameColor)
 			stored[channelIndex(order, c)] = color[c];
 		}
 		const ImageBuffer image = filled(2, 2, stored, Components::RGBA, BitDepth::Float, Premultiplication::Unpremultiplied);
-		ImageView view = image.view();
-		view.desc.channelOrder = order;
-		ASSERT_TRUE(feed->publish(0, view));
+		ImageView ordered = image.view();
+		ordered.desc.channelOrder = order;
+		ASSERT_TRUE(feed->publish(0, ordered));
 		EXPECT_EQ(pixel(0), (std::vector<int>{128, 64, 0, 128})) << static_cast<int>(order);
 	}
 }
