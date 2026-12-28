@@ -81,10 +81,6 @@ std::string nativeName(std::string text);
 Point2D pointFromNative(Point2D point, const PointSpace& space) noexcept;
 Point2D pointToNative(Point2D point, const PointSpace& space) noexcept;
 
-/*! A menu entry's label as Adobe can take it. The host gets the labels as one text with `|` between
-    them, and reads `(-` as a line. */
-std::string popupLabel(std::string label);
-
 /*! The smallest whole pixels that cover a region in full-size pixels with y up. */
 PixelRect pixelsOf(const RectD& region, Point2D scale, int layerHeight);
 /*! The reverse. An empty rectangle gives an empty region. */

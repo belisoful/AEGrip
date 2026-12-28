@@ -27,9 +27,7 @@ waits for a live test.
   FxGrip's vocabulary on Adobe        OfxGrip's vocabulary on Adobe
  ─────────────────────────────────────────────────────────────────────
   ae/   the native framework, and what an After Effects author uses
-    archetypes   kernel, transition, generator, ...
     features     licensing, versioning, visibility, menus, ...
-    ext          aftereffects (AEGP), premiere (clip, sequence)
     effect       descriptor, parameters, sequence data,
                  pre-render, render, arbitrary data
      ui          events, Drawbot, effect controls
@@ -158,7 +156,7 @@ packaging change later.
 | `FloatSlider` | `double` | Valid and slider ranges, precision, percent display |
 | `Angle` | Degrees | |
 | `Checkbox` | `bool` | |
-| `Popup` | 1-based index, or the entry's key | Entries have stable keys. The host stores the index, so entries are only appended |
+| `Popup` | 1-based index, or the entry's key | Entries have stable keys. The host stores the index, so entries are only appended. A stored index without an entry reads as the default entry |
 | `Color` | Float RGB | The control has no alpha |
 | `Point` | Layer pixels, y down | |
 | `Point3D` | Layer pixels, y down | After Effects only |
@@ -198,12 +196,18 @@ and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::
   copies the data to its render threads for that flag only.
 - **Versions.** The struct has a version, and `Instance::storedVersion` states the stored one.
 - **Unreadable data.** The effect starts with the default. The stored bytes stay until the author's code
-  edits the data, so an older release does not destroy the data of a newer one.
+  edits the data, so an older release does not destroy the data of a newer one. That holds for the
+  author's part and for all of the bytes when AEGrip cannot read their form.
 - **Render copies.** After Effects hands render a read-only copy. The framework reads it through the
   const sequence data suite. Premiere's render clones start without data. The opaque effect data
   suite shares one copy of the encoded bytes among the clones and the GPU filter. A change replaces the
-  bytes for all of them. `sequenceDestroyed` runs when the last copy goes. The suite needs the Premiere Pro
-  SDK. A build without it gives a clone the default data.
+  bytes for all of them, and so does data that the host brings back in `SEQUENCE_RESETUP`. A clone never
+  registers data. One that comes before its effect has the default data until the effect registers its own.
+  `sequenceDestroyed` runs when the last copy goes. The suite needs the Premiere Pro SDK. A build without
+  it gives a clone the default data.
+- **A save.** The host flattens the data of an effect that lives on, and sets it up again. No hook runs, and
+  the clones keep the shared data in between. Each `sequenceCreated` and `sequenceRestored` has one
+  `sequenceDestroyed`.
 - **Shared state.** The instance ID is part of the sequence data. A duplicated layer starts with the
   same ID. An entry's key therefore includes a hash of the inputs, and a shared entry is correct for both
   layers. The framework gives the duplicate its own ID at the first user change. A flag in
@@ -224,7 +228,9 @@ from them:
 | `toText` and `fromText`, optional | Print and scan, for copy and paste as text |
 
 The host's handle holds a pointer to a heap object that never changes after it is made. A decode
-failure gives the default value and logs an error.
+failure gives the default value and logs an error. The handle keeps the stored bytes and gives them back
+to the host until an edit replaces the value, so an older release does not destroy the value of a newer
+one. That includes `InstanceState`.
 
 ### 3.7 Render
 
@@ -249,7 +255,8 @@ One pair of hooks serves four paths:
   the pixel aspect ratio, the bit depth, and the decoded sequence data. `render` has no other way to
   read a parameter (D-002).
 - **Extra dependencies.** State outside the parameters that changes the picture goes into the host's
-  cache key through `PreRender::dependsOn`.
+  cache key through `PreRender::dependsOn`. The framework adds the sequence data for an effect that
+  states `mixesDependencies`, because the host then compares the key alone.
 - **Same code, both calls.** In the GPU filter `preRender` runs twice for a frame. It is `const` and
   depends only on its arguments, so both runs agree.
 
@@ -294,10 +301,12 @@ Conversions are exact, and the frame number is derived.
   filter. The author states `rendersOnGpu`. `FrameKernel` runs the kernel's build for the frame's device,
   and fails with a clear message where the kernel has none.
 - Metal serves both hosts on the Mac. CUDA and DirectX 12 follow on Windows.
+- A frame or an input over 16384 pixels on a side is too large for a texture. The pre-render then does not offer
+  the GPU, and After Effects renders the frame on the CPU.
 - GPU frames start at the top row, so the tile's `kGripTileRowsAscend` flag stays clear, as in FxGrip.
 - Metal has no 32-bit float texture format with BGRA order, and a kernel writes a texture. An embedded
-  pass changes the order before and after the kernel. It joins the color conversion pass where both run:
-  every channel has the same transfer curve, so the swap of red and blue is part of the gamut matrix.
+  pass changes the order before and after the kernel. It joins the color conversion pass where both run.
+  The pass swaps red and blue by component, so a channel that is not finite leaves the others as they are.
 - The engine reads GPU frames in RGBA and BGRA order. An ARGB GPU frame fails, and no Adobe host has one.
 - `RenderFrame::bind` fills a dispatch from the frame. A kernel works with y up. Every image shares one
   space whose origin is the lower left corner of the effect's layer.
@@ -340,10 +349,17 @@ Conversions are exact, and the frame number is derived.
 
 A capability that a host lacks reads as unavailable. `Effect` has no virtual function for one host.
 
-| Module | Contents |
-| --- | --- |
-| `ext/aftereffects` | AEGP access from an effect: hidden streams, later scripts and the compute cache. The guide allows these suites on the main thread only, so the API exists only in main-thread hooks. The composition's camera and lights are an exception. Adobe offers them for rendering, and `PreRender` reads them |
-| `ext/premiere` | Clip name, speed, duration, and timecode, sequence time, transition registration, pixel format registration |
+| Host | Contents | Where |
+| --- | --- | --- |
+| After Effects | Hidden streams. The guide allows the AEGP suites on the main thread only, so only main-thread hooks offer this | `ParamEdit` |
+| After Effects | The composition's camera and lights. Adobe offers them for rendering | `PreRender::camera`, `PreRender::lights` |
+| Premiere Pro | The clip's name, file, speed, start, length, and place in the sequence, the media's timecode and frame rate, and the sequence time | `PreRender::clip`, `ParamEdit::clip` |
+
+An effect that reads its clip in a render states `readsClip`. The host then counts its picture as one that varies from
+frame to frame, because a timecode changes without a parameter. The host also learns that the picture depends on the
+clip's name. Premiere's GPU filter has no function for the timecode, so it refuses such an effect, and Premiere renders
+the effect in software. `clip` gives nothing in After Effects, in a build without the Premiere Pro SDK, and in a host
+that lacks one of the functions. The bridge states the pixel formats itself.
 
 `HostProfile` holds the host, its version, the suites that were found, and the active quirks. Code asks
 for a quirk or a capability, never for a host name (D-005).
@@ -450,8 +466,9 @@ in the process until the user's next change saves them.
 shows the layer as if it filled the composition.
 
 **Old projects.** A render writes no parameter. `Versioning` therefore migrates the values that a render of an old
-project reads, in memory, each time. The first change by the user stores them. A migration sees the value at one time, so
-it must work on each keyframe alone. It is `const` and depends on the values it reads.
+project reads, in memory, each time. The first change by the user stores them, also a change through a control of the
+effect. While a parameter that the author's function uses has keyframes, nothing is stored and the renders go on
+migrating. A migration sees the value at one time, so it must work on each keyframe alone. It is `const` and depends on the values it reads.
 
 A project that lacks a parameter gets the declared default. `oldProjectValue` states another one, and a state without
 a version record marks the project as old.
@@ -486,7 +503,7 @@ write an Adobe effect with that library's concepts and names. Both adapters are 
 | Plug-in state | `fxgrip::RenderSnapshot`. The bytes an effect adds go into the host's cache key |
 | Extension bus and its events | The native hooks, posted in FxGrip's order |
 | Tags, meta, flags, labels | Entries of `InstanceState`, so they are saved and follow undo |
-| `.fxpreset` presets | Read and written unchanged. Point values convert to y down |
+| `.fxpreset` presets | A file states the framework that wrote it. AEGrip's own files hold full-size pixels, y up, and degrees. A file of FxGrip or FxFactory holds fractions of the image and radians, and one of OfxGrip square pixels. Those convert when they apply |
 | Rules | Evaluated in the manifest's terms at each refresh of the panel |
 | Migrations | `Versioning`. `onMigrate` runs after the renames |
 | Per-host records | `aftereffects`, `premiere`, or `adobe`. A host that excludes a parameter hides it, because both hosts read one declaration |
@@ -637,7 +654,7 @@ OfxGrip:
 
 | Tool | Change |
 | --- | --- |
-| `Types`, `Image` | Done: a channel order (RGBA, ARGB, BGRA), and a 16-bit depth whose white is 32768 |
+| `Types`, `Image` | Done: a channel order (RGBA, ARGB, BGRA), and a 16-bit depth whose white is 32768. The tracker, the compressed image, and the inference tools read both |
 | `KernelPixels`, CPU backend | Done: read and write the channel order and both row directions |
 | `KernelEngine`, Metal backend | Done: the order pass for BGRA frames, and the row direction as a value of the dispatch. OfxGrip sets the rows-ascend flag on every one |
 | `Services` | Done: OpenFX's action phases are left out. The phases of Adobe's selectors belong to `ae/` |
@@ -688,7 +705,7 @@ Adobe loads plug-ins into the host's process. OfxGrip's rules apply:
 
 ## 10. Relation to the other repositories
 
-- **OfxGrip** consumes AEGrip's public 0.1 API as the model for its step 7. It includes no AEGrip file.
+- **OfxGrip** has an adapter of its own on AEGrip's public API, and names the AEGrip commit it follows.
 - **FxGrip** gets its own AEGrip vocabulary in its own repository, if the developer wants one.
 - **AEGrip-Examples** holds the samples. The samples of 0.1 are in `plugins/`, because the integration tests
   load them.

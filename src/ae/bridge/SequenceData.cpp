@@ -5,7 +5,9 @@
 #include <aegrip/core/Codec.hpp>
 
 #include <algorithm>
+#include <random>
 #include <string_view>
+#include <utility>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -14,36 +16,25 @@ namespace bridge {
 namespace {
 
 // In the handle, little-endian: "AEGS", u16 form version, u16 flags, u32 length, the instance's flat
-// form, and i32 the effect's number with the flag for a reference. The length is stated because a host
-// can round up the size of a handle. A later form version only adds bytes at the end, so an older AEGrip
-// still reads the instance.
+// form, u64 the session for a handle that holds something in one, and i32 the effect's number for a
+// reference. The length is stated because a host can round up the size of a handle. A later form version
+// only adds bytes at the end, so an older AEGrip still reads the instance.
 constexpr std::string_view kMagic = "AEGS";
 constexpr std::uint16_t kFormVersion = 1;
 /*! The identifier belongs to this effect alone. A copy that leaves the session starts without it. */
 constexpr std::uint16_t kOwnsId = 1;
-/*! The handle counts as a reference to shared data. */
 constexpr std::uint16_t kRefers = 2;
+constexpr std::uint16_t kLive = 4;
+constexpr std::uint16_t kCopy = 8;
 
-/*! The parts of the bytes. */
-struct Stored {
-	std::uint16_t flags{0};
-	Bytes flat;
-	std::optional<EffectNumber> reference;
-};
-
-std::optional<Stored> parse(std::span<const std::uint8_t> memory)
+/*! Tells the handles of this process from bytes that a project brings back. */
+std::uint64_t session()
 {
-	ByteReader reader(memory);
-	std::uint16_t form = 0;
-	Stored out;
-	if (!reader.magic(kMagic) || !reader.u16(form) || form < kFormVersion || !reader.u16(out.flags) || !reader.bytes(out.flat)) {
-		return std::nullopt;
-	}
-	EffectNumber number = 0;
-	if ((out.flags & kRefers) != 0 && reader.i32(number)) {
-		out.reference = number;
-	}
-	return out;
+	static const std::uint64_t number = [] {
+		std::random_device random;
+		return std::uint64_t{random()} << 32 | random();
+	}();
+	return number;
 }
 
 std::span<const std::uint8_t> memoryOf(const LockedHandle& handle) noexcept
@@ -53,22 +44,58 @@ std::span<const std::uint8_t> memoryOf(const LockedHandle& handle) noexcept
 
 }  // namespace
 
+StoredSequence storedSequence(std::span<const std::uint8_t> memory)
+{
+	ByteReader reader(memory);
+	std::uint16_t form = 0;
+	StoredSequence out;
+	if (!reader.magic(kMagic) || !reader.u16(form) || form < kFormVersion || !reader.u16(out.flags) || !reader.bytes(out.flat)) {
+		out.flags = 0;
+		out.flat.assign(memory.begin(), memory.end());
+		return out;
+	}
+	out.isReadable = true;
+	std::uint32_t low = 0;
+	std::uint32_t high = 0;
+	if ((out.flags & (kRefers | kLive | kCopy)) == 0 || !reader.u32(low) || !reader.u32(high) || (std::uint64_t{high} << 32 | low) != session()) {
+		return out;
+	}
+	out.holding.isLive = (out.flags & kLive) != 0;
+	out.holding.isCopy = (out.flags & kCopy) != 0;
+	EffectNumber number = 0;
+	if ((out.flags & kRefers) != 0 && reader.i32(number)) {
+		out.holding.reference = number;
+	}
+	return out;
+}
+
+StoredSequence storedSequence(const PF_InData& in)
+{
+	const LockedHandle locked(in, in.sequence_data);
+	return storedSequence(memoryOf(locked));
+}
+
 Instance decodeSequence(std::span<const std::uint8_t> memory, const std::shared_ptr<const FlatType>& type)
 {
-	const std::optional<Stored> stored = parse(memory);
-	if (!stored) {
-		systemLog().error("The sequence data is damaged. The effect starts with its defaults.");
-		return Instance::create(type);
-	}
+	const StoredSequence stored = storedSequence(memory);
 	Error problem;
-	Instance instance = Instance::restore(stored->flat, type, &problem);
+	Instance instance = Instance::restore(stored.flat, type, &problem);
 	if (problem) {
 		systemLog().error(problem.describe());
 	}
-	if ((stored->flags & kOwnsId) != 0) {
+	if ((stored.flags & kOwnsId) != 0) {
 		instance.confirmId();
 	}
 	return instance;
+}
+
+Instance decodeSequence(const PF_InData& in, const std::shared_ptr<const FlatType>& type)
+{
+	if (in.sequence_data == nullptr) {
+		return Instance::create(type);
+	}
+	const LockedHandle locked(in, in.sequence_data);
+	return decodeSequence(memoryOf(locked), type);
 }
 
 Instance decodeSequence(const PF_InData& in, const SharedSequence& shared, const std::shared_ptr<const FlatType>& type)
@@ -76,11 +103,7 @@ Instance decodeSequence(const PF_InData& in, const SharedSequence& shared, const
 	if (const SharedBytes bytes = shared.read()) {
 		return decodeSequence(*bytes, type);
 	}
-	if (in.sequence_data == nullptr) {
-		return Instance::create(type);
-	}
-	const LockedHandle locked(in, in.sequence_data);
-	return decodeSequence(memoryOf(locked), type);
+	return decodeSequence(in, type);
 }
 
 Instance decodeSequenceForRender(const PF_InData& in, const SharedSequence& shared, const std::shared_ptr<const FlatType>& type)
@@ -99,25 +122,28 @@ Instance decodeSequenceForRender(const PF_InData& in, const SharedSequence& shar
 	return decodeSequence({static_cast<const std::uint8_t*>(*handle), *handle == nullptr ? 0 : size}, type);
 }
 
-Bytes encodeSequence(const Instance& instance, Identity identity, std::optional<EffectNumber> reference)
+Bytes encodeSequence(const Instance& instance, Identity identity, const Holding& holding)
 {
+	const Bytes flat = instance.flatten();
+	const bool isHeld = holding.reference || holding.isLive || holding.isCopy;
+	if (!isHeld && !Instance::isFlatForm(flat)) {
+		// Bytes AEGrip never understood leave the session as they came.
+		return flat;
+	}
 	Bytes out;
 	ByteWriter writer(out);
 	writer.raw(kMagic);
 	writer.u16(kFormVersion);
-	writer.u16(static_cast<std::uint16_t>((identity == Identity::Kept && instance.ownsId() ? kOwnsId : 0) | (reference ? kRefers : 0)));
-	writer.bytes(instance.flatten());
-	if (reference) {
-		writer.i32(*reference);
+	writer.u16(static_cast<std::uint16_t>((identity == Identity::Kept && instance.ownsId() ? kOwnsId : 0) | (holding.reference ? kRefers : 0) | (holding.isLive ? kLive : 0) | (holding.isCopy ? kCopy : 0)));
+	writer.bytes(flat);
+	if (isHeld) {
+		writer.u32(static_cast<std::uint32_t>(session()));
+		writer.u32(static_cast<std::uint32_t>(session() >> 32));
+	}
+	if (holding.reference) {
+		writer.i32(*holding.reference);
 	}
 	return out;
-}
-
-std::optional<EffectNumber> referenceIn(const PF_InData& in)
-{
-	const LockedHandle locked(in, in.sequence_data);
-	const std::optional<Stored> stored = parse(memoryOf(locked));
-	return stored ? stored->reference : std::nullopt;
 }
 
 bool storeSequence(const PF_InData& in, PF_OutData& out, const Bytes& bytes)
@@ -133,6 +159,51 @@ bool storeSequence(const PF_InData& in, PF_OutData& out, const Bytes& bytes)
 	out.sequence_data = newHandle(in, bytes.data(), bytes.size());
 	disposeHandle(in, in.sequence_data);
 	return true;
+}
+
+void FlattenedSequences::keepLife(Bytes flat)
+{
+	const std::lock_guard lock(mutex_);
+	++lives_[std::move(flat)];
+}
+
+bool FlattenedSequences::takeLife(const Bytes& flat)
+{
+	const std::lock_guard lock(mutex_);
+	const auto found = lives_.find(flat);
+	if (found == lives_.end()) {
+		return false;
+	}
+	if (--found->second == 0) {
+		lives_.erase(found);
+	}
+	return true;
+}
+
+void FlattenedSequences::keepReference(EffectNumber number)
+{
+	const std::lock_guard lock(mutex_);
+	++references_[number];
+}
+
+bool FlattenedSequences::takeReference(std::optional<EffectNumber> number)
+{
+	const std::lock_guard lock(mutex_);
+	const auto found = number ? references_.find(*number) : references_.end();
+	if (found == references_.end()) {
+		return false;
+	}
+	if (--found->second == 0) {
+		references_.erase(found);
+	}
+	return true;
+}
+
+void FlattenedSequences::clear()
+{
+	const std::lock_guard lock(mutex_);
+	lives_.clear();
+	references_.clear();
 }
 
 }  // namespace bridge

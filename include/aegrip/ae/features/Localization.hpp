@@ -23,7 +23,8 @@ public:
 	explicit Localization(StringTable table) : table_(std::move(table)) {}
 
 	int priority() const noexcept override { return kPriority; }
-	/*! Translates the declarations. A name Adobe cannot store in 31 bytes is cut there. */
+	/*! Translates the declarations. A name Adobe cannot store in 31 bytes is cut there, and a cut name finds
+	    the translation of the whole one. A mark that Adobe reads as part of a menu is replaced. */
 	void paramsDeclared(ParamDeclarations& params) override;
 
 	const StringTable& table() const noexcept { return table_; }

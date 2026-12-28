@@ -9,8 +9,8 @@
 	Introduced in AEGrip 0.1.0. macOS only. A host frame becomes a texture over its buffer when
 	the rows are aligned for one, and an intermediate texture filled by a blit otherwise; the
 	destination renders in place when the window covers the frame and the rows allow it, and
-	through an intermediate texture that a blit copies into the window otherwise. On the Fusion
-	page the source is copied to a scratch buffer first (Q-RESOLVE-031). The backend encodes on
+	through an intermediate texture that a blit copies into the window otherwise. A frame that
+	states `needsIntermediateCopy` is copied to a scratch buffer first. The backend encodes on
 	the host's queue and commits without waiting.
 */
 #pragma once
@@ -33,6 +33,9 @@ public:
 	/*! A scratch buffer filled with the pixels. The buffer is shared memory, so the copy is
 	    done when the call returns. Introduced in AEGrip 0.1.0. */
 	Error uploadImage(const KernelImage& like, const ImageView& pixels, KernelImage& out) override;
+	/*! Drops every context with its queue, its pooled buffers, and its compiled kernels.
+	    Introduced in AEGrip 0.1.0. */
+	void releaseDeviceState() override;
 	/*! Registers the backend with `KernelEngine::shared()`. Idempotent. */
 	static void registerWithEngine();
 };

@@ -31,7 +31,8 @@ const KernelRecord& colorConvertKernelRecord();
 const KernelColorBuild* kernelColorBuild(GpuApi api);
 
 /*! The conversion kernel's parameter values for one conversion. `premultiplied` says the
-    image's color components carry the alpha product. */
-KernelValueMap colorConvertValues(const ColorConversion& conversion, bool premultiplied);
+    image's color components carry the alpha product. The kernel reads a BGRA source and writes a
+    BGRA destination component by component, so the channels stay apart. */
+KernelValueMap colorConvertValues(const ColorConversion& conversion, bool premultiplied, bool sourceIsBgra = false, bool destinationIsBgra = false);
 
 AEGRIP_NAMESPACE_END

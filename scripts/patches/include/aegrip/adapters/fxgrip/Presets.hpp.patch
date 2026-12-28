@@ -56,16 +56,18 @@ diff --git a/include/aegrip/adapters/fxgrip/Presets.hpp b/include/aegrip/adapter
  	/*! The recorded selection name of a control, or empty. */
  	std::string selectedName(ParameterId control) const;
  	/*! The tag a control lists. */
-@@ -169,8 +161,6 @@ public:
+@@ -169,8 +161,8 @@ public:
  
  private:
  	void restoreSelections();
 -	void watchUserFolders();
 -	void refreshMenus();
++	/*! Puts each menu on the row of its recorded preset. */
++	void showSelections();
  	void onChange(const ChangeEvent& change);
  	void select(ParameterId control, int index);
  	void record(ParameterId control, std::string_view name);
-@@ -180,10 +170,6 @@ private:
+@@ -180,10 +172,6 @@ private:
  	std::vector<ParameterId> controls_;
  	std::map<ParameterId, std::string> tags_;
  	std::map<ParameterId, int> lastIndex_;

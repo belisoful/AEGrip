@@ -40,7 +40,62 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manifest, const std::filesystem::path& bundlePath, const std::filesystem::path& userSupportDirectory, std::string_view tag)
  {
  	std::vector<Preset> plugin;
-@@ -404,11 +427,15 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
+@@ -259,6 +282,39 @@ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manif
+ 
+ // ---- PresetManager ------------------------------------------------------------------------------
+ 
++namespace {
++
++/*! What the numbers of a preset file count, by the framework that wrote it. */
++struct PresetUnits {
++	std::string_view framework;
++	Point2D layerSize;
++	double pixelAspect{1};
++
++	/*! A value of a file in the manifest's terms: places in full-size pixels, angles in degrees. */
++	Value toModel(const ParameterSpec& spec, const Value& value) const
++	{
++		// FxPlug hands a plug-in fractions of the image and radians, and FxGrip and FxFactory store those.
++		const bool fxPlug = framework == "FxGrip" || framework == "FxFactory";
++		if (fxPlug && spec.type == ParameterType::Angle && (value.is<double>() || value.is<int>())) {
++			return Value(value.toDouble() * 57.295779513082320877);
++		}
++		// OpenFX counts square pixels.
++		const Point2D scale = fxPlug ? layerSize : Point2D{framework == "OfxGrip" && pixelAspect > 0 ? 1 / pixelAspect : 1, 1};
++		if (spec.type != ParameterType::Point && spec.type != ParameterType::Point3D) {
++			return value;
++		}
++		if (const Point2D* point = value.tryAs<Point2D>()) {
++			return Value(Point2D{point->x * scale.x, point->y * scale.y});
++		}
++		if (const Point3D* point = value.tryAs<Point3D>()) {
++			return Value(Point3D{point->x * scale.x, point->y * scale.y, point->z * scale.y});
++		}
++		return value;
++	}
++};
++
++}  // namespace
++
+ PresetManager::PresetManager(EffectHost& host, MetaManager* meta) : host_(host), meta_(meta) {}
+ 
+ Preset PresetManager::capture(std::string_view name, std::string_view tag, const PresetCaptureOptions& options) const
+@@ -373,10 +429,12 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
+ 		}
+ 		return spec;
+ 	};
++	TimeService& layer = host_.services().time();
++	const PresetUnits units{preset.framework, layer.projectSize(), layer.projectPixelAspect()};
+ 	auto convert = [&](const ParameterSpec& spec, const Value& value, Value& out) {
+-		Value source = value;
++		Value source = units.toModel(spec, value);
+ 		if (options.remap) {
+-			if (std::optional<Value> remapped = options.remap(spec, value)) {
++			if (std::optional<Value> remapped = options.remap(spec, source)) {
+ 				source = std::move(*remapped);
+ 			}
+ 		}
+@@ -404,11 +462,15 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
  			if (writes.empty()) {
  				continue;
  			}
@@ -58,7 +113,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  			for (const auto& [at, value] : writes) {
  				note(params.set(id, at, value));
  			}
-@@ -537,12 +564,6 @@ Error PresetManager::saveUserPreset(Preset& preset) const
+@@ -537,12 +599,6 @@ Error PresetManager::saveUserPreset(Preset& preset) const
  	return Error::none();
  }
  
@@ -71,7 +126,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  namespace {
  
  /*! The row of a recorded selection name, or -1. */
-@@ -594,52 +615,9 @@ bool PresetsExtension::load(EffectHost& host, int index)
+@@ -594,52 +650,9 @@ bool PresetsExtension::load(EffectHost& host, int index)
  		lastIndex_[id] = 0;
  	}
  	manager_ = std::make_unique<PresetManager>(host, meta_);
@@ -124,7 +179,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  void PresetsExtension::handle(Event& event)
  {
  	switch (event.id) {
-@@ -648,10 +626,6 @@ void PresetsExtension::handle(Event& event)
+@@ -648,10 +661,6 @@ void PresetsExtension::handle(Event& event)
  		break;
  	case EventId::InstanceChanged:
  		onChange(static_cast<const ChangeEvent&>(event));
@@ -135,7 +190,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  		break;
  	default:
  		break;
-@@ -660,8 +634,8 @@ void PresetsExtension::handle(Event& event)
+@@ -660,8 +669,8 @@ void PresetsExtension::handle(Event& event)
  
  std::vector<PresetMenuEntry> PresetsExtension::entries(ParameterId control) const
  {
@@ -146,24 +201,37 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  }
  
  std::string PresetsExtension::tagOf(ParameterId control) const
-@@ -688,29 +662,9 @@ void PresetsExtension::record(ParameterId control, std::string_view name)
+@@ -687,36 +696,36 @@ void PresetsExtension::record(ParameterId control, std::string_view name)
+ }
  
  void PresetsExtension::restoreSelections()
- {
--	ParameterService& params = host()->services().parameters();
++{
 +	// The recorded name keeps the selection stable when the menu differs from the last session's.
++	for (ParameterId control : controls_) {
++		lastIndex_[control] = std::max(0, rowOfSelection(entries(control), selectedName(control)));
++	}
++}
++
++void PresetsExtension::showSelections()
+ {
+ 	ParameterService& params = host()->services().parameters();
  	for (ParameterId control : controls_) {
--		const std::string name = selectedName(control);
+ 		const std::string name = selectedName(control);
 -		Value current;
 -		if (!params.getCurrent(control, current).ok()) {
--			continue;
--		}
++		Value shown;
++		if (name.empty() || !params.getCurrent(control, shown).ok()) {
+ 			continue;
+ 		}
 -		lastIndex_[control] = current.toInt(0);
 -		const std::vector<PresetMenuEntry> list = entries(control);
 -		shown_[control] = list;
 -		if (name.empty()) {
 -			continue;
--		}
++		// The project stores a row, and the menu can have other rows since then. A row it lacks reads as the first.
++		if (shown.toInt(0) != lastIndex_[control] || rowOfSelection(entries(control), name) < 0) {
++			params.setCurrent(control, Value(lastIndex_[control]));
+ 		}
 -		// The host persists a choice by index; the recorded name keeps the selection stable when
 -		// the menu grows or shrinks between sessions.
 -		const int row = rowOfSelection(list, name);
@@ -174,11 +242,21 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
 -			params.setCurrent(control, Value(row));
 -		}
 -		lastIndex_[control] = row;
-+		lastIndex_[control] = std::max(0, rowOfSelection(entries(control), selectedName(control)));
  	}
  }
  
-@@ -730,7 +684,7 @@ void PresetsExtension::select(ParameterId control, int index)
+ void PresetsExtension::onChange(const ChangeEvent& change)
+ {
+-	if (change.reason == ChangeReason::PluginEdited || std::find(controls_.begin(), controls_.end(), change.parameter) == controls_.end()) {
++	if (change.reason == ChangeReason::PluginEdited) {
++		return;
++	}
++	if (std::find(controls_.begin(), controls_.end(), change.parameter) == controls_.end()) {
++		showSelections();
+ 		return;
+ 	}
+ 	Value current;
+@@ -730,7 +739,7 @@ void PresetsExtension::select(ParameterId control, int index)
  {
  	HostServices& services = host()->services();
  	ParameterService& params = services.parameters();
@@ -187,7 +265,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  	auto restore = [&]() {
  		const int previous = lastIndex_[control];
  		if (previous != index) {
-@@ -764,7 +718,6 @@ void PresetsExtension::select(ParameterId control, int index)
+@@ -764,7 +773,6 @@ void PresetsExtension::select(ParameterId control, int index)
  		if (!preset) {
  			services.log().warning("The preset " + entry.name + " is no longer available");
  			restore();
@@ -195,7 +273,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  			return;
  		}
  		Preset copy = *preset;
-@@ -791,14 +744,8 @@ void PresetsExtension::select(ParameterId control, int index)
+@@ -791,14 +799,8 @@ void PresetsExtension::select(ParameterId control, int index)
  		preset.createdBy = control;
  		if (Error e = manager_->saveUserPreset(preset)) {
  			services.feedback().message(MessageKind::Error, "aegrip.presets.save", "The preset could not be saved: " + e.message());

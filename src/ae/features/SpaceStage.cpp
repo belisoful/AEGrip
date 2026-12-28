@@ -75,6 +75,7 @@ Error SpaceStage::renderWithEngine(const SpaceFrame& frame, std::vector<Particle
 	}
 	request.destination = frame.target.cpu;
 	request.time = frame.seconds;
+	request.simulation = frame.simulation;
 	return engine_->render(request);
 }
 

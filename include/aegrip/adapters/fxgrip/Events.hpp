@@ -7,7 +7,7 @@
 
 	Introduced in AEGrip 0.1.0. This is FxGrip's extension bus (`NSPriorityNotificationCenter`
 	plus the `FxTileableEffect…Name` and `FxGripNotifyAPI_…Name` notifications) in C++. Each
-	OpenFX action the adapter handles posts one lifecycle event, and every parameter read or
+	command of the host posts one lifecycle event, and every parameter read or
 	write through `ParameterService` posts API-traffic events. Observers run in ascending priority
 	(−20 first, 10 by default, 20 last). An observer vetoes by setting `event.error`, and a
 	`…Pre` observer short-circuits a host call by setting `event.result`.
@@ -233,7 +233,7 @@ public:
 	/*! Delivers an event in ascending priority order, or descending when `reverse` is set.
 	    Delivery stops at the first veto. Returns the event's error.
 	    @discussion With a range, only the handlers in it run. A caller that posts one event range
-	    by range stops at a veto itself. The range is new in AEGrip 0.5.0. */
+	    by range stops at a veto itself. The range is new in AEGrip 0.1.0. */
 	Error post(Event& event, bool reverse = false, PriorityRange range = {});
 	/*! The number of handlers for an event. */
 	std::size_t handlerCount(EventId id) const;

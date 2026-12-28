@@ -39,7 +39,14 @@ void gripAlphaConvert(uint3 tid : SV_DispatchThreadID)
     float3 rgb = uniforms.swapRedBlue != 0 ? color.bgr : color.rgb;
     // 0 copies, 1 multiplies, and 2 divides. Color under zero alpha adds light to a premultiplied
     // picture, so the division keeps it.
-    float inverse = color.a > 0.0 ? 1.0 / color.a : 1.0;
-    float factor = uniforms.mode == 1 ? color.a : (uniforms.mode == 2 ? inverse : 1.0);
-    destination[tid.xy] = float4(rgb * factor, color.a);
+    if (uniforms.mode == 1)
+    {
+        rgb *= color.a;
+    }
+    else if (uniforms.mode == 2 && color.a > 0.0)
+    {
+        // The reciprocal of the smallest alphas is past the range of a float.
+        rgb /= color.a;
+    }
+    destination[tid.xy] = float4(rgb, color.a);
 }

@@ -127,5 +127,6 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | --- | --- | --- |
 | Final Cut Pro documents, workflow extension | Impossible | They reach Final Cut Pro only |
 | Resolve, Nuke, and Natron extensions, OpenFX suites, property sets | Impossible | They reach OpenFX hosts only |
+| Premiere Pro's clip and sequence facts | Done against the mini host | `PreRender::clip` and `ParamEdit::clip`: name, file, speed, place, timecode, and sequence time |
 | C interface and Rust crate | After 0.1 | Not in the contents of 0.1. The C++ API is the only one until the developer asks for another |
 | Final Cut Pro's document capture (`FxGripFCPXMLAPI`) | Replaced | A preset with keyframes. Adobe takes a value at the current time only, so such a preset applies its values there |

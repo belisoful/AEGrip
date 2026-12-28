@@ -1180,6 +1180,7 @@ Rendered Scene::render(const RenderSettings& settings) const
 	preInput.output_request.rect = toHost(job.requested);
 	preInput.output_request.field = settings.field;
 	preInput.output_request.channel_mask = PF_ChannelMask_ARGB;
+	preInput.output_request.preserve_rgb_of_zero_alpha = settings.wantsTransparentColor ? TRUE : FALSE;
 	preInput.bitdepth = static_cast<short>(settings.bits);
 	PF_PreRenderCallbacks preCallbacks{&checkoutLayer, &mixGuid};
 	PF_PreRenderOutput preOutput{};

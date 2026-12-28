@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace minihost::premiere {
@@ -44,6 +45,30 @@ std::shared_ptr<const Scene> renderCopy(const AppliedEffect& effect);
     it. */
 Rendered render(const Scene& copy, const FrameSettings& settings = {});
 
+/*! The ticks of a second. */
+inline constexpr PrTime kTicks = 254016000000;
+
+/*! The clip that every effect is on. */
+struct Clip {
+	std::string name{"Harbor"};
+	std::string fileName{"A001_C002.mov"};
+	double speed{1};
+	int start{10};
+	int duration{240};
+	int trackStart{100};
+	int mediaFrame{86410};
+	PF_TimeDisplay display{PF_TimeDisplay_24};
+	PrTime ticksPerFrame{10584000000};  /*!< 24 frames a second. */
+	PrTime sequenceTime{0};
+	/*! The host has no file and no frame rate, as for a color matte. */
+	bool synthetic{false};
+};
+void setClip(Clip clip);
+/*! Whether the plug-in stated that its pictures depend on the clip's name. */
+bool dependsOnClipName();
+/*! The strings the plug-in got and did not dispose. */
+std::size_t liveStrings();
+
 /*! How many effects have shared data now. */
 std::size_t sharedData();
 /*! The pixel formats the plug-in stated, in its order. */
@@ -69,10 +94,10 @@ struct GpuSettings {
 	PrTime time{0};                /*!< In the host's ticks, from the start of the clip. */
 	PrTime ticksPerFrame{0};       /*!< 0 for 24 frames a second. */
 	PrTime clipStart{0};           /*!< Where the clip starts in the sequence. */
+	prFieldType fieldOrder{prFieldsNone};
+	/*! The host ignores it for a sequence without fields. */
+	pmFieldDisplay field{pmFieldDisplay_ShowFirstField};
 };
-
-/*! The ticks of a second. */
-inline constexpr PrTime kTicks = 254016000000;
 
 /*! The filter's functions, from the start of the host to its end. */
 class GpuFilter {

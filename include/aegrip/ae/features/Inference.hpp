@@ -9,7 +9,7 @@
 		void setup(EffectDescriptor& d) override { inference_ = &d.add<Inference>(paths); }
 		Error preRender(PreRender& pre) const override
 		{
-			Inference::request(pre, kInput);
+			Inference::request(pre, kInput, *model_);
 			return Error::none();
 		}
 		Error render(const RenderFrame& frame) const override
@@ -64,14 +64,18 @@ class Inference final : public EffectFeature {
 public:
 	explicit Inference(std::shared_ptr<PathService> paths, InferenceSettings settings = {});
 
+	void setup(EffectDescriptor& descriptor) override { descriptor.mixesDependencies = true; }
 	void teardown() override { passes_.clear(); }
 	Error sequenceCreated(Instance& instance) const override { return started(instance); }
 	Error sequenceRestored(Instance& instance) const override { return started(instance); }
 	void sequenceDestroyed(const Instance& instance) const override { passes_.ended(instance.id()); }
 	void sequenceRenamed(const std::string& from, const Instance& instance) const override { passes_.renamed(from, instance.id()); }
 
-	/*! Requests all of the input layer, which a model needs, and states it as the result. */
-	static LayerExtent request(PreRender& pre, LayerRequest name);
+	/*! Requests all of the input layer, which a model needs, states it as the result, and calls `dependsOn`. */
+	static LayerExtent request(PreRender& pre, LayerRequest name, const InferenceBackend& backend);
+	/*! Ties the frame to whether the backend is ready. The host then draws a frame again that it kept while
+	    the model loaded. An effect whose model reads no layer calls it in `preRender`. */
+	static void dependsOn(PreRender& pre, const InferenceBackend& backend);
 	/*! Renders a frame through a model. While the backend is not ready the frame shows its source, or stays
 	    transparent without one, so a timeline stays usable while a model loads. */
 	Error render(const RenderFrame& frame, InferenceFrame asked) const;

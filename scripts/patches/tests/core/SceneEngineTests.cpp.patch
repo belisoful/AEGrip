@@ -1,0 +1,64 @@
+diff --git a/tests/core/SceneEngineTests.cpp b/tests/core/SceneEngineTests.cpp
+--- a/tests/core/SceneEngineTests.cpp
++++ b/tests/core/SceneEngineTests.cpp
+@@ -4,7 +4,9 @@
+ 
+ #include <gtest/gtest.h>
+ 
++#include <array>
+ #include <numbers>
++#include <vector>
+ 
+ using namespace aegrip;
+ 
+@@ -182,6 +184,50 @@ TEST(CpuSceneEngine, WritesEveryLayoutAndRefusesABadFrame)
+ 	EXPECT_FALSE(engine.installSimulationStore(store));
+ }
+ 
++TEST(CpuSceneEngine, AParticlePastEveryPixelStaysInTheFrame)
++{
++	ImageBuffer out = makeImage(16, 16);
++	CpuSceneEngine engine;
++	ASSERT_TRUE(engine.render({defaultScene(), {}, true, {{{1e30f, -1e30f, 0}, 0.5f, 0, {1, 1, 1, 1}}}, out.view()}).ok());
++	EXPECT_EQ(covered(out, 0.0), 0);
++	ASSERT_TRUE(engine.render({defaultScene(), {}, true, {{{0, 0, 0}, 1e10f, 0, {1, 1, 1, 1}}}, out.view()}).ok());
++	EXPECT_EQ(covered(out), 16 * 16) << "a particle larger than an integer counts covers the frame";
++}
++
++TEST(CpuSceneEngine, EveryChannelOrderGivesTheSamePicture)
++{
++	CpuSceneEngine engine;
++	const auto picture = [&engine](ChannelOrder order) {
++		ImageDesc desc;
++		desc.bounds = {0, 0, 16, 16};
++		desc.regionOfDefinition = desc.bounds;
++		desc.depth = BitDepth::Float;
++		desc.channelOrder = order;
++		ImageBuffer source(desc);
++		ImageBuffer out(desc);
++		constexpr std::array<float, 4> kColor{0.8f, 0.4f, 0.1f, 0.9f};
++		std::vector<float> channels;
++		for (int y = 0; y < 16; ++y) {
++			for (int x = 0; x < 16; ++x) {
++				for (std::size_t c = 0; c < 4; ++c) {
++					writeComponent(source.view().pixel(x, y), desc.depth, desc.componentOf(c), kColor[c]);
++				}
++			}
++		}
++		EXPECT_TRUE(engine.render({defaultScene(), source.view(), true, {{{0.3f, 0, 0.2f}, 0.4f, 0, {0.1f, 0.6f, 1, 1}}}, out.view()}).ok());
++		for (int x = 0; x < 16; ++x) {
++			for (std::size_t c = 0; c < 4; ++c) {
++				channels.push_back(readComponent(out.view().pixel(x, 8), desc.depth, desc.componentOf(c)));
++			}
++		}
++		return channels;
++	};
++	const std::vector<float> expected = picture(ChannelOrder::RGBA);
++	EXPECT_NEAR(expected[0], 0.8, 0.01) << "the layer's red at the left edge";
++	EXPECT_EQ(picture(ChannelOrder::ARGB), expected);
++	EXPECT_EQ(picture(ChannelOrder::BGRA), expected);
++}
++
+ TEST(CpuSceneEngine, SpritesComeFromAParticleSystemInTheWorld)
+ {
+ 	ParticleSystem system;

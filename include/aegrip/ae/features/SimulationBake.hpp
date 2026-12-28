@@ -10,12 +10,15 @@
 		void setup(EffectDescriptor& d) override { bakes_ = &d.add<PhysicsBake>(paths); }
 		...
 		SimulationStore& steps = bakes_->bake(frame.snapshot().instanceId())->store();
+		steps.invalidateIfSignatureChanged(simulation);
 
 	- The first render of an opened project reads the saved steps.
 	- A render writes nothing into a project. The user's next change of a parameter that notifies saves the
 	  steps that renders added.
 	- The steps do not follow undo. They follow from the simulation's inputs, and a changed signature clears
-	  them (`SimulationStore::invalidateIfSignatureChanged`).
+	  them (`SimulationStore::invalidateIfSignatureChanged`). A scene engine does so itself.
+	- The files of cleared steps stay in the cache folder, because the saved project, a duplicate, or undo can name
+	  them. The first save of a session removes the files older than 90 days. The simulation makes such a step again.
 */
 #pragma once
 
@@ -56,6 +59,8 @@ public:
 	void load(const StoredFrames& frames, const Bytes* saved);
 	/*! The bytes to save, or nothing when no step was added since the last ones. */
 	std::optional<Bytes> unsaved(const StoredFrames& frames);
+	/*! The host did not take the bytes, so the next `unsaved` gives the steps again. */
+	void notSaved();
 
 private:
 	FrameData data_;

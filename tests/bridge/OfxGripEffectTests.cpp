@@ -8,10 +8,18 @@
 #include "adapters/ofxgrip/Objects.hpp"
 
 #include <aegrip/adapters/ofxgrip/FontMenu.hpp>
+#include <aegrip/adapters/ofxgrip/KernelImageEffect.hpp>
 #include <aegrip/adapters/ofxgrip/MaskMix.hpp>
 #include <aegrip/adapters/ofxgrip/TransitionEffect.hpp>
+#include <aegrip/adapters/ofxgrip/Unpremultiply.hpp>
+
+#if defined(AEGRIP_HAS_METAL)
+#include <aegrip/gpu/MetalKernelBackend.hpp>
+#endif
 
 #include <thread>
+
+AEGRIP_DECLARE_KERNEL(GripTrail);
 
 using namespace ofxmodel;
 
@@ -260,12 +268,15 @@ TEST_F(OfxGripEffect, TheFramesAnEffectNamesAreThereToRead)
 
 TEST_F(OfxGripEffect, TooManyFramesFailTheRender)
 {
-	script.frames = [](Time) { return ClipFrames{{"Source", {{0, 1e9}}}}; };
-	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
-	AppliedEffect effect(*plugin, layer());
-	const Rendered frame = effect.render();
-	EXPECT_NE(frame.preRenderError, PF_Err_NONE);
-	EXPECT_NE(frame.message.find("too many frames"), std::string::npos) << frame.message;
+	// Steps of one frame no longer change a number of the second size.
+	for (const FrameRange range : {FrameRange{0, 1e9}, FrameRange{1e17, 1e17 + 64}}) {
+		script.frames = [range](Time) { return ClipFrames{{"Source", {range}}}; };
+		ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+		AppliedEffect effect(*plugin, layer());
+		const Rendered frame = effect.render();
+		EXPECT_NE(frame.preRenderError, PF_Err_NONE);
+		EXPECT_NE(frame.message.find("too many frames"), std::string::npos) << frame.message;
+	}
 }
 
 TEST_F(OfxGripEffect, AnIdentityPassesTheFrameItNames)
@@ -603,6 +614,32 @@ TEST_F(OfxGripEffect, AFontMenuKeepsItsFamily)
 	EXPECT_EQ(family, expected) << "Premiere takes no write, so the menu counts (Q-PPRO-001)";
 }
 
+TEST_F(OfxGripEffect, AFontPlaceBeyondTheListReadsTheStoredName)
+{
+	std::string family;
+	script.context = [&](ContextDescriptor& context) {
+		context.params().addDouble("gain").id(1).defaultValue(1).range(0, 10);
+		context.add<FontMenu>(FontMenuOptions{.id = 20});
+	};
+	script.render = [&](ImageEffect&, RenderFrame& frame) {
+		family = frame.snapshot.string(20);
+		return scale(frame, 1);
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.change(index(20), [](PF_ParamDef& value) { value.u.pd.value = 2; }), PF_Err_NONE);
+	ASSERT_EQ(effect.render().error, PF_Err_NONE);
+	const std::string picked = family;
+	// On a machine with fewer fonts the saved place is past the last entry.
+	def(effect, 20).u.pd.value = plugin->params.at(static_cast<std::size_t>(index(20))).u.pd.num_choices + 5;
+	const Rendered frame = effect.render();
+	EXPECT_EQ(frame.preRenderError, PF_Err_NONE) << frame.message;
+	EXPECT_EQ(frame.error, PF_Err_NONE) << frame.message;
+	EXPECT_EQ(family, picked);
+	EXPECT_EQ(effect.updateUI(), PF_Err_NONE) << effect.message;
+	EXPECT_EQ(effect.change(index(1)), PF_Err_NONE) << effect.message;
+}
+
 TEST_F(OfxGripEffect, PremiereProRendersInSoftware)
 {
 	script.context = everything;
@@ -652,3 +689,56 @@ TEST_F(OfxGripEffect, TheLibraryLoadsAndUnloadsOnce)
 	EXPECT_EQ(plugin->tearDown(), PF_Err_NONE);
 	EXPECT_EQ(unloads, 1);
 }
+
+#if defined(AEGRIP_HAS_METAL)
+
+namespace {
+
+/*! Metal on a machine without a device. */
+class NoDevice final : public aegrip::KernelBackend {
+public:
+	aegrip::GpuApi api() const noexcept override { return aegrip::GpuApi::Metal; }
+	bool available() const noexcept override { return false; }
+	Error dispatch(const aegrip::KernelDispatch&) override { return Error::make(aegrip::ErrorCode::MissingHostFeature, "No device"); }
+};
+
+/*! Puts the real backend back. */
+struct DeviceReturns {
+	~DeviceReturns() { aegrip::KernelEngine::shared().registerBackend(std::make_unique<aegrip::MetalKernelBackend>()); }
+};
+
+struct TrailEffect final : KernelImageEffect {
+	TrailEffect() : KernelImageEffect(programs()) {}
+	void configure(EffectDescriptor& effect) override { effect.label = "Trail"; }
+	void declare(ContextDescriptor& context) override { context.add<Unpremultiply>(); }
+	static const KernelPrograms& programs()
+	{
+		static const KernelPrograms made({kernelRecordFor(AEGRIP_KERNEL(GripTrail))});
+		return made;
+	}
+};
+
+}  // namespace
+
+TEST_F(OfxModel, AKernelEffectDeclaresItsGpuRenderOnAMachineWithoutOne)
+{
+	aegrip::MetalKernelBackend::registerWithEngine();
+	const DeviceReturns restore;
+	script.make = makerOf<TrailEffect>();
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	const A_long withDevice = plugin->flags2;
+	EXPECT_TRUE(has(withDevice, PF_OutFlag2_SUPPORTS_GPU_RENDER_F32));
+	aegrip::KernelEngine::shared().registerBackend(std::make_unique<NoDevice>());
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	EXPECT_EQ(plugin->flags2, withDevice) << "the resource was built on another machine";
+	if (!plugin->setUpGpu()) {
+		GTEST_SKIP() << "No GPU device";
+	}
+	AppliedEffect effect(*plugin, layer());
+	RenderSettings settings;
+	settings.gpu = true;
+	EXPECT_NE(effect.render(settings).error, PF_Err_NONE);
+	plugin->tearDownGpu();
+}
+
+#endif

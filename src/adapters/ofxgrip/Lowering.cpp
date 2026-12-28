@@ -25,7 +25,6 @@ using adapters::nativeName;
 using adapters::ParameterText;
 using adapters::pointFromNative;
 using adapters::pointToNative;
-using adapters::popupLabel;
 using adapters::textOf;
 using adapters::textValue;
 using adapters::TextType;

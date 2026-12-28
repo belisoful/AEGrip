@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-27. Status: in work. Steps 1 to 9 are done. `Layering.md` holds the design.
+Date: 2026-12-27. Status: steps 1 to 10 are done. The live phase (section 5) is next. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -10,8 +10,8 @@ concepts. The Mac comes first, then Windows on x64 and ARM.
 Two adapters are part of 0.1: one for FxGrip's model and one for OfxGrip's. They are built after the
 native API, because they use nothing else.
 
-OfxGrip's step 7 is paused until 0.1 exists. It needs the native API of steps 2 to 6
-and one sample.
+OfxGrip's own adapter for AEGrip (its step 7) uses the native API of steps 2 to 6. It is on OfxGrip's main branch
+since 2026-12-27.
 
 ## 2. Limits today
 
@@ -60,7 +60,7 @@ target presets, a rule, and a placed image.
 | 7 | Features the adapters need, and the FxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
 | 8 | The OfxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
 | 9 | The port matrix, with the parts that steps 7 and 8 left to it. Done 2026-12-27. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason. A part outside the contents of 0.1 is marked After 0.1 | For the mini host tests | No row is open |
-| 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
+| 10 | Documentation and the code audit. Done 2026-12-27 | For the mini host tests | Every finding is fixed or accepted by the developer |
 
 Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the After Effects SDK's folder from step 4 on. Without
 one the build leaves out the bridge, the plug-ins, and the mini host. `AEGRIP_PPRO_SDK` names the Premiere Pro
@@ -88,10 +88,18 @@ interface with the Rust crate. A retimer, a paint effect, and a multi-plane effe
 
 The matrix is `Parity.md`.
 
-Known for the audit of step 10: in the OfxGrip adapter, `KernelPrograms::loadOn`, `pixelStageRunsOn`, and
-`resampleStageRunsOn` ask the machine whether an effect declares a GPU render. The resource takes that answer from the
-machine that builds the plug-in. A build machine without Metal then gives a resource that differs from the flags at run
-time. `SpaceStage::runsOn` asks for the kernel alone.
+The audit of step 10 covered the bridge, the adapters and features, the render path, the tools that read foreign data,
+and the documentation. It proved 84 findings, each with a case that shows it. All of them are fixed, and the fixes of the
+code have tests. The fixes that OfxGrip or FxGrip needs are in `Tools.md`. These points stay open:
+
+- A Metal context for a host's queue ends at `PF_Cmd_GLOBAL_SETDOWN`, not at `PF_Cmd_GPU_DEVICE_SETDOWN`.
+- `SharedCache` never trims an entry of 0 bytes. A thread that waits for an entry does not look at the host's cancel.
+  Two makers that ask for each other's entry wait forever.
+- The first render at a late time runs every particle step before it, without a look at the host's cancel.
+- The image codecs for Windows and Linux are changed by reading only. No build has compiled them. On Linux, `xz` data still
+  states how much memory it takes.
+- An author names what a physics simulation follows from. Without a name, a changed simulation keeps its old steps.
+- A font menu can show another row than the font that renders, when the project comes from a machine with other fonts.
 
 ## 5. The live phase
 
@@ -127,9 +135,8 @@ repository of decision 7 exists. Publishing it waits for a yes.
    rendering is public from After Effects 22.0. macOS 13.5 is OfxGrip's minimum.
 6. **One effect per binary.** *Recommended: yes.* Premiere does not support several PiPLs in one
    binary.
-7. **Repository and CI.** `belisoful/AEGrip` exists on GitHub, public and empty. This folder is not a git
-   repository. *Recommended: a local repository when step 1 starts, and a push after a separate
-   approval.* Public CI builds the SDK-free part. Full CI needs a private repository with Adobe's SDK, as
+7. **Repository and CI.** *Decided 2026-12-26: a local repository.* `belisoful/AEGrip` exists on GitHub, public
+   and empty. *Recommended: a push after a separate approval.* Public CI builds the SDK-free part. Full CI needs a private repository with Adobe's SDK, as
    `FxPlug-SDK` does for FxGrip. The terms allow reproduction for development and testing, and they do
    not mention private repositories, so the SDK's own license file is checked first.
 
@@ -164,6 +171,14 @@ repository of decision 7 exists. Publishing it waits for a yes.
 | Do the filter's clip time and sequence time run at the same speed in a clip with a changed speed? | Assumed |
 | Does Premiere call the filter's entry point before the effect's global setup? | Either order works |
 | Has a field in a native format half the frame's height, and in which pixels are its points? | Half the height. Points are read in whole-frame pixels |
+| Has the GPU filter's frame half the rows for a field? | The effect gets the name of the field only |
+| Can After Effects bring other sequence data back after it flattened an effect's data? | The earlier data then gets no `sequenceDestroyed` |
+| Does the filter get a frame above 16384 pixels, the largest texture of Metal? | The render returns an error |
+| Does After Effects ask for such a frame on the GPU? | The pre-render does not offer the GPU, and the CPU renders |
+| In which order does Premiere call global setup, sequence setup, and the filter? | Any order works |
+| Does Premiere accept `EffectDependsOnClipName` at global setup, where no clip exists yet? Does a new name then render again? | A refusal is ignored. The effect counts as one that varies from frame to frame |
+| Does each clip function answer in a render and on a change, also for a color matte and an adjustment layer? | A clip without a file or a frame rate is accepted. Any other refusal gives no clip |
+| Do the clip's start and length count the sequence's frames or the media's, and does a changed speed scale them? | Passed on as the host states them |
 | Do Premiere's render copies start with empty sequence data, as the SDK's notes say? | They join the shared data |
 | Does Premiere send the command that asks for a flat copy of the sequence data? | It is answered |
 | Does the host save an arbitrary value that equals its default? | The mini host saves every value |

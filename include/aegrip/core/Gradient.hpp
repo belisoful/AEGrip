@@ -5,8 +5,8 @@
 	@brief A color gradient as a value: stops along 0 to 1, sampling, blending, and a codec.
 
 	Introduced in AEGrip 0.1.0. FxGrip's gradient parameter reads the ramp FxPlug's host edits
-	and binds it to a shader as a texture. OpenFX has no gradient parameter, so a gradient
-	parameter lowers to a Custom parameter holding base64 of `GradientData::encode`, and a kernel
+	and binds it to a shader as a texture. Adobe has no gradient parameter, so an
+	arbitrary parameter holds the bytes of `GradientData::encode`, and a kernel
 	reads its samples as a one-row texture.
 
 	- A stop has a location, an RGBA color, and a midpoint. The midpoint is where, between this

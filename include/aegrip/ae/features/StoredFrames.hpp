@@ -9,7 +9,7 @@
 
 	@discussion The keyed data follows undo, so each stored set names files of its own. Undo of an analysis
 	then finds the files of the one before it. The files stay in the cache folder until the user or the
-	system clears it.
+	system clears it. A feature that can make its records again also calls `removeOlderThan`.
 */
 #pragma once
 
@@ -17,6 +17,7 @@
 #include <aegrip/core/FrameData.hpp>
 #include <aegrip/core/Services.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <deque>
 #include <filesystem>
@@ -44,6 +45,9 @@ public:
 	FrameData make() const;
 	/*! A copy that writes its large records under a new name. A record whose file is gone is left out. */
 	FrameData copy(const FrameData& from) const;
+	/*! Removes the files for large records that were written longer ago than `age`. A project that names one
+	    reads its record as missing. */
+	void removeOlderThan(std::chrono::hours age) const;
 	/*! The bytes to save. */
 	static Bytes encode(FrameData& data) { return data.encode(); }
 

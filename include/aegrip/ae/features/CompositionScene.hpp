@@ -15,9 +15,12 @@
 #pragma once
 
 #include <aegrip/ae/effect/Composition.hpp>
+#include <aegrip/ae/effect/HostTime.hpp>
 #include <aegrip/ae/effect/PreRender.hpp>
 #include <aegrip/core/Scene.hpp>
 #include <aegrip/core/Types.hpp>
+
+#include <cstdint>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -26,6 +29,11 @@ AEGRIP_NAMESPACE_BEGIN
 SceneCamera sceneCamera(const CompositionCamera& camera, Point2D layerSize, const SceneCamera& like);
 /*! A light. `center` is the center of the composition in its pixels. */
 SceneLight sceneLight(const CompositionLight& light, Point2D center, double layerHeight);
+
+/*! The time some frames after another one, or before it for a negative count. Exact over the smallest scale
+    that holds both, and rounded to the time's own scale where that does not fit. A rate that is not positive
+    gives the time itself. */
+HostTime framesFrom(HostTime time, Rational rate, std::int64_t frames) noexcept;
 
 /*! Puts the composition's camera and lights into a scene, with the camera one frame before and after. The
     descriptor states `readsCamera` and `readsLights`. A host that does not answer leaves the scene as it is,

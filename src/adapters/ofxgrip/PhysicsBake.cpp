@@ -25,7 +25,11 @@ Error PhysicsBake::flush(ImageEffect& effect)
 		return Error::none();
 	}
 	const std::optional<Bytes> bytes = bake_->unsaved(*frames_);
-	return bytes ? effect.host().state().store(kPersistenceKey, *bytes) : Error::none();
+	Error error = bytes ? effect.host().state().store(kPersistenceKey, *bytes) : Error::none();
+	if (error) {
+		bake_->notSaved();
+	}
+	return error;
 }
 
 AEGRIP_OFXGRIP_NAMESPACE_END

@@ -52,16 +52,16 @@ float component(const std::uint8_t* pixel, std::size_t index) noexcept
 template <BitDepth depth>
 std::array<float, 4> premultiplied(const std::uint8_t* pixel, const ImageDesc& desc) noexcept
 {
-	const float first = component<depth>(pixel, 0);
+	const float first = component<depth>(pixel, desc.componentOf(0));
 	if (desc.components == Components::Alpha) {
 		return {first, first, first, 1.0f};
 	}
 	if (desc.components == Components::XY) {
 		return {first, component<depth>(pixel, 1), 0.0f, 1.0f};
 	}
-	std::array<float, 4> out{first, component<depth>(pixel, 1), component<depth>(pixel, 2), 1.0f};
+	std::array<float, 4> out{first, component<depth>(pixel, desc.componentOf(1)), component<depth>(pixel, desc.componentOf(2)), 1.0f};
 	if (desc.components == Components::RGBA && desc.premultiplication != Premultiplication::Opaque) {
-		out[3] = component<depth>(pixel, 3);
+		out[3] = component<depth>(pixel, desc.componentOf(3));
 		if (desc.premultiplication == Premultiplication::Unpremultiplied) {
 			out[0] *= out[3];
 			out[1] *= out[3];

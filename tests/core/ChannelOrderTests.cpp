@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright © 2026 Belisoful
 // AEGrip's additions to the image tools: the channel order, and the 16-bit depth whose white is 32768.
+#include <aegrip/core/CompressedImage.hpp>
 #include <aegrip/core/Image.hpp>
+#include <aegrip/core/Inference.hpp>
 
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <cmath>
 #include <limits>
+#include <optional>
 
 using namespace aegrip;
 
@@ -105,4 +109,45 @@ TEST(BitDepth, AnIntegerDepthStoresANanAsZero)
 		writeComponent(bytes, depth, 0, std::numeric_limits<float>::quiet_NaN());
 		EXPECT_EQ(readComponent(bytes, depth, 0), 0.0f) << toString(depth);
 	}
+}
+
+TEST(ChannelOrder, ACompressedImageKeepsTheColors)
+{
+	for (const ChannelOrder order : kOrders) {
+		const std::optional<CompressedImage> made = CompressedImage::make(filled(order, {1, 0.5f, 0, 1}).view(), Compression::LZ4);
+		ASSERT_TRUE(made.has_value());
+		const std::optional<ImageBuffer> back = made->toImage();
+		ASSERT_TRUE(back.has_value());
+		EXPECT_EQ(averageColor(back->view()), (RGBA{1, 0.5, 0, 1})) << toString(order);
+	}
+}
+
+TEST(ChannelOrder, AnInferenceImageConvertsBetweenOrders)
+{
+	for (const ChannelOrder from : kOrders) {
+		for (const ChannelOrder to : kOrders) {
+			ImageBuffer out = filled(to, {0, 0, 0, 0});
+			ASSERT_TRUE(convertInferenceImage(filled(from, {1, 0.5f, 0, 1}).view(), out.view(), {}).ok());
+			EXPECT_EQ(averageColor(out.view()), (RGBA{1, 0.5, 0, 1})) << toString(from) << " " << toString(to);
+		}
+	}
+}
+
+TEST(ChannelOrder, AHalfKeepsANanAndAnInfinity)
+{
+	constexpr float kInfinity = std::numeric_limits<float>::infinity();
+	EXPECT_TRUE(std::isnan(halfToFloat(floatToHalf(std::numeric_limits<float>::quiet_NaN()))));
+	EXPECT_TRUE(std::isnan(halfToFloat(floatToHalf(-std::numeric_limits<float>::signaling_NaN()))));
+	EXPECT_EQ(halfToFloat(floatToHalf(kInfinity)), kInfinity);
+	EXPECT_EQ(halfToFloat(floatToHalf(-kInfinity)), -kInfinity);
+	EXPECT_EQ(halfToFloat(floatToHalf(1e6f)), kInfinity);
+	EXPECT_EQ(halfToFloat(floatToHalf(0.5f)), 0.5f);
+}
+
+TEST(ChannelOrder, AUnitIsClampedAndANanIsZero)
+{
+	EXPECT_EQ(clampedToUnit(std::numeric_limits<float>::quiet_NaN()), 0.0f);
+	EXPECT_EQ(clampedToUnit(-1.0f), 0.0f);
+	EXPECT_EQ(clampedToUnit(0.25f), 0.25f);
+	EXPECT_EQ(clampedToUnit(std::numeric_limits<float>::infinity()), 1.0f);
 }

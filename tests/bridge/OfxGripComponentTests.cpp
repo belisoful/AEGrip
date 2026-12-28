@@ -436,3 +436,26 @@ TEST_F(OfxGripComponent, AButtonOpensTheEffectsWindowWhichEndsWithIt)
 	EXPECT_EQ(FakeWindow::open, 0);
 	aegrip::setNativeWindowFactory(nullptr);
 }
+
+TEST_F(OfxGripComponent, TheRulesFollowThePanelWhenARenderMadeTheObject)
+{
+	script.context = [](ContextDescriptor& context) {
+		context.params().addDouble("gain").id(1).defaultValue(1).range(0, 10);
+		context.params().addDouble("detail").id(2).defaultValue(0);
+		context.add<Visibility>(std::vector<VisibilityRule>{{"detail", "gain > 2", {}}});
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	// Keyframes: 1 at the start, 5 from the first second on.
+	effect.state.animated[index(1)] = [](double seconds, PF_ParamDef& value) { value.u.fs_d.value = seconds < 1 ? 1 : 5; };
+	effect.state.keys[index(1)] = {0, 1};
+	RenderSettings settings;
+	settings.time = 0;
+	ASSERT_EQ(effect.render(settings).error, PF_Err_NONE);
+	effect.time = 24024 * 2;  // The panel stands at two seconds.
+	def(effect, 1).u.fs_d.value = 5;
+	ASSERT_EQ(effect.updateUI(), PF_Err_NONE) << effect.message;
+	EXPECT_TRUE(effect.hidden.count(index(2)) == 0) << "gain is 5, and the rule shows the parameter";
+	ASSERT_EQ(effect.updateUI(), PF_Err_NONE);
+	EXPECT_TRUE(effect.hidden.count(index(2)) == 0) << "at the second refresh";
+}

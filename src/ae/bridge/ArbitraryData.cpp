@@ -17,11 +17,18 @@ namespace {
 
 using Shared = std::shared_ptr<const void>;
 
+/*! What a handle leads to. */
+struct Held {
+	Shared value;
+	/*! Stored bytes this version cannot read. `value` is then the default. They stay until an edit. */
+	std::shared_ptr<const Bytes> unread;
+};
+
 /*! What a handle holds. */
 struct Cell {
 	static constexpr std::uint64_t kMark = 0x4145'4752'4950'4152;
 	std::uint64_t mark{kMark};
-	Shared* value{nullptr};
+	Held* held{nullptr};
 };
 
 /*! The cell of a handle, or one without a value. */
@@ -48,6 +55,28 @@ Shared valueOr(const PF_InData& in, PF_ArbitraryH handle, const ArbitraryType& t
 	return value != nullptr ? value : Shared(type.make());
 }
 
+/*! What a handle leads to, or the type's default. */
+Held heldOr(const PF_InData& in, PF_ArbitraryH handle, const ArbitraryType& type)
+{
+	const Cell cell = cellIn(in, handle);
+	return cell.held != nullptr ? *cell.held : Held{type.make(), nullptr};
+}
+
+Bytes flatBytes(const Held& held, const ArbitraryType& type)
+{
+	return held.unread != nullptr ? *held.unread : type.flatten(held.value.get());
+}
+
+PF_ArbitraryH newHeld(const PF_InData& in, Held held)
+{
+	auto owned = std::make_unique<Held>(std::move(held));
+	Cell cell;
+	cell.held = owned.get();
+	const PF_ArbitraryH handle = newHandle(in, &cell, sizeof cell);
+	static_cast<void>(owned.release());
+	return handle;
+}
+
 /*! The size of a text with its end, as the host counts it. */
 A_u_long textSize(const std::optional<std::string>& text) noexcept
 {
@@ -58,28 +87,23 @@ A_u_long textSize(const std::optional<std::string>& text) noexcept
 
 PF_ArbitraryH newArbitrary(const PF_InData& in, Shared value)
 {
-	auto owned = std::make_unique<Shared>(std::move(value));
-	Cell cell;
-	cell.value = owned.get();
-	const PF_ArbitraryH handle = newHandle(in, &cell, sizeof cell);
-	static_cast<void>(owned.release());
-	return handle;
+	return newHeld(in, {std::move(value), nullptr});
 }
 
 Shared arbitraryIn(const PF_InData& in, PF_ArbitraryH handle)
 {
 	const Cell cell = cellIn(in, handle);
-	return cell.value == nullptr ? nullptr : *cell.value;
+	return cell.held == nullptr ? nullptr : cell.held->value;
 }
 
 void replaceArbitrary(const PF_InData& in, PF_ArbitraryH& handle, Shared value)
 {
 	const Cell cell = cellIn(in, handle);
-	if (cell.value == nullptr) {
+	if (cell.held == nullptr) {
 		handle = newArbitrary(in, std::move(value));
 		return;
 	}
-	*cell.value = std::move(value);
+	*cell.held = {std::move(value), nullptr};
 }
 
 Error answerArbitrary(const PF_InData& in, const ParamTable& params, PF_ArbParamsExtra& extra)
@@ -98,7 +122,7 @@ Error answerArbitrary(const PF_InData& in, const ParamTable& params, PF_ArbParam
 		return Error::none();
 	case PF_Arbitrary_DISPOSE_FUNC: {
 		const PF_ArbitraryH handle = extra.u.dispose_func_params.arbH;
-		const std::unique_ptr<Shared> owned(cellIn(in, handle).value);
+		const std::unique_ptr<Held> owned(cellIn(in, handle).held);
 		disposeHandle(in, handle);
 		return Error::none();
 	}
@@ -107,7 +131,7 @@ Error answerArbitrary(const PF_InData& in, const ParamTable& params, PF_ArbParam
 		if (call.dst_arbPH == nullptr) {
 			return missing("no place for the copy");
 		}
-		*call.dst_arbPH = newArbitrary(in, valueOr(in, call.src_arbH, type));
+		*call.dst_arbPH = newHeld(in, heldOr(in, call.src_arbH, type));
 		return Error::none();
 	}
 	case PF_Arbitrary_FLAT_SIZE_FUNC: {
@@ -115,12 +139,12 @@ Error answerArbitrary(const PF_InData& in, const ParamTable& params, PF_ArbParam
 		if (call.flat_data_sizePLu == nullptr) {
 			return missing("no place for the size");
 		}
-		*call.flat_data_sizePLu = static_cast<A_u_long>(type.flatten(valueOr(in, call.arbH, type).get()).size());
+		*call.flat_data_sizePLu = static_cast<A_u_long>(flatBytes(heldOr(in, call.arbH, type), type).size());
 		return Error::none();
 	}
 	case PF_Arbitrary_FLATTEN_FUNC: {
 		const auto& call = extra.u.flatten_func_params;
-		const Bytes bytes = type.flatten(valueOr(in, call.arbH, type).get());
+		const Bytes bytes = flatBytes(heldOr(in, call.arbH, type), type);
 		if (call.flat_dataPV == nullptr || call.buf_sizeLu < bytes.size()) {
 			return missing("the memory is too small for the value");
 		}
@@ -133,12 +157,15 @@ Error answerArbitrary(const PF_InData& in, const ParamTable& params, PF_ArbParam
 			return missing("no place for the value");
 		}
 		const auto* bytes = static_cast<const std::uint8_t*>(call.flat_dataPV);
-		Result<std::shared_ptr<void>> value = type.unflatten({bytes, bytes == nullptr ? 0 : static_cast<std::size_t>(call.buf_sizeLu)});
-		if (!value.ok()) {
-			// A project still opens when one value is damaged.
-			systemLog().error(Error(value.error()).with("parameter", spec->name).describe());
+		const std::span<const std::uint8_t> stored(bytes, bytes == nullptr ? 0 : static_cast<std::size_t>(call.buf_sizeLu));
+		Result<std::shared_ptr<void>> value = type.unflatten(stored);
+		if (value.ok()) {
+			*call.arbPH = newArbitrary(in, value.value());
+			return Error::none();
 		}
-		*call.arbPH = newArbitrary(in, value.ok() ? Shared(value.value()) : Shared(type.make()));
+		// A project still opens when one value is damaged or comes from a later release.
+		systemLog().error(Error(value.error()).with("parameter", spec->name).describe());
+		*call.arbPH = newHeld(in, {type.make(), stored.empty() ? nullptr : std::make_shared<const Bytes>(stored.begin(), stored.end())});
 		return Error::none();
 	}
 	case PF_Arbitrary_INTERP_FUNC: {
@@ -156,7 +183,13 @@ Error answerArbitrary(const PF_InData& in, const ParamTable& params, PF_ArbParam
 		if (call.compareP == nullptr) {
 			return missing("no place for the result");
 		}
-		const std::partial_ordering order = type.compare(valueOr(in, call.a_arbH, type).get(), valueOr(in, call.b_arbH, type).get());
+		const Held a = heldOr(in, call.a_arbH, type);
+		const Held b = heldOr(in, call.b_arbH, type);
+		if (a.unread != nullptr || b.unread != nullptr) {
+			*call.compareP = flatBytes(a, type) == flatBytes(b, type) ? PF_ArbCompare_EQUAL : PF_ArbCompare_NOT_EQUAL;
+			return Error::none();
+		}
+		const std::partial_ordering order = type.compare(a.value.get(), b.value.get());
 		*call.compareP = order == std::partial_ordering::equivalent ? PF_ArbCompare_EQUAL
 			: order == std::partial_ordering::less              ? PF_ArbCompare_LESS
 			: order == std::partial_ordering::greater           ? PF_ArbCompare_MORE

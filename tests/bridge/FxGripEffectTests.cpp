@@ -3,7 +3,29 @@
 // Effects in FxGrip's model, run by the bridge in the mini host.
 #include "FxModel.hpp"
 
+#include <aegrip/adapters/fxgrip/Presets.hpp>
+#include <aegrip/adapters/fxgrip/Telemetry.hpp>
+
+#include <fstream>
+#include <map>
+#include <mutex>
+
 using namespace fxmodel;
+
+namespace {
+
+/*! Counts the events by name. */
+struct Counter final : TelemetrySink {
+	void log(std::string_view, std::string_view event, const std::map<std::string, Value>&) override
+	{
+		const std::lock_guard<std::mutex> lock(mutex);
+		++counts[std::string(event)];
+	}
+	std::mutex mutex;
+	std::map<std::string, int> counts;
+};
+
+}  // namespace
 
 TEST_F(FxGripEffect, ANewEffectRendersWithItsDefaults)
 {
@@ -309,6 +331,7 @@ TEST_F(FxGripEffect, OtherFramesOfTheSourceReachTheRender)
 			}
 		}
 		EXPECT_NE(context.inputAt("Source", 11), nullptr);
+		EXPECT_EQ(context.source()->time, 10);
 		return Error::none();
 	};
 	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
@@ -765,6 +788,242 @@ TEST_F(FxGripEffect, ARenderThatReadsTooManyFramesFails)
 	AppliedEffect effect(*plugin, layer());
 	const Rendered frame = effect.render();
 	EXPECT_NE(frame.preRenderError == PF_Err_NONE ? frame.error : frame.preRenderError, PF_Err_NONE);
+}
+
+TEST_F(FxGripEffect, AFrameNumberBeyondAdobesTimeFails)
+{
+	script.manifest.capabilities.temporalClipAccess = true;
+	// Steps of one frame no longer change a number of this size.
+	script.frames = [](Time, std::map<std::string, std::vector<FrameRange>>& frames, bool& handled) {
+		frames["Source"] = {{1e17, 1e17 + 64}};
+		handled = true;
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	const Rendered frame = effect.render();
+	EXPECT_NE(frame.preRenderError == PF_Err_NONE ? frame.error : frame.preRenderError, PF_Err_NONE);
+}
+
+TEST_F(FxGripEffect, ARemovedManifestTagStaysRemoved)
+{
+	script.manifest = empty();
+	ParameterSpec gain = ParameterSpec::floatParam(kGain, "gain", "Gain", 1, 0, 10);
+	gain.withTags({"locked"}).withMeta("unit", Value(std::string("dB")));
+	script.manifest.parameters = {gain, ParameterSpec::buttonParam(kGo, "go", "Go", "go"), ParameterSpec::boolParam(kMacro, "macro", "Macro", false)};
+	std::vector<std::string> before, after;
+	bool unit = false;
+	script.changed = [&](Effect& effect, const ChangeEvent& change) {
+		if (change.parameter == kGo) {
+			effect.meta()->setTags(kGain, {"free"});
+			effect.meta()->removeMeta(kGain, "unit");
+			before = effect.meta()->tags(kGain);
+		} else {
+			after = effect.meta()->tags(kGain);
+			unit = effect.meta()->meta(kGain, "unit").has_value();
+		}
+		return Error::none();
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE) << effect.message;
+	EXPECT_EQ(before, std::vector<std::string>{"free"});
+	ASSERT_EQ(effect.change(index(kMacro)), PF_Err_NONE) << effect.message;
+	EXPECT_EQ(after, std::vector<std::string>{"free"}) << "the manifest's tag is back";
+	EXPECT_FALSE(unit) << "the removed meta is back";
+}
+
+TEST_F(FxGripEffect, ASecondTargetPresetReplacesTheTagsOfTheFirst)
+{
+	script.manifest = empty();
+	ParameterSpec gain = ParameterSpec::floatParam(kGain, "gain", "Gain", 1, 0, 10);
+	gain.withTags({"start"});
+	ParameterSpec look = ParameterSpec::menuParam(kLook, "look", "Look", {{"plain", "Plain"}, {"a", "A"}, {"b", "B"}}, 0);
+	TargetPreset a, b;
+	a.tags = {{"gain", {"tag-a"}}};
+	b.tags = {{"gain", {"tag-b"}}};
+	look.withTargetPreset("a", a).withTargetPreset("b", b);
+	script.manifest.parameters = {gain, look, ParameterSpec::buttonParam(kGo, "go", "Go", "go")};
+	std::vector<std::string> tags;
+	script.changed = [&](Effect& effect, const ChangeEvent&) {
+		tags = effect.meta()->tags(kGain);
+		return Error::none();
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(choose(effect, 2), PF_Err_NONE);
+	ASSERT_EQ(choose(effect, 3), PF_Err_NONE);
+	EXPECT_EQ(tags, std::vector<std::string>{"tag-b"});
+	ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE);
+	EXPECT_EQ(tags, std::vector<std::string>{"tag-b"}) << "in the next command";
+}
+
+TEST_F(FxGripEffect, TelemetrySendsTheEventsOfOneMomentOnce)
+{
+	const auto sink = std::make_shared<Counter>();
+	TelemetrySinks::set(sink);
+	script.manifest.properties[std::string(kTelemetryProperty)] = Value(std::string("G-TEST"));
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	{
+		AppliedEffect effect(*plugin, layer());
+		for (int i = 0; i < 10; ++i) {
+			ASSERT_EQ(effect.render().error, PF_Err_NONE);
+		}
+		for (int i = 0; i < 10; ++i) {
+			ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE);
+		}
+	}
+	for (const auto& [event, count] : sink->counts) {
+		EXPECT_LE(count, 1) << event;
+	}
+	TelemetrySinks::set(nullptr);
+}
+
+TEST_F(FxGripEffect, AnUndoOfATargetPresetBringsThePanelBack)
+{
+	script.manifest = empty();
+	ParameterSpec look = ParameterSpec::menuParam(kLook, "look", "Look", {{"plain", "Plain"}, {"strong", "Strong"}}, 0);
+	TargetPreset strong;
+	strong.flags = {{"amount", {"+disabled"}}, {"plain", {"+hidden"}}};
+	strong.labels = {{"gain", "Power"}};
+	look.withTargetPreset("strong", strong);
+	script.manifest.parameters = {ParameterSpec::floatParam(kGain, "gain", "Gain", 1, 0, 10), ParameterSpec::percentParam(kAmount, "amount", "Amount", 0.5), look, ParameterSpec::rgbParam(kPlain, "plain", "Plain", {})};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.updateUI(), PF_Err_NONE);
+	const int state = index(9998);
+	const Arbitrary keyed(*plugin, state);
+	const PF_ArbitraryH before = keyed.copy(def(effect, 9998).u.arb_d.value);
+	ASSERT_EQ(choose(effect, 2), PF_Err_NONE) << effect.message;
+	ASSERT_EQ(effect.updateUI(), PF_Err_NONE);
+	EXPECT_TRUE(effect.hidden.count(index(kPlain)) != 0);
+	EXPECT_EQ(std::string(effect.shown[index(kGain)].PF_DEF_NAME), "Power");
+	// The undo: every value of the step goes back.
+	keyed.dispose(def(effect, 9998).u.arb_d.value);
+	def(effect, 9998).u.arb_d.value = before;
+	def(effect, kLook).u.pd.value = 1;
+	ASSERT_EQ(effect.updateUI(), PF_Err_NONE);
+	EXPECT_TRUE(effect.hidden.count(index(kPlain)) == 0) << "still hidden";
+	EXPECT_FALSE(has(effect.shown[index(kAmount)].ui_flags, PF_PUI_DISABLED)) << "still disabled";
+	EXPECT_EQ(std::string(effect.shown[index(kGain)].PF_DEF_NAME), "Gain");
+}
+
+TEST_F(FxGripEffect, APresetOfFxGripKeepsItsPlaceAndItsAngle)
+{
+	script.manifest = empty();
+	ParameterSpec center = ParameterSpec::pointParam(kCenter, "center", "Center", {0.1, 0.1});
+	center.fractionalDefault = true;
+	script.manifest.parameters = {center, ParameterSpec::angleParam(kAmount, "turn", "Turn", 0), ParameterSpec::buttonParam(kGo, "go", "Go", "go")};
+	const std::filesystem::path file = std::filesystem::temp_directory_path() / "aegrip-fxgrip-units.fxpreset";
+	{
+		std::ofstream out(file);
+		out << R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>FxFactoryPresetParameterValues</key><dict>
+<key>2</key><real>1.5707963267948966</real>
+<key>3</key><dict><key>x</key><real>0.5</real><key>y</key><real>0.5</real></dict>
+</dict>
+<key>FxFactoryPresetPlugInUUID</key><string>A3B57C0E-6B0B-4A86-9E68-8B1B1B6C2F10</string>
+<key>FxFactoryPresetPlugInVersion</key><string>1.0</string>
+<key>FxGripPresetFramework</key><string>FxGrip</string>
+</dict></plist>)";
+	}
+	script.changed = [&](Effect& effect, const ChangeEvent& change) {
+		if (change.parameter != kGo) {
+			return Error::none();
+		}
+		Preset preset;
+		EXPECT_FALSE(Preset::load(file, preset));
+		return effect.presets().apply(preset);
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE) << effect.message;
+	std::filesystem::remove(file);
+	ASSERT_EQ(effect.render().error, PF_Err_NONE);
+	EXPECT_EQ(seen.back().point(kCenter), (Point2D{20, 15})) << "the middle of a layer of 40 by 30";
+	EXPECT_NEAR(seen.back().number(kAmount), 90, 1e-3) << "degrees, counterclockwise";
+}
+
+TEST_F(FxGripEffect, AFontOfAnotherMachineKeepsItsName)
+{
+	const auto fonts = [](std::vector<std::string> names) {
+		script.manifest = empty();
+		ParameterSpec font = ParameterSpec::fontParam(kFont, "font", "Font", "Arial");
+		for (const std::string& name : names) {
+			font.options.push_back({name, name});
+		}
+		script.manifest.parameters = {ParameterSpec::floatParam(kGain, "gain", "Gain", 1, 0, 10), font};
+	};
+	fonts({"Arial", "Lato", "Times", "Zapfino"});
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	Project project;
+	{
+		AppliedEffect effect(*plugin, layer());
+		ASSERT_EQ(effect.change(index(kFont), [](PF_ParamDef& value) { value.u.pd.value = 4; }), PF_Err_NONE) << effect.message;
+		ASSERT_EQ(effect.render().error, PF_Err_NONE);
+		EXPECT_EQ(seen.back().string(kFont), "Zapfino");
+		project = effect.project();
+	}
+	fonts({"Arial", "Times"});
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	seen.clear();
+	AppliedEffect opened(*plugin, layer(), project);
+	const Rendered frame = opened.render();
+	EXPECT_EQ(frame.error, PF_Err_NONE) << frame.message;
+	EXPECT_EQ(frame.preRenderError, PF_Err_NONE) << frame.message;
+	ASSERT_FALSE(seen.empty()) << "nothing rendered";
+	EXPECT_EQ(seen.back().string(kFont), "Zapfino");
+	EXPECT_EQ(opened.updateUI(), PF_Err_NONE) << opened.message;
+	EXPECT_EQ(opened.change(index(kGain), [](PF_ParamDef& value) { value.u.fs_d.value = 2; }), PF_Err_NONE) << opened.message;
+}
+
+TEST_F(FxGripEffect, APresetMenuFindsItsPresetInAnotherList)
+{
+	const auto declare = [](std::vector<std::string> names) {
+		script.manifest = empty();
+		ParameterSpec menu;
+		menu.id = 30;
+		menu.key = "presets";
+		menu.type = ParameterType::Presets;
+		menu.label = "Presets";
+		script.manifest.parameters = {ParameterSpec::floatParam(kGain, "gain", "Gain", 1, 0, 10), menu};
+		for (const std::string& name : names) {
+			ManifestPreset preset;
+			preset.name = name;
+			preset.values = {{"gain", Value(static_cast<double>(name.size()))}};
+			script.manifest.presets.push_back(preset);
+		}
+	};
+	declare({"A", "Bb", "Ccc"});
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	Project project;
+	std::string rows;
+	{
+		AppliedEffect effect(*plugin, layer());
+		rows = plugin->paramTexts.at(static_cast<std::size_t>(index(30)));
+		const auto row = static_cast<int>(1 + std::count(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(rows.find("Bb")), '|'));
+		ASSERT_EQ(effect.change(index(30), [row](PF_ParamDef& value) { value.u.pd.value = row; }), PF_Err_NONE) << effect.message;
+		EXPECT_EQ(def(effect, kGain).u.fs_d.value, 2);
+		project = effect.project();
+	}
+	const auto rowOf = [this](const char* name) {
+		const std::string& all = plugin->paramTexts.at(static_cast<std::size_t>(index(30)));
+		return static_cast<int>(1 + std::count(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(all.find(name)), '|'));
+	};
+	// The preset is at another row, and then it is gone.
+	for (const std::vector<std::string>& names : {std::vector<std::string>{"A", "Ddd", "Eee", "Bb"}, std::vector<std::string>{"A"}}) {
+		declare(names);
+		ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+		AppliedEffect opened(*plugin, layer(), project);
+		const Rendered frame = opened.render();
+		EXPECT_EQ(frame.preRenderError, PF_Err_NONE) << frame.message;
+		EXPECT_EQ(frame.error, PF_Err_NONE) << frame.message;
+		EXPECT_EQ(seen.back().number(kGain), 2);
+		ASSERT_EQ(opened.change(index(kGain), [](PF_ParamDef& value) { value.u.fs_d.value = 3; }), PF_Err_NONE) << opened.message;
+		EXPECT_EQ(def(opened, kGain).u.fs_d.value, 3);
+		EXPECT_EQ(def(opened, 30).u.pd.value, names.size() == 1 ? 1 : rowOf("Bb"));
+	}
 }
 
 TEST(Regression, AManifestIsCheckedForWhatLooksWrong)

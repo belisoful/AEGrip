@@ -1,7 +1,17 @@
 diff --git a/src/gpu/KernelScene.cpp b/src/gpu/KernelScene.cpp
 --- a/src/gpu/KernelScene.cpp
 +++ b/src/gpu/KernelScene.cpp
-@@ -152,6 +152,7 @@ Error renderSceneKernel(const KernelSceneRequest& request)
+@@ -141,7 +141,8 @@ Error renderSceneKernel(const KernelSceneRequest& request)
+ 	const std::shared_ptr<ImageBuffer> sprites = spriteTexture(raster.sprites, raster.squeeze);
+ 	KernelImage spriteImage;
+ 	spriteImage.connected = true;
+-	spriteImage.cpu = sprites->view();
++	// The backends count an image's rows from the top when the frame's rows descend. Row i of this table is row i.
++	spriteImage.cpu = request.rowsAscend ? sprites->view() : mirroredRows(sprites->view());
+ 	spriteImage.owner = sprites;
+ 	spriteImage.colorManaged = false;
+ 
+@@ -152,6 +153,7 @@ Error renderSceneKernel(const KernelSceneRequest& request)
  	dispatch.cacheKey = kSceneKernelName;
  	dispatch.uniforms = packKernelUniforms(build->layout, build->plan, values, 1.0);
  	dispatch.constants = packKernelConstants(build->plan, values, 1.0);

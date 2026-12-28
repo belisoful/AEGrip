@@ -73,3 +73,19 @@ TEST(StringTable, ThePreferredLanguagesEndWithEnglish)
 	EXPECT_EQ(languages.front(), "fr");
 	EXPECT_NE(std::find(languages.begin(), languages.end(), "en"), languages.end());
 }
+
+TEST(StringTable, ATextKeepsAKeyWhileOneHasIt)
+{
+	StringTable table;
+	table.set("ok", "OK");
+	table.set("confirm", "OK");
+	table.set("ok", "Fine");
+	EXPECT_EQ(table.delocalize("OK"), "confirm");
+	EXPECT_EQ(table.delocalize("Fine"), "ok");
+	table.set("ok", "OK");
+	table.set("ok", "Good");
+	EXPECT_EQ(table.delocalize("OK"), "confirm");
+	table.set("confirm", "Yes");
+	EXPECT_EQ(table.delocalize("OK"), "OK");
+	EXPECT_EQ(table.localize("ok"), "Good");
+}

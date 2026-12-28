@@ -18,6 +18,7 @@
 #include <aegrip/core/LicensingSeam.hpp>
 #include <aegrip/core/Services.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -46,6 +47,10 @@ public:
 	    keeps files the support folder. `plugin` is the plug-in's own file, for `configurationProblems`. */
 	Licensing(LicensingSpec spec, LicensedProduct product, std::shared_ptr<PathService> paths, std::shared_ptr<LicensingProvider> provider = nullptr, std::filesystem::path plugin = {});
 	~Licensing() override;
+
+	/*! How long an answer holds that ends with time alone: a trial, an offline grace period, or a license
+	    with an end. A new effect asks for it at once. Set it in `setup`. */
+	std::chrono::steady_clock::duration recheck{std::chrono::minutes(1)};
 
 	int priority() const noexcept override { return kPriority; }
 	void setup(EffectDescriptor& descriptor) override { descriptor.mixesDependencies = true; }
@@ -88,18 +93,26 @@ private:
 		std::optional<LicenseStatus> forced;
 		std::optional<LicenseEntitlement> entitlement;
 		bool upgrade{false};
+		unsigned reports{0};
+		/*! The major version a license has to cover, or 0 for any. */
+		unsigned licensedMajor{0};
+		/*! When the provider last answered. */
+		std::optional<std::chrono::steady_clock::time_point> asked;
 		LicenseStatus current() const;
+		/*! Whether the status ends without a report. */
+		bool lapses() const;
 	};
 	void start() const;
+	bool needsAnswer() const;
 	void stop() const;
-	static void apply(Shared& shared, LicensingProvider& provider, const std::string& productId, LicenseStatus raw);
+	/*! Takes a status. An answer to a question states the number of reports from before it. */
+	static void apply(Shared& shared, LicensingProvider& provider, const std::string& productId, LicenseStatus raw, std::optional<unsigned> reportsBefore = std::nullopt);
 
 	LicensingSpec spec_;
 	LicensedProduct product_;
 	std::shared_ptr<PathService> paths_;
 	std::shared_ptr<LicensingProvider> provider_;
 	std::filesystem::path plugin_;
-	unsigned licensedMajor_{0};
 	std::shared_ptr<Shared> shared_;
 	mutable std::mutex starting_;
 	mutable bool started_{false};

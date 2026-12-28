@@ -87,10 +87,32 @@
                                 ]
                             },
                             "binding": {"kind": "uniform", "offset": 44, "size": 4, "elementStride": 0}
+                        },
+                        {
+                            "name": "gamut",
+                            "type": {
+                                "kind": "scalar",
+                                "scalarType": "int32",
+                                "sizes": [
+                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 48, "size": 4, "elementStride": 0}
+                        },
+                        {
+                            "name": "blueFirst",
+                            "type": {
+                                "kind": "scalar",
+                                "scalarType": "int32",
+                                "sizes": [
+                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 52, "size": 4, "elementStride": 0}
                         }
                     ],
                     "sizes": [
-                        {"kind": "uniform", "value": 48, "alignment": 4}
+                        {"kind": "uniform", "value": 56, "alignment": 4}
                     ]
                 },
                 "containerVarLayout": {
@@ -178,13 +200,35 @@
                                     ]
                                 },
                                 "binding": {"kind": "uniform", "offset": 44, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "gamut",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "int32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 48, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "blueFirst",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "int32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 52, "size": 4, "elementStride": 0}
                             }
                         ],
                         "sizes": [
-                            {"kind": "uniform", "value": 48, "alignment": 4}
+                            {"kind": "uniform", "value": 56, "alignment": 4}
                         ]
                     },
-                    "binding": {"kind": "uniform", "offset": 0, "size": 48, "elementStride": 0}
+                    "binding": {"kind": "uniform", "offset": 0, "size": 56, "elementStride": 0}
                 },
                 "sizes": [
                     {"kind": "uniform", "value": 8, "alignment": 8}
@@ -302,10 +346,25 @@
                                 ]
                             },
                             "binding": {"kind": "uniform", "offset": 32, "size": 512, "elementStride": 32}
+                        },
+                        {
+                            "name": "imageBounds",
+                            "type": {
+                                "kind": "vector",
+                                "elementCount": 4,
+                                "elementType": {
+                                    "kind": "scalar",
+                                    "scalarType": "float32"
+                                },
+                                "sizes": [
+                                    {"kind": "uniform", "value": 16, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 544, "size": 16, "elementStride": 4}
                         }
                     ],
                     "sizes": [
-                        {"kind": "uniform", "value": 544, "alignment": 4}
+                        {"kind": "uniform", "value": 560, "alignment": 4}
                     ]
                 },
                 "containerVarLayout": {
@@ -418,13 +477,28 @@
                                     ]
                                 },
                                 "binding": {"kind": "uniform", "offset": 32, "size": 512, "elementStride": 32}
+                            },
+                            {
+                                "name": "imageBounds",
+                                "type": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    },
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 544, "size": 16, "elementStride": 4}
                             }
                         ],
                         "sizes": [
-                            {"kind": "uniform", "value": 544, "alignment": 4}
+                            {"kind": "uniform", "value": 560, "alignment": 4}
                         ]
                     },
-                    "binding": {"kind": "uniform", "offset": 0, "size": 544, "elementStride": 0}
+                    "binding": {"kind": "uniform", "offset": 0, "size": 560, "elementStride": 0}
                 },
                 "sizes": [
                     {"kind": "uniform", "value": 8, "alignment": 8}
@@ -571,10 +645,32 @@
                                     ]
                                 },
                                 "binding": {"kind": "uniform", "offset": 44, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "gamut",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "int32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 48, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "blueFirst",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "int32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 52, "size": 4, "elementStride": 0}
                             }
                         ],
                         "sizes": [
-                            {"kind": "uniform", "value": 48, "alignment": 4}
+                            {"kind": "uniform", "value": 56, "alignment": 4}
                         ]
                     },
                     "containerVarLayout": {
@@ -662,13 +758,35 @@
                                         ]
                                     },
                                     "binding": {"kind": "uniform", "offset": 44, "size": 4, "elementStride": 0}
+                                },
+                                {
+                                    "name": "gamut",
+                                    "type": {
+                                        "kind": "scalar",
+                                        "scalarType": "int32",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 48, "size": 4, "elementStride": 0}
+                                },
+                                {
+                                    "name": "blueFirst",
+                                    "type": {
+                                        "kind": "scalar",
+                                        "scalarType": "int32",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 52, "size": 4, "elementStride": 0}
                                 }
                             ],
                             "sizes": [
-                                {"kind": "uniform", "value": 48, "alignment": 4}
+                                {"kind": "uniform", "value": 56, "alignment": 4}
                             ]
                         },
-                        "binding": {"kind": "uniform", "offset": 0, "size": 48, "elementStride": 0}
+                        "binding": {"kind": "uniform", "offset": 0, "size": 56, "elementStride": 0}
                     },
                     "sizes": [
                         {"kind": "uniform", "value": 8, "alignment": 8}
@@ -786,10 +904,25 @@
                                     ]
                                 },
                                 "binding": {"kind": "uniform", "offset": 32, "size": 512, "elementStride": 32}
+                            },
+                            {
+                                "name": "imageBounds",
+                                "type": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    },
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 544, "size": 16, "elementStride": 4}
                             }
                         ],
                         "sizes": [
-                            {"kind": "uniform", "value": 544, "alignment": 4}
+                            {"kind": "uniform", "value": 560, "alignment": 4}
                         ]
                     },
                     "containerVarLayout": {
@@ -902,13 +1035,28 @@
                                         ]
                                     },
                                     "binding": {"kind": "uniform", "offset": 32, "size": 512, "elementStride": 32}
+                                },
+                                {
+                                    "name": "imageBounds",
+                                    "type": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        },
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 16, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 544, "size": 16, "elementStride": 4}
                                 }
                             ],
                             "sizes": [
-                                {"kind": "uniform", "value": 544, "alignment": 4}
+                                {"kind": "uniform", "value": 560, "alignment": 4}
                             ]
                         },
-                        "binding": {"kind": "uniform", "offset": 0, "size": 544, "elementStride": 0}
+                        "binding": {"kind": "uniform", "offset": 0, "size": 560, "elementStride": 0}
                     },
                     "sizes": [
                         {"kind": "uniform", "value": 8, "alignment": 8}

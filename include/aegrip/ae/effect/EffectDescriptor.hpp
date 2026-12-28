@@ -137,6 +137,9 @@ struct EffectDescriptor {
 	bool readsCamera{false};
 	/*! `PreRender::lights` is used. */
 	bool readsLights{false};
+	/*! `PreRender::clip` is used. The picture then counts as one that varies from frame to frame, and Premiere
+	    Pro renders the effect in software. */
+	bool readsClip{false};
 	/*! `Effect::externalDependencies` names files or fonts the project needs. */
 	bool externalDependencies{false};
 	/*! `Effect::dynamicFlags` narrows the flags by the current parameters. */

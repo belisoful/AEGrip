@@ -94,6 +94,22 @@ TEST_F(LiveImageTest, EachLayoutBecomesPremultipliedColor)
 	EXPECT_EQ(pixel(0), (std::vector<int>{255, 255, 255, 255}));
 }
 
+TEST_F(LiveImageTest, EveryChannelOrderShowsTheSameColor)
+{
+	const std::vector<float> color{1, 0.5f, 0, 0.5f};
+	for (const ChannelOrder order : {ChannelOrder::RGBA, ChannelOrder::ARGB, ChannelOrder::BGRA}) {
+		std::vector<float> stored(4);
+		for (std::size_t c = 0; c < 4; ++c) {
+			stored[channelIndex(order, c)] = color[c];
+		}
+		const ImageBuffer image = filled(2, 2, stored, Components::RGBA, BitDepth::Float, Premultiplication::Unpremultiplied);
+		ImageView view = image.view();
+		view.desc.channelOrder = order;
+		ASSERT_TRUE(feed->publish(0, view));
+		EXPECT_EQ(pixel(0), (std::vector<int>{128, 64, 0, 128})) << static_cast<int>(order);
+	}
+}
+
 TEST_F(LiveImageTest, ValuesOutsideTheRangeClamp)
 {
 	ASSERT_TRUE(feed->publish(0, filled(2, 2, {7, -3, std::numeric_limits<float>::quiet_NaN(), 1}).view()));

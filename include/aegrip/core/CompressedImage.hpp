@@ -36,7 +36,8 @@ public:
 	/*! The quality a lossy codec gets when the caller names none. */
 	static constexpr float kDefaultQuality = 0.75f;
 
-	/*! Copies and compresses the pixels of a view. Row 0 is the view's `bounds.y1` row.
+	/*! Copies and compresses the pixels of a view. Row 0 is the view's `bounds.y1` row. The
+	    channels of an RGBA image are stored red, green, blue, alpha, whatever the view's order.
 	    Nothing for an invalid view. */
 	static std::optional<CompressedImage> make(const ImageView& view, Compression compression, float quality = kDefaultQuality);
 	/*! Copies and compresses pixel rows `rowBytes` apart. Nothing when the geometry is invalid,

@@ -65,6 +65,7 @@ add_library(aegrip_tools STATIC
   core/MacClassNames.cpp
   core/MediaView.cpp
   core/NativeWindow.cpp
+  core/Number.cpp
   core/ObjectTracker.cpp
   core/ObjectTrackerData.cpp
   core/Overlay.cpp
@@ -252,6 +253,7 @@ target_link_libraries(aegrip_features PUBLIC AEGrip::ae AEGrip::stores)
 if(TARGET AEGrip::ae_sdk)
   add_library(aegrip_bridge STATIC
     ae/bridge/ArbitraryData.cpp
+    ae/bridge/Clip.cpp
     ae/bridge/Composition.cpp
     ae/bridge/Drawbot.cpp
     ae/bridge/EntryPoint.cpp

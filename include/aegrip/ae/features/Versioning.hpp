@@ -17,7 +17,12 @@
 
 	A parameter with keyframes cannot move, because Adobe gives an effect no way to write a key. Its move
 	stays pending: each render takes the value of its frame from the old parameter, until the user changes
-	the new one.
+	the new one. A move that starts at a pending one's new parameter waits with it.
+
+	The author's function can use a parameter with keyframes too. Nothing of the project is then brought
+	forward. Each render migrates its frame, until a change finds no keyframes there. A parameter that the
+	user sets meanwhile keeps the user's value. One that had keyframes in the old project stays in the old
+	form, because its keys are.
 */
 #pragma once
 
@@ -63,6 +68,7 @@ public:
 	static constexpr int kPriority = -19;
 	static constexpr std::string_view kStateKey = "aegrip.version";
 	static constexpr std::string_view kPendingKey = "aegrip.version.pending";
+	static constexpr std::string_view kHeldKey = "aegrip.version.held";
 
 	/*! Changes the values of an effect that was applied with `from`. It runs after the moves, also when
 	    only the plug-in version is older. It runs for every render of an old project, on any thread, so
@@ -76,6 +82,7 @@ public:
 	/*! A parameter that a migration writes notifies, so the user's own edit of it counts. */
 	void paramsDeclared(ParamDeclarations& params) override;
 	Error paramChanged(ParamChange& change) const override;
+	Error controlWrites(ParameterId id, ParamWriter& params) const override;
 	Error prepare(PreRender& pre) const override;
 
 	/*! The versions in a state. Schema 0 where the state has none that can be read. */
@@ -84,10 +91,18 @@ public:
 	static std::optional<StoredVersion> decode(std::span<const std::uint8_t> bytes);
 
 private:
+	using Moves = std::vector<std::pair<ParameterId, ParameterId>>;
 	/*! Whether an effect applied with a version has something to bring forward. */
 	bool isOld(const StoredVersion& stored) const noexcept;
 	/*! The moves an old effect makes, in the order of the schemas. */
-	std::vector<std::pair<ParameterId, ParameterId>> movesFrom(const StoredVersion& stored) const;
+	Moves movesFrom(const StoredVersion& stored) const;
+	/*! The pending moves of a state, then those its version still has to make. */
+	Moves movesOf(const InstanceState& state) const;
+	/*! Writes what an old effect needs, beside the parameter the user changes. */
+	Error bringForward(ParamWriter& params, ParameterId changed) const;
+	Error makeMoves(ParamWriter& params, ParameterId changed, InstanceState& state) const;
+	Error runMigration(ParamWriter& params, ParameterId changed, InstanceState& state) const;
+	static void keepPending(InstanceState& state, const Moves& pending);
 
 	StoredVersion current_;
 	std::vector<SchemaMoves> steps_;

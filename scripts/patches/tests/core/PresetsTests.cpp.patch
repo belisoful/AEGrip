@@ -50,7 +50,27 @@ diff --git a/tests/core/PresetsTests.cpp b/tests/core/PresetsTests.cpp
  
  	const std::filesystem::path presets = dir / "Contents" / "Resources" / "Presets" / "look";
  	std::filesystem::create_directories(presets);
-@@ -362,6 +361,19 @@ TEST(Presets, CapturesKeyframesFromTheEffectStart)
+@@ -334,6 +333,19 @@ TEST(Presets, CapturesAndAppliesInsideTheTagBoundary)
+ 	EXPECT_EQ(plainCapture.meta.at(kAmount).at("unit"), Value("px"));
+ }
+ 
++TEST(Presets, ReadsThePlacesOfAFileInTheUnitsOfItsFramework)
++{
++	FakeEffectHost host(manifest());
++	PresetManager manager(host, nullptr);
++	Preset preset;
++	preset.values[kCenter] = Value(Point2D{0.5, 0.25});
++	for (const auto& [framework, expected] : {std::pair<const char*, Point2D>{"FxGrip", {960, 270}}, {"FxFactory", {960, 270}}, {"OfxGrip", {0.5, 0.25}}, {"AEGrip", {0.5, 0.25}}}) {
++		preset.framework = framework;
++		ASSERT_TRUE(manager.apply(preset).ok());
++		EXPECT_EQ(host.params().valueRef(kCenter), Value(expected)) << framework;
++	}
++}
++
+ TEST(Presets, CapturesKeyframesFromTheEffectStart)
+ {
+ 	FakeEffectHost host(manifest());
+@@ -362,6 +374,19 @@ TEST(Presets, CapturesKeyframesFromTheEffectStart)
  	EXPECT_EQ(animated.frameRate, 24.0);
  }
  
@@ -70,7 +90,7 @@ diff --git a/tests/core/PresetsTests.cpp b/tests/core/PresetsTests.cpp
  TEST(Presets, AppliesKeyframesInPlaceOfTheParameterKeys)
  {
  	FakeEffectHost host(manifest());
-@@ -420,13 +432,13 @@ TEST(Presets, AppliesKeyframesInPlaceOfTheParameterKeys)
+@@ -420,13 +445,13 @@ TEST(Presets, AppliesKeyframesInPlaceOfTheParameterKeys)
  
  TEST(Presets, ListsManifestBundleAndUserPresetsAndSavesUserFiles)
  {
@@ -86,7 +106,7 @@ diff --git a/tests/core/PresetsTests.cpp b/tests/core/PresetsTests.cpp
  	host.fakes().pathService.support = support;
  	PresetManager presets(host, nullptr);
  	EXPECT_EQ(presets.bundlePresetDirectory("look"), bundle / "Contents" / "Resources" / "Presets" / "look");
-@@ -466,55 +478,14 @@ TEST(Presets, ListsManifestBundleAndUserPresetsAndSavesUserFiles)
+@@ -466,55 +491,14 @@ TEST(Presets, ListsManifestBundleAndUserPresetsAndSavesUserFiles)
  	(void)entries;
  }
  
@@ -145,7 +165,7 @@ diff --git a/tests/core/PresetsTests.cpp b/tests/core/PresetsTests.cpp
  	ExtensionSystem system(host);
  	auto* metaExt = static_cast<MetaExtension*>(system.load(std::make_unique<MetaExtension>()));
  	auto* ext = static_cast<PresetsExtension*>(system.load(std::make_unique<PresetsExtension>(&metaExt->manager())));
-@@ -568,51 +539,49 @@ TEST(PresetsExtension, DrivesTheControl)
+@@ -568,51 +552,49 @@ TEST(PresetsExtension, DrivesTheControl)
  	ASSERT_TRUE(host.change("presets").ok());
  	EXPECT_EQ(host.fakes().feedbackService.messages.size(), 1u);
  

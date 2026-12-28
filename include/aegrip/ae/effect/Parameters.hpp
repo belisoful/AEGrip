@@ -105,6 +105,10 @@ struct PopupEntry {
 	bool operator==(const PopupEntry&) const = default;
 };
 
+/*! A popup entry's label as Adobe can take it. The host gets the labels as one text with `|` between
+    them, and reads `(-` as a separator. */
+std::string popupLabel(std::string label);
+
 /*! How a slider shows its value. */
 enum class SliderDisplay : std::uint8_t {
 	Plain = 0,
@@ -172,6 +176,9 @@ struct ParamSpec {
 	/*! The value brought into the parameter's type and range, or an error for a value of another kind.
 	    A slider clamps, an integer slider rounds, and a popup rejects a place without an entry. */
 	Result<Value> accept(const Value& value) const;
+	/*! `accept` for a value the host holds. A popup's place without an entry, as another release of the
+	    effect can store it, gives the default entry. The log states each such place once. */
+	Result<Value> acceptStored(const Value& value) const;
 };
 
 // ---- declaration ------------------------------------------------------------------------------------

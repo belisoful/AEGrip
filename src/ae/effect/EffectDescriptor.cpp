@@ -75,7 +75,7 @@ EffectFlags deriveFlags(const EffectDescriptor& descriptor, const EffectFacts& f
 	flags.set(EffectFlag::SequenceDataNeedsFlattening);
 
 	flags.set(EffectFlag::OtherTimes, descriptor.readsOtherTimes);
-	flags.set(EffectFlag::VariesWithoutParameters, descriptor.variesOverTime);
+	flags.set(EffectFlag::VariesWithoutParameters, descriptor.variesOverTime || descriptor.readsClip);
 	flags.set(EffectFlag::ExpandsOutput, descriptor.expandsOutput);
 	flags.set(EffectFlag::EveryPixelIndependent, descriptor.everyPixelIndependent);
 	flags.set(EffectFlag::ReadsTransparentPixels, descriptor.readsTransparentPixels);

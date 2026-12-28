@@ -37,6 +37,8 @@ namespace {
 
 /*! The most frames of one clip a render reads. A wrong range would fill the memory. */
 constexpr double kMostFrames = 1000;
+/*! Adobe counts time in 32 bits. */
+constexpr double kLastFrame = 2147483648.0;
 /*! The requests that ask for a layer's extent and no pixels count from here. */
 constexpr int kFirstProbe = 100000;
 
@@ -86,6 +88,15 @@ const InputImage* RenderContext::inputAt(std::string_view clip, Time at) const n
 		}
 	}
 	return nullptr;
+}
+
+const InputImage* RenderContext::source() const noexcept
+{
+	if (inputs.empty()) {
+		return nullptr;
+	}
+	const InputImage* now = input(inputs.front().clip);
+	return now == nullptr ? &inputs.front() : now;
 }
 
 FramePass RenderContext::pass() const
@@ -398,6 +409,7 @@ struct SharedParts {
 	const PhysicsBake* bakes{nullptr};
 	/*! Null for an effect without an analysis. */
 	std::unique_ptr<StoredFrames> analysis;
+	std::shared_ptr<TelemetryLatch> telemetry{std::make_shared<TelemetryLatch>()};
 };
 
 /*! What the process keeps for an effect. Constant after `declareParams`. */
@@ -454,10 +466,11 @@ private:
 	void loadExtensions(Phase phase);
 	Error clicked(const ParameterSpec& spec, const ChangeEvent& change);
 	std::unique_ptr<Effect> effect_;
+	std::shared_ptr<TelemetryLatch> latch_;
 	AdobeServices* services_{nullptr};
 };
 
-Session::Session(const SharedParts& parts, ServiceContext context, Phase phase) : effect_(parts.factory->create())
+Session::Session(const SharedParts& parts, ServiceContext context, Phase phase) : effect_(parts.factory->create()), latch_(parts.telemetry)
 {
 	if (!effect_) {
 		throw AEGripException(Error::make(ErrorCode::Failed, "The effect's factory made no object"));
@@ -507,7 +520,9 @@ void Session::loadExtensions(Phase phase)
 	if (const auto declared = manifest.properties.find(std::string(kTelemetryProperty)); phase != Phase::Render && declared != manifest.properties.end() && declared->second.is<std::string>()) {
 		const std::string& measurementId = declared->second.as<std::string>();
 		if (!measurementId.empty() && measurementId.front() != '-') {
-			effect.extensions_->load(std::make_unique<TelemetryExtension>(measurementId));
+			auto telemetry = std::make_unique<TelemetryExtension>(measurementId);
+			telemetry->shareLatch(latch_, services_->identity().instanceId);
+			effect.extensions_->load(std::move(telemetry));
 		}
 	}
 	if (phase == Phase::CreateInstance && manifest.property("regression", false)) {
@@ -1166,7 +1181,7 @@ void Planner::run()
 					continue;
 				}
 				for (const FrameRange& range : named->second) {
-					if (!(range.last - range.first < kMostFrames)) {
+					if (!(range.last - range.first < kMostFrames && std::abs(range.first) < kLastFrame)) {
 						throwIf(Error::make(ErrorCode::Value, "A render reads too many frames").with("clip", each.spec.name));
 					}
 					for (Time time = range.first; time <= range.last; time += 1) {

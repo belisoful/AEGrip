@@ -161,6 +161,8 @@ public:
 
 private:
 	void restoreSelections();
+	/*! Puts each menu on the row of its recorded preset. */
+	void showSelections();
 	void onChange(const ChangeEvent& change);
 	void select(ParameterId control, int index);
 	void record(ParameterId control, std::string_view name);

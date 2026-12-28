@@ -73,6 +73,7 @@ public:
 	HostTime currentTime() const override { return HostTime(in_.current_time, in_.time_scale); }
 	Rational frameRate() const override;
 	HostTime duration() const override { return HostTime(in_.total_time, in_.time_scale); }
+	std::optional<ClipInfo> clip() const override;
 	void showMessage(std::string text) override { message_ = std::move(text); }
 	Error readInput(HostTime time, const InputUse& use) override;
 	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) override;

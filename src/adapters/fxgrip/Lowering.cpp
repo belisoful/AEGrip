@@ -322,12 +322,6 @@ void LoweredManifest::place(ParameterSpec spec, const std::filesystem::path& bun
 			}
 		}
 	}
-	lowered.renames = std::any_of(s.hosts.begin(), s.hosts.end(), [](const auto& host) { return host.second.label.has_value(); });
-	for (const ParameterSpec& each : manifest_.flattenedParameters()) {
-		for (const auto& [option, preset] : each.targetPresets) {
-			lowered.renames = lowered.renames || preset.labels.count(s.key) != 0;
-		}
-	}
 	places_[s.id] = parameters_.size();
 	keys_[s.key] = parameters_.size();
 	if (lowered.companion != kParameterIdNone) {

@@ -34,6 +34,7 @@ AEGRIP_FXGRIP_NAMESPACE_BEGIN
 /*! The effect. A subclass names its model's inputs, outputs, and parameters. */
 class InferenceEffect : public Effect {
 public:
+	InferenceEffect();
 	Error render(RenderContext& context) override;
 	/*! All of every clip. */
 	Error onRegionsOfInterest(const RegionArgs& args, const RenderSnapshot& snapshot, std::map<std::string, RectD>& regions, bool& handled) override;
@@ -83,6 +84,7 @@ private:
 	bool cacheEnabled_{true};
 	std::uint64_t diskLimit_{0};
 	std::shared_ptr<InferenceDiskCache> disk_;
+	Subscription atSnapshot_;
 };
 
 /*! The effect whose model makes the image from values, and reads no source. Its manifest declares

@@ -142,6 +142,8 @@ protected:
 		EXPECT_EQ(takeBrokenRules(), std::vector<std::string>{});
 		EXPECT_EQ(liveHandles(), handles_) << "a handle leaked";
 		EXPECT_EQ(premiere::sharedData(), 0u) << "the host still shares data of an effect";
+		EXPECT_EQ(premiere::liveStrings(), 0u) << "a string of the host leaked";
+		premiere::setClip({});
 		script = {};
 	}
 	void make() { module_ = std::make_unique<aegrip::EffectModule>([]() -> std::unique_ptr<aegrip::Effect> { return std::make_unique<Probe>(); }); }
@@ -330,6 +332,71 @@ TEST_F(Premiere, AResultSmallerThanTheFrameIsClearedAround)
 	}
 }
 
+#if defined(AEGRIP_HAS_PPRO_SDK)
+
+TEST_F(Premiere, AnEffectReadsItsClipInARenderAndInAChange)
+{
+	std::optional<aegrip::ClipInfo> inRender;
+	std::optional<aegrip::ClipInfo> inChange;
+	script.describe = [](auto& d) { d.readsClip = true; };
+	script.pre = [&](const Probe& effect, PreRender& pre) {
+		inRender = pre.clip();
+		return effect.aegrip::Effect::preRender(pre);
+	};
+	script.changed = [&](ParamChange& change) {
+		inChange = change.clip();
+		return Error::none();
+	};
+	premiere::Clip clip;
+	clip.name = "Häfen am Abend, eine lange Einstellung mit einem langen Namen";
+	clip.speed = 2;
+	clip.display = PF_TimeDisplay_30Drop;
+	clip.ticksPerFrame = premiere::kTicks / 30000 * 1001;
+	clip.sequenceTime = premiere::kTicks * 5 / 2;
+	premiere::setClip(clip);
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	EXPECT_TRUE(premiere::dependsOnClipName());
+	EXPECT_TRUE(has(plugin->flags, PF_OutFlag_NON_PARAM_VARY)) << "the timecode moves on without a parameter";
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(premiere::render(*premiere::renderCopy(effect)).error, PF_Err_NONE);
+	EXPECT_EQ(effect.change(indexOf(PF_Param_CHECKBOX)), PF_Err_NONE);
+	for (const std::optional<aegrip::ClipInfo>& found : {inRender, inChange}) {
+		ASSERT_TRUE(found);
+		EXPECT_EQ(found->name, clip.name);
+		EXPECT_EQ(found->fileName, "A001_C002.mov");
+		EXPECT_EQ(found->speed, 2);
+		EXPECT_EQ(found->start, 10);
+		EXPECT_EQ(found->duration, 240);
+		EXPECT_EQ(found->trackStart, 100);
+		EXPECT_EQ(found->mediaFrame, 86410);
+		EXPECT_EQ(found->mediaFrameRate, (aegrip::Rational{30000, 1001}));
+		EXPECT_TRUE(found->dropFrame);
+		EXPECT_EQ(found->sequenceTime, HostTime(5, 2));
+	}
+	clip.synthetic = true;
+	premiere::setClip(clip);
+	ASSERT_EQ(premiere::render(*premiere::renderCopy(effect)).error, PF_Err_NONE);
+	ASSERT_TRUE(inRender) << "a color matte is a clip too";
+	EXPECT_EQ(inRender->fileName, "");
+	EXPECT_EQ(inRender->mediaFrameRate.num, 0);
+}
+
+TEST_F(Premiere, AHostWithoutTheClipSuiteGivesNoClip)
+{
+	bool found = true;
+	script.describe = [](auto& d) { d.readsClip = true; };
+	script.pre = [&](const Probe& effect, PreRender& pre) {
+		found = pre.clip().has_value();
+		return effect.aegrip::Effect::preRender(pre);
+	};
+	ASSERT_EQ(load({kPrSDKStringSuite}), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	EXPECT_EQ(premiere::render(*premiere::renderCopy(effect)).error, PF_Err_NONE);
+	EXPECT_FALSE(found);
+}
+
+#endif
+
 TEST_F(Premiere, ACancelledSoftwareRenderStops)
 {
 	script.render = [](const Probe&, const RenderFrame& frame) { return frame.copy(Probe::kSource); };
@@ -398,6 +465,216 @@ TEST_F(Premiere, CopiesShareTheDataAndTheHooksRunOnce)
 		EXPECT_EQ(rendered, "edited");
 	}
 	EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed new", "restored edited", "destroyed edited"}));
+}
+
+namespace {
+
+/*! Each click on the checkbox writes this into the sequence data. */
+std::string nextText;
+
+void editsWithEachClick()
+{
+	script.changed = [](ParamChange& change) {
+		change.instance().edit<Note>().text = nextText;
+		return Error::none();
+	};
+}
+
+std::string renderedText(const Scene& copy)
+{
+	std::string text;
+	script.render = [&text](const Probe&, const RenderFrame& frame) {
+		text = frame.instanceData<Note>().text;
+		return Error::none();
+	};
+	EXPECT_EQ(premiere::render(copy).error, PF_Err_NONE);
+	script.render = {};
+	return text;
+}
+
+}  // namespace
+
+TEST_F(Premiere, ACopyMadeDuringASaveKeepsTheData)
+{
+	editsWithEachClick();
+	nextText = "edited";
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.change(indexOf(PF_Param_CHECKBOX)), PF_Err_NONE);
+	ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_FLATTEN), PF_Err_NONE);
+	{
+		const std::shared_ptr<const Scene> copy = premiere::renderCopy(effect);
+		EXPECT_EQ(renderedText(*copy), "edited");
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_NONE);
+	}
+	EXPECT_EQ(renderedText(*premiere::renderCopy(effect)), "edited");
+	EXPECT_EQ(lives, std::vector<std::string>{"created"}) << "the effect lives on";
+}
+
+TEST_F(Premiere, ACopySetUpBeforeItsEffectTakesTheDataLater)
+{
+	editsWithEachClick();
+	nextText = "edited";
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.change(indexOf(PF_Param_CHECKBOX)), PF_Err_NONE);
+	const Bytes saved = effect.save();
+	ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_SETDOWN), PF_Err_NONE);
+	const std::shared_ptr<const Scene> copy = premiere::renderCopy(effect);
+	EXPECT_EQ(renderedText(*copy), "new");
+	effect.state.sequence = newHandle(saved, 0);
+	ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_NONE);
+	EXPECT_EQ(renderedText(*copy), "edited");
+}
+
+TEST_F(Premiere, DataTheHostBringsBackReachesEveryCopy)
+{
+	editsWithEachClick();
+	nextText = "before";
+	ASSERT_EQ(load(), PF_Err_NONE);
+	{
+		AppliedEffect effect(*plugin, layer());
+		ASSERT_EQ(effect.change(indexOf(PF_Param_CHECKBOX)), PF_Err_NONE);
+		const Bytes earlier = effect.save();
+		nextText = "after";
+		ASSERT_EQ(effect.change(indexOf(PF_Param_CHECKBOX)), PF_Err_NONE);
+		const std::shared_ptr<const Scene> copy = premiere::renderCopy(effect);
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_FLATTEN), PF_Err_NONE);
+		dispose(effect.state.sequence);
+		effect.state.sequence = newHandle(earlier, 0);
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_NONE);
+		EXPECT_EQ(renderedText(*copy), "before");
+	}
+	EXPECT_EQ(lives, (std::vector<std::string>{"created", "restored before", "destroyed after", "destroyed before"}));
+}
+
+TEST_F(Premiere, CopiesComeAndGoOnOtherThreadsDuringSaves)
+{
+	editsWithEachClick();
+	nextText = "edited";
+	std::atomic<int> wrong{0};
+	script.render = [&wrong](const Probe&, const RenderFrame& frame) {
+		if (frame.instanceData<Note>().text != "edited") {
+			++wrong;
+		}
+		return Error::none();
+	};
+	ASSERT_EQ(load(), PF_Err_NONE);
+	{
+		AppliedEffect effect(*plugin, layer());
+		ASSERT_EQ(effect.change(indexOf(PF_Param_CHECKBOX)), PF_Err_NONE);
+		std::vector<std::thread> threads;
+		for (int thread = 0; thread < 4; ++thread) {
+			threads.emplace_back([&] {
+				for (int i = 0; i < 20; ++i) {
+					if (premiere::render(*premiere::renderCopy(effect)).error != PF_Err_NONE) {
+						++wrong;
+					}
+				}
+			});
+		}
+		for (int i = 0; i < 40; ++i) {
+			effect.flatten();
+		}
+		for (std::thread& thread : threads) {
+			thread.join();
+		}
+	}
+	EXPECT_EQ(wrong, 0);
+	EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed edited"}));
+}
+
+TEST_F(Premiere, AnotherSetupOfLiveDataTakesNoSecondReference)
+{
+	ASSERT_EQ(load(), PF_Err_NONE);
+	{
+		AppliedEffect effect(*plugin, layer());
+		const std::shared_ptr<const Scene> copy = premiere::renderCopy(effect);
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_NONE);
+	}
+	EXPECT_EQ(premiere::sharedData(), 0u);
+	EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed new"}));
+}
+
+namespace {
+
+PF_Handle noHandle(A_HandleSize)
+{
+	return nullptr;
+}
+
+}  // namespace
+
+TEST_F(Premiere, ASetupWithoutMemoryKeepsNothing)
+{
+	aegrip::EffectModule module([]() -> std::unique_ptr<aegrip::Effect> { return std::make_unique<Probe>(); });
+	bool isFull = true;
+	Plugin host([&](std::int32_t command, void* in, void* out, void** params, void* world, void* extra) {
+		auto& data = *static_cast<PF_InData*>(in);
+		_PF_UtilCallbacks utils = *data.utils;
+		if (isFull && (command == PF_Cmd_SEQUENCE_SETUP || command == PF_Cmd_SEQUENCE_RESETUP)) {
+			utils.host_new_handle = &noHandle;
+			data.utils = &utils;
+		}
+		return module.handle(command, in, out, params, world, extra);
+	}, premiere::options());
+	ASSERT_EQ(host.setUp(), PF_Err_NONE) << host.message;
+	{
+		AppliedEffect effect(host, layer());
+		EXPECT_EQ(premiere::sharedData(), 0u);
+		EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed new"}));
+		isFull = false;
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_SETUP), PF_Err_NONE);
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_FLATTEN), PF_Err_NONE);
+		isFull = true;
+		EXPECT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_OUT_OF_MEMORY);
+		EXPECT_EQ(premiere::sharedData(), 1u) << "the flattened data still belongs to the effect";
+	}
+}
+
+namespace {
+
+/*! Data whose decoder fails without an answer. */
+struct Throwing {
+	static constexpr std::uint16_t kVersion = 1;
+	static inline bool fails = false;
+	bool operator==(const Throwing&) const = default;
+	void encode(aegrip::ByteWriter& writer) const { writer.u8(1); }
+	static bool decode(aegrip::ByteReader& reader, std::uint16_t, Throwing&)
+	{
+		if (fails) {
+			throw std::runtime_error("no light");
+		}
+		std::uint8_t byte = 0;
+		return reader.u8(byte);
+	}
+};
+
+}  // namespace
+
+TEST_F(Premiere, ADecoderThatThrowsLeavesNothingBehindAtTheEnd)
+{
+	script.keepsData = false;
+	script.describe = [](auto& d) { d.template sequenceData<Throwing>(); };
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	Throwing::fails = true;
+	EXPECT_NE(effect.send(PF_Cmd_SEQUENCE_SETDOWN), PF_Err_NONE);
+	Throwing::fails = false;
+	EXPECT_EQ(effect.state.sequence, nullptr);
+	EXPECT_EQ(premiere::sharedData(), 0u);
+}
+
+TEST_F(Premiere, FlattenedDataThatIsNotSetUpAgainEndsTheEffect)
+{
+	ASSERT_EQ(load(), PF_Err_NONE);
+	{
+		AppliedEffect effect(*plugin, layer());
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_FLATTEN), PF_Err_NONE);
+		EXPECT_EQ(premiere::sharedData(), 1u);
+	}
+	EXPECT_EQ(premiere::sharedData(), 0u);
+	EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed new"}));
 }
 
 #endif
@@ -545,6 +822,101 @@ TEST_F(Premiere, TheGpuFilterReadsTheDataTheEffectHasNow)
 	EXPECT_EQ(rendered, "edited");
 }
 
+namespace {
+
+const PrSDKOpaqueEffectDataSuite* hostData = nullptr;
+/*! Runs once, while a render holds its reference to the shared data. */
+std::function<void()> duringRead;
+
+PF_Err acquireAndPause(csSDK_int32 number, OpaqueEffectDataType** data)
+{
+	const PF_Err error = hostData->AcquireOpaqueEffectData(number, data);
+	if (const auto then = std::exchange(duringRead, {})) {
+		then();
+	}
+	return error;
+}
+
+}  // namespace
+
+TEST_F(Premiere, AnEffectRemovedDuringAGpuRenderEnds)
+{
+	AEGRIP_NEEDS_METAL();
+	Options options = premiere::options();
+	SuiteTable suites = *options.suites;
+	const void*& entry = suites[{kPrSDKOpaqueEffectDataSuite, kPrSDKOpaqueEffectDataSuiteVersion2}];
+	hostData = static_cast<const PrSDKOpaqueEffectDataSuite*>(entry);
+	PrSDKOpaqueEffectDataSuite pausing = *hostData;
+	pausing.AcquireOpaqueEffectData = &acquireAndPause;
+	entry = &pausing;
+	options.suites = &suites;
+	aegrip::EffectModule module([]() -> std::unique_ptr<aegrip::Effect> { return std::make_unique<Probe>(); });
+	Plugin host([&](std::int32_t command, void* in, void* out, void** params, void* world, void* extra) { return module.handle(command, in, out, params, world, extra); }, options);
+	ASSERT_EQ(host.setUp(), PF_Err_NONE) << host.message;
+	auto effect = std::make_unique<AppliedEffect>(host, layer());
+	const premiere::GpuFilter filter([&](std::uint32_t version, std::int32_t* index, std::int32_t startup, void* basic, void* functions, void* info) {
+		return module.gpuFilter(version, index, startup != 0, basic, functions, info);
+	});
+	const premiere::GpuInstance instance(filter, effect->values());
+	duringRead = [&effect] { effect.reset(); };
+	instance.render();
+	EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed new"}));
+}
+
+TEST_F(Premiere, BothPathsNameTheSameEffect)
+{
+	AEGRIP_NEEDS_METAL();
+	script.keepsData = false;
+	std::vector<std::string> ids;
+	script.render = [&ids](const Probe&, const RenderFrame& frame) {
+		ids.push_back(frame.snapshot().instanceId());
+		return Error::none();
+	};
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(premiere::render(*premiere::renderCopy(effect)).error, PF_Err_NONE);
+	const premiere::GpuFilter filter(filterEntry());
+	ASSERT_EQ(premiere::GpuInstance(filter, effect.values()).render().error, suiteError_NoError);
+	ASSERT_EQ(ids.size(), 2u);
+	EXPECT_EQ(ids[0], ids[1]);
+}
+
+TEST_F(Premiere, TheGpuFilterStatesTheField)
+{
+	AEGRIP_NEEDS_METAL();
+	std::vector<aegrip::Field> fields;
+	script.render = [&fields](const Probe&, const RenderFrame& frame) {
+		fields.push_back(frame.info().field);
+		return Error::none();
+	};
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	const premiere::GpuFilter filter(filterEntry());
+	const premiere::GpuInstance instance(filter, effect.values());
+	for (const prFieldType order : {prFieldsNone, prFieldsUpperFirst, prFieldsLowerFirst}) {
+		for (const pmFieldDisplay field : {pmFieldDisplay_ShowFirstField, pmFieldDisplay_ShowSecondField, pmFieldDisplay_ShowBothFields}) {
+			premiere::GpuSettings settings;
+			settings.fieldOrder = order;
+			settings.field = field;
+			ASSERT_EQ(instance.render(settings).error, suiteError_NoError);
+		}
+	}
+	using aegrip::Field;
+	EXPECT_EQ(fields, (std::vector<Field>{Field::None, Field::None, Field::None, Field::Upper, Field::Lower, Field::None, Field::Lower, Field::Upper, Field::None}));
+}
+
+TEST_F(Premiere, AGpuRenderDuringASaveHasTheData)
+{
+	AEGRIP_NEEDS_METAL();
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	const premiere::GpuFilter filter(filterEntry());
+	const premiere::GpuInstance instance(filter, effect.values());
+	ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_FLATTEN), PF_Err_NONE);
+	EXPECT_EQ(instance.render().error, suiteError_NoError);
+	ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_NONE);
+}
+
 TEST_F(Premiere, WhatTheGpuFilterCannotServeRendersInSoftware)
 {
 	AEGRIP_NEEDS_METAL();
@@ -569,6 +941,9 @@ TEST_F(Premiere, WhatTheGpuFilterCannotServeRendersInSoftware)
 	script.describe = [](auto& d) { d.rendersOnGpu = false; };
 	ASSERT_EQ(load(), PF_Err_NONE);
 	EXPECT_NE(premiere::GpuFilter(filterEntry()).started, suiteError_NoError);
+	script.describe = [](auto& d) { d.readsClip = true; };
+	ASSERT_EQ(load(), PF_Err_NONE);
+	EXPECT_NE(premiere::GpuFilter(filterEntry()).started, suiteError_NoError) << "the filter tells nothing about the clip";
 }
 
 TEST_F(Premiere, AFailedGpuRenderGivesNoFrameAndLeaksNone)

@@ -236,6 +236,33 @@ TEST(KernelScene, ManySpritesFillSeveralColumnsOfTheSpriteTexture)
 	EXPECT_GT(differing(want, got, 0.1f), pixelCount(want) / 10);
 }
 
+TEST(KernelScene, TheNearestParticleIsOnTopInEitherRowOrder)
+{
+	// Past 4096 particles the table has a second column, which is not full.
+	for (const int count : {2, 5000}) {
+		for (const bool rowsAscend : {true, false}) {
+			const ImageBuffer out = makeImage({0, 0, 16, 16});
+			KernelSceneRequest request;
+			request.scene.camera.cameraToWorld = SceneCamera::lookAt({0, 0, 2.2f}, {0, 0, 0}, 0);
+			request.drawsLayer = false;
+			for (int i = 0; i < count; ++i) {
+				ParticleSprite sprite;
+				const bool nearest = i == count - 1;
+				sprite.position = {0, 0, -0.5f + static_cast<float>(i) / static_cast<float>(count)};
+				sprite.size = i == 0 || nearest ? 0.8f : 0.001f;
+				sprite.color = nearest ? Float4{0, 1, 0, 1} : Float4{1, 0, 0, 1};
+				request.particles.push_back(sprite);
+			}
+			request.destination.connected = true;
+			request.destination.cpu = out.view();
+			request.rowsAscend = rowsAscend;
+			ASSERT_TRUE(renderSceneKernel(request).ok());
+			EXPECT_EQ(component(out, 8, 8, 0), 0.0f) << count << " particles, ascending " << rowsAscend;
+			EXPECT_EQ(component(out, 8, 8, 1), 1.0f) << count << " particles, ascending " << rowsAscend;
+		}
+	}
+}
+
 TEST(KernelScene, RefusesAMissingBuildAndABlindCamera)
 {
 	ImageBuffer out = makeImage({0, 0, 8, 8});

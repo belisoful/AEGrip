@@ -1,0 +1,37 @@
+diff --git a/tests/inference/InferKitBackendTests.cpp b/tests/inference/InferKitBackendTests.cpp
+--- a/tests/inference/InferKitBackendTests.cpp
++++ b/tests/inference/InferKitBackendTests.cpp
+@@ -185,7 +185,7 @@ TEST(InferKitBackend, ReportsEveryFailure)
+ 		ErrorCode code;
+ 	};
+ 	for (const Case& c : {Case{"garbage", ErrorCode::Codec}, Case{"nooutputs", ErrorCode::Codec}, Case{"dangling", ErrorCode::Codec}, Case{"png", ErrorCode::Unsupported},
+-	                      Case{"unknown", ErrorCode::Unsupported}, Case{"short", ErrorCode::Codec}, Case{"nogeometry", ErrorCode::Codec}}) {
++	                      Case{"unknown", ErrorCode::Unsupported}, Case{"short", ErrorCode::Codec}, Case{"nogeometry", ErrorCode::Codec}, Case{"wrapping", ErrorCode::Codec}, Case{"wrongtype", ErrorCode::Codec}}) {
+ 		std::shared_ptr<InferKitBackend> odd = open("fake/invert", std::string("{\"output\": \"") + c.output + "\"}");
+ 		InferenceResult result;
+ 		EXPECT_EQ(odd->run(requestWith(ramp(4, 2)), result).code(), c.code) << c.output;
+@@ -198,3 +198,24 @@ TEST(InferKitBackend, ReportsEveryFailure)
+ 	ASSERT_TRUE(invert->run(noImage, words).ok());
+ 	EXPECT_EQ(words.image("image"), nullptr);
+ }
++
++TEST(InferKitBackend, AnInputCrossesAsRgbaFromEveryChannelOrder)
++{
++	const float color[4] = {0.25f, 0.5f, 0.0f, 1.0f};
++	std::shared_ptr<InferKitBackend> backend = open();
++	for (const ChannelOrder order : {ChannelOrder::RGBA, ChannelOrder::ARGB, ChannelOrder::BGRA}) {
++		ImageDesc desc;
++		desc.bounds = desc.regionOfDefinition = {0, 0, 1, 1};
++		desc.channelOrder = order;
++		auto image = std::make_shared<ImageBuffer>(desc);
++		for (std::size_t c = 0; c < 4; ++c) {
++			writeComponent(image->view().pixel(0, 0), desc.depth, desc.componentOf(c), color[c]);
++		}
++		InferenceResult result;
++		ASSERT_TRUE(backend->run(requestWith(image), result).ok()) << toString(order);
++		const InferenceImage inverted = result.image("image");
++		for (std::size_t c = 0; c < 4; ++c) {
++			EXPECT_FLOAT_EQ(at(*inverted, 0, 0, c), c == 3 ? color[c] : 1.0f - color[c]) << toString(order) << " " << c;
++		}
++	}
++}

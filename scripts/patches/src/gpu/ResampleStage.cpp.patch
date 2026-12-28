@@ -1,7 +1,18 @@
 diff --git a/src/gpu/ResampleStage.cpp b/src/gpu/ResampleStage.cpp
 --- a/src/gpu/ResampleStage.cpp
 +++ b/src/gpu/ResampleStage.cpp
-@@ -96,6 +96,7 @@ Error runResampleStage(const ResampleStage& stage)
+@@ -58,9 +58,7 @@ int resampleGrid(const ResampleStage& stage, const RectI& window) noexcept
+ 
+ bool resampleStageRunsOn(GpuApi api) noexcept
+ {
+-	const KernelBackend* backend = KernelEngine::shared().backend(api);
+-	const KernelBuild* build = resampleBuild(api);
+-	return backend != nullptr && backend->available() && build != nullptr && backend->accepts(*build->implementation);
++	return resampleBuild(api) != nullptr;
+ }
+ 
+ Error runResampleStage(const ResampleStage& stage)
+@@ -96,6 +94,7 @@ Error runResampleStage(const ResampleStage& stage)
  	dispatch.uniforms = packKernelUniforms(build->layout, build->plan, values, 1.0);
  	dispatch.constants = packKernelConstants(build->plan, values, 1.0);
  	dispatch.window = window;

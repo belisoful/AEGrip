@@ -5,6 +5,7 @@
 #include "InputFrames.hpp"
 
 #include "ArbitraryData.hpp"
+#include "Clip.hpp"
 #include "Fixed.hpp"
 #include "RenderCall.hpp"
 
@@ -394,6 +395,11 @@ Result<std::vector<HostTime>> CommandParams::keyTimes(const ParamSpec& spec, int
 Rational CommandParams::frameRate() const
 {
 	return bridge::frameRate(in_);
+}
+
+std::optional<ClipInfo> CommandParams::clip() const
+{
+	return clipInfo(in_, profile_);
 }
 
 Error CommandParams::readInput(HostTime time, const InputUse& use)

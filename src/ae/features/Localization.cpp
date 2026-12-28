@@ -21,15 +21,41 @@ std::string cut(std::string text, std::size_t most)
 	return text;
 }
 
+/*! The translation of a text that was brought into Adobe's form before. The table's keys have the whole
+    text. A form that two keys share stays as it is. */
+template <typename Form>
+std::string translated(const StringTable& table, const std::string& text, const Form& form)
+{
+	std::string found = table.localize(text);
+	if (!table.has(text)) {
+		const std::string* match = nullptr;
+		for (const auto& [key, value] : table.entries()) {
+			if (form(key) == text) {
+				if (match != nullptr) {
+					return text;
+				}
+				match = &value;
+			}
+		}
+		found = match == nullptr ? text : *match;
+	}
+	// Adobe takes no empty name.
+	return found.empty() ? text : form(std::move(found));
+}
+
 }  // namespace
 
 void Localization::paramsDeclared(ParamDeclarations& params)
 {
+	const auto name = [](std::string text) { return cut(std::move(text), kMaxNameBytes); };
 	for (ParamSpec& spec : params.specs()) {
-		spec.name = cut(table_.localize(spec.name), kMaxNameBytes);
-		spec.label = table_.localize(spec.label);
+		// A label can be longer than a name, unless it was cut as one.
+		spec.label = table_.has(spec.label) ? table_.localize(spec.label) : translated(table_, spec.label, name);
+		spec.name = translated(table_, spec.name, name);
 		for (PopupEntry& entry : spec.entries) {
-			entry.label = table_.localize(entry.label);
+			if (!entry.isSeparator()) {
+				entry.label = translated(table_, entry.label, popupLabel);
+			}
 		}
 	}
 }

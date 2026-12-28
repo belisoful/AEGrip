@@ -69,6 +69,7 @@ public:
 
 protected:
 	void prepare(EffectDescriptor& effect) override;
+	void prepareContext(ContextDescriptor& context) override;
 	Error filter(RenderFrame& frame, const InputImage& source) override;
 };
 
@@ -80,6 +81,7 @@ public:
 
 protected:
 	void prepare(EffectDescriptor& effect) override;
+	void prepareContext(ContextDescriptor& context) override;
 	/*! The inputs of a frame's request. Called once per render. */
 	virtual std::map<std::string, InferenceItem> modelInputs(const RenderSnapshot& snapshot) const { (void)snapshot; return {}; }
 	/*! Draws the frame while the backend is not ready, and where a run fails. The default clears

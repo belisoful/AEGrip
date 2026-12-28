@@ -71,8 +71,14 @@ std::filesystem::path storedIn(const InstanceState& state)
 
 Inference::Inference(std::shared_ptr<PathService> paths, InferenceSettings settings) : paths_(std::move(paths)), settings_(settings) {}
 
-LayerExtent Inference::request(PreRender& pre, LayerRequest name)
+void Inference::dependsOn(PreRender& pre, const InferenceBackend& backend)
 {
+	pre.dependsOn([ready = backend.isReady()](ByteWriter& writer) { writer.u8(ready ? 1 : 0); });
+}
+
+LayerExtent Inference::request(PreRender& pre, LayerRequest name, const InferenceBackend& backend)
+{
+	dependsOn(pre, backend);
 	const LayerExtent extent = pre.request({kFirstProbe + name.number}, {});
 	const LayerExtent whole = pre.request(name, extent.largest);
 	pre.resultFrom(name);

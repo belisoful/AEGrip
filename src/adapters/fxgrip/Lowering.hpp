@@ -37,8 +37,6 @@ struct LoweredParameter {
 	ParameterSpec spec;
 	ParamType type{ParamType::FloatSlider};
 	ParameterId companion{kParameterIdNone};
-	/*! The label can change after the declaration: a target preset or a host override names another. */
-	bool renames{false};
 };
 
 /*! An input clip and the layer it reads. */

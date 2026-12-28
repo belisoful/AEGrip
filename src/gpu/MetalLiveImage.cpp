@@ -29,6 +29,7 @@ struct SnapshotParams {
 	std::uint32_t components;
 	std::uint32_t alpha;  /*!< 0 opaque, 1 premultiplied, 2 unpremultiplied. */
 	std::uint32_t rowsAscend;
+	std::uint32_t order[4];  /*!< Where red, green, blue, and alpha are in a pixel. */
 	std::uint64_t rowBytes;
 };
 
@@ -43,6 +44,7 @@ struct SnapshotParams {
     uint components;
     uint alpha;
     uint rowsAscend;
+    uint order[4];
     ulong rowBytes;
 };
 
@@ -73,14 +75,14 @@ inline void snapshotPixel(device const uchar* source, device uchar4* out, consta
         device const uchar* row = source + (p.rowsAscend != 0 ? y : p.sourceHeight - 1ul - y) * p.rowBytes;
         for (uint i = 0; i < p.samples; ++i) {
             device const T* s = (device const T*)row + sampleAt(gid.x, i, p.samples, p.sourceWidth, p.width) * p.components;
-            const float first = toUnit<T>(s[0]);
+            const float first = toUnit<T>(s[p.order[0]]);
             if (p.components == 1) {
                 sum += float4(first, first, first, 1.0f);
                 continue;
             }
-            float4 color = float4(first, toUnit<T>(s[1]), toUnit<T>(s[2]), 1.0f);
+            float4 color = float4(first, toUnit<T>(s[p.order[1]]), toUnit<T>(s[p.order[2]]), 1.0f);
             if (p.components == 4 && p.alpha != 0) {
-                color.a = toUnit<T>(s[3]);
+                color.a = toUnit<T>(s[p.order[3]]);
                 if (p.alpha == 2) {
                     color.rgb *= color.a;
                 }
@@ -168,6 +170,9 @@ struct MetalLivePublisher::Impl {
 		params.samples = static_cast<std::uint32_t>(LiveImageFeed::samplesPerAxis(image.desc, out.bounds));
 		params.components = static_cast<std::uint32_t>(componentCount(image.desc.components));
 		params.alpha = alphaMode(image.desc.premultiplication);
+		for (std::size_t c = 0; c < 4; ++c) {
+			params.order[c] = static_cast<std::uint32_t>(image.desc.componentOf(c));
+		}
 		params.rowBytes = static_cast<std::uint64_t>(image.rowBytes);
 		MetalDispatch dispatch;
 		dispatch.pipeline = pipeline;

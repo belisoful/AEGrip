@@ -338,7 +338,7 @@ ComPtr<IWICImagingFactory> imagingFactory()
 
 std::uint8_t toByte(float value) noexcept
 {
-	return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+	return static_cast<std::uint8_t>(std::lround(clampedToUnit(value) * 255.0f));
 }
 
 /*! One container from a tightly packed 8-bit plane of 1 or 3 channels, in RGB order. */
@@ -458,6 +458,9 @@ public:
 		ComPtr<IWICImagingFactory> factory = com.usable() ? imagingFactory() : nullptr;
 		if (!factory) {
 			return std::nullopt;
+		}
+		if (geometry.components == Components::XY) {
+			return std::nullopt;  // A container holds one, three, or four channels.
 		}
 		const std::size_t sourceChannels = componentCount(geometry.components);
 		// An alpha-only image travels as one gray container, the color slot.

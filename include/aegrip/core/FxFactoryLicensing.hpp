@@ -5,9 +5,8 @@
 	@brief The FxFactory licensing provider: license status, purchases, product pages, update
 	       checks, and the support form through the FxFactory runtime.
 
-	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripFxFactoryProvider` for OpenFX. FxFactory
-	licenses OpenFX plug-ins in DaVinci Resolve 20 and later on macOS (Q-RESOLVE-036). The provider
-	reaches FxFactory through `FxFactoryRuntime`, so the licensing logic runs and is tested without
+	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripFxFactoryProvider` for a plug-in. No live
+	Adobe host has run it yet. The provider reaches FxFactory through `FxFactoryRuntime`, so the licensing logic runs and is tested without
 	FxFactory. On the Mac the system runtime opens `FxFactory.framework` at run time with its own
 	declarations of the framework's interface, so a build needs no FxFactory SDK and a machine
 	without FxFactory reports the provider unavailable. The provider registers under `fxfactory`.
@@ -153,7 +152,7 @@ public:
 	/*! The update security policy problems in a bundle's Info.plist. FxFactory updates the
 	    bundle in place, so `NSUpdateSecurityPolicy` must allow its package and its two
 	    processes. The sandbox and library validation keys FxGrip also checks belong to the
-	    host's process for an OpenFX plug-in, so they are not checked. */
+	    host's process, so they are not checked. */
 	static std::vector<std::string> configurationProblems(const PlistValue& info);
 
 private:

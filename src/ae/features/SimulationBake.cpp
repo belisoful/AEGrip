@@ -2,9 +2,16 @@
 // Copyright © 2026 Belisoful
 #include <aegrip/ae/features/SimulationBake.hpp>
 
+#include <chrono>
 #include <utility>
 
 AEGRIP_NAMESPACE_BEGIN
+
+namespace {
+
+constexpr std::chrono::hours kKeptFiles{24 * 90};
+
+}  // namespace
 
 std::vector<long> SimulationBake::steps() const
 {
@@ -38,6 +45,16 @@ void SimulationBake::load(const StoredFrames& frames, const Bytes* saved)
 	});
 }
 
+void SimulationBake::notSaved()
+{
+	store_.locked([](FrameData& data) {
+		// Any write marks the data as unsaved.
+		if (std::optional<Bytes> signature = data.at(FrameDataSimulationStore::kSignatureRecord)) {
+			data.set(FrameDataSimulationStore::kSignatureRecord, std::move(*signature));
+		}
+	});
+}
+
 std::optional<Bytes> SimulationBake::unsaved(const StoredFrames& frames)
 {
 	return store_.locked([&](FrameData& data) -> std::optional<Bytes> {
@@ -45,6 +62,8 @@ std::optional<Bytes> SimulationBake::unsaved(const StoredFrames& frames)
 			return std::nullopt;
 		}
 		data.clearDirty();
+		static std::once_flag once;
+		std::call_once(once, [&] { frames.removeOlderThan(kKeptFiles); });
 		FrameData saved = frames.copy(data);
 		return StoredFrames::encode(saved);
 	});
@@ -67,7 +86,11 @@ Error PhysicsBake::paramChanged(ParamChange& change) const
 		return Error::none();
 	}
 	state.entries.insert_or_assign(std::string(SimulationBake::kStateKey), std::move(*bytes));
-	return change.set(kInstanceState, state);
+	Error error = change.set(kInstanceState, state);
+	if (error) {
+		own->notSaved();
+	}
+	return error;
 }
 
 Error PhysicsBake::prepare(PreRender& pre) const

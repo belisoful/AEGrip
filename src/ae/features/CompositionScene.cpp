@@ -5,6 +5,11 @@
 #include <aegrip/ae/host/SystemServices.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <numeric>
+#include <optional>
 #include <utility>
 
 AEGRIP_NAMESPACE_BEGIN
@@ -37,13 +42,27 @@ LightKind kindOf(CompositionLightKind kind) noexcept
 	}
 }
 
-/*! The time some frames from another one, exact where the rate is. */
+}  // namespace
+
 HostTime framesFrom(HostTime time, Rational rate, std::int64_t frames) noexcept
 {
-	return rate.num <= 0 ? time : HostTime(time.value() * rate.num + frames * rate.den * time.scale(), time.scale() * rate.num);
+	constexpr std::int64_t kMost = std::numeric_limits<std::int64_t>::max() / 4;
+	const std::optional<HostTime> step = HostTime::ofFrame(frames, rate);
+	if (frames == 0 || !step) {
+		return time;
+	}
+	const std::int64_t reduced = step->scale() / std::gcd(step->value(), step->scale());
+	const std::int64_t factor = reduced / std::gcd(time.scale(), reduced);
+	if (time.scale() <= kMost / factor) {
+		const std::int64_t scale = time.scale() * factor;
+		const std::optional<HostTime> from = time.atScale(scale);
+		const std::optional<HostTime> by = step->atScale(scale);
+		if (from && by && std::abs(from->value()) < kMost && std::abs(by->value()) < kMost) {
+			return HostTime(from->value() + by->value(), scale);
+		}
+	}
+	return HostTime(time.value() + std::llround(step->seconds() * static_cast<double>(time.scale())), time.scale());
 }
-
-}  // namespace
 
 SceneCamera sceneCamera(const CompositionCamera& camera, Point2D layerSize, const SceneCamera& like)
 {

@@ -129,14 +129,17 @@ struct FilterInstance {
 		requireSuite(segments.required().GetParam(node, index, time, &out), "GetParam");
 		return out;
 	}
-	/*! The sequence data as it is now. */
-	Instance instance() const
+	/*! Runs work with the sequence data as it is now. */
+	template <typename Work>
+	auto withInstance(const Work& work) const
 	{
-		const SharedBytes bytes = shared->read();
-		if (bytes == nullptr) {
+		if (const SharedBytes bytes = shared->read()) {
+			return work(decodeSequence(*bytes, declaration->descriptor().sequenceType));
+		}
+		if (!own) {
 			throw AEGripException(refusal("the effect's sequence data is out of reach"));
 		}
-		return decodeSequence(*bytes, declaration->descriptor().sequenceType);
+		return work(*own);
 	}
 
 	std::shared_ptr<const EffectDeclaration> declaration;
@@ -147,7 +150,7 @@ struct FilterInstance {
 	Suite<PrSDKVideoSegmentSuite> segments;
 	Suite<PrSDKMemoryManagerSuite> memory;
 	std::optional<SharedSequence> shared;
-	/*! Stands in for the shared instance of an effect without sequence data. */
+	/*! Stands in for the shared instance of an effect without sequence data where none is in reach. */
 	std::optional<Instance> own;
 	csSDK_int32 node;
 	csSDK_uint32 deviceIndex;
@@ -271,6 +274,16 @@ HostPixels pixelsOf(const FilterInstance& filter, PPixHand frame)
 	return pixels;
 }
 
+/*! The field a render asks for. The host states the order of the two fields and which one it wants. */
+Field fieldOf(const PrGPUFilterRenderParams& render) noexcept
+{
+	const bool upperFirst = render.inRenderFieldType == prFieldsUpperFirst;
+	if ((!upperFirst && render.inRenderFieldType != prFieldsLowerFirst) || (render.inRenderField != pmFieldDisplay_ShowFirstField && render.inRenderField != pmFieldDisplay_ShowSecondField)) {
+		return Field::None;
+	}
+	return upperFirst == (render.inRenderField == pmFieldDisplay_ShowFirstField) ? Field::Upper : Field::Lower;
+}
+
 /*! A frame the filter reads beside the current one. */
 struct OtherFrame {
 	csSDK_int32 track{0};
@@ -302,6 +315,7 @@ public:
 		if (render_.inRenderPARNum > 0 && render_.inRenderPARDen > 0) {
 			info.pixelAspect = static_cast<double>(render_.inRenderPARNum) / static_cast<double>(render_.inRenderPARDen);
 		}
+		info.field = fieldOf(render_);
 		info.depth = frames_.empty() ? BitDepth::Float : depthOf(frames_.front().format);
 		info.draft = render_.inQuality <= kPrRenderQuality_Low;
 		info.gpu = true;
@@ -393,10 +407,7 @@ private:
 
 Result<std::shared_ptr<const RenderSnapshot>> preRender(const FilterInstance& filter, GpuFilterHost& host)
 {
-	if (filter.own) {
-		return PreRender::run(*filter.declaration, *filter.own, host.info(), host);
-	}
-	return PreRender::run(*filter.declaration, filter.instance(), host.info(), host);
+	return filter.withInstance([&](const Instance& instance) { return PreRender::run(*filter.declaration, instance, host.info(), host); });
 }
 
 /*! Makes a new frame transparent black where the effect does not write. */
@@ -475,9 +486,7 @@ Error create(PrGPUFilterInstance& host)
 			}
 		}
 	}
-	if (!filter->own) {
-		static_cast<void>(filter->instance());
-	}
+	filter->withInstance([](const Instance&) {});
 	host.outIsRealtime = kPrTrue;
 	host.ioPrivatePluginData = filter.release();
 	return Error::none();
@@ -597,6 +606,9 @@ std::int32_t answerGpuFilterEntry(const GpuFilterEntry& entry, const std::functi
 		std::shared_ptr<const EffectDeclaration> effect = declared();
 		if (!effect->descriptor().rendersOnGpu) {
 			return refusal("the effect renders in software");
+		}
+		if (effect->descriptor().readsClip) {
+			return refusal("the filter has no function for the clip the effect reads");
 		}
 		currentEffect().set(std::move(effect));
 		// The structures are packed, so none of their members gives out its address here.

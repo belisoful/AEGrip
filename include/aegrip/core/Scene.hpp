@@ -5,9 +5,8 @@
 	@brief The camera, the lights, and the layer placement a 3D Space render reads.
 
 	Introduced in AEGrip 0.1.0. This is the engine-neutral scene FxGrip's `FxGripSpaceEffect`
-	captures from the FxPlug 3D and lighting APIs. OpenFX has no camera or light API, so
-	`SceneCapture` reads the scene from the camera and light parameters and places it in the
-	render snapshot under `SceneCapture::kSnapshotKey`.
+	captures from the FxPlug 3D and lighting APIs. The `Space` feature reads it from the
+	composition's camera and lights, or from camera and light parameters.
 
 	- Transforms follow the `SpaceMath` convention: column-major, right-handed, and a camera that
 	  looks down its own −Z axis with +Y up.
@@ -87,7 +86,7 @@ struct SceneCamera {
 /*! The rays of a camera through a frame, in world space, for a kernel that draws geometry of its own.
     The ray of a pixel is `base + perX * x + perY * y`, where `x` and `y` run from −1 to 1 across the
     frame. `eye + ray * depth` is the point it meets at a distance along the view axis. Introduced in
-    AEGrip 0.5.0. */
+    AEGrip 0.1.0. */
 struct CameraRays {
 	Float3 eye;
 	Float3 perX;
@@ -97,7 +96,7 @@ struct CameraRays {
 };
 
 /*! The rays for a width-over-height aspect, or nothing for a camera without a projection. Introduced
-    in AEGrip 0.5.0. */
+    in AEGrip 0.1.0. */
 std::optional<CameraRays> cameraRays(const SceneCamera& camera, float aspect) noexcept;
 
 /*! The scene a render reads. Introduced in AEGrip 0.1.0. */

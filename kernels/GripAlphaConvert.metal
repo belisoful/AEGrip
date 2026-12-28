@@ -176,61 +176,54 @@ float2 gripTexCoord_0(uint _S5, float2 _S6, KernelContext_0 thread* kernelContex
     }
 
 
-    float _S11 = color_0.w;
-
-#line 42
-    float inverse_0;
-
-#line 42
-    if(_S11 > 0.0f)
-    {
-
-#line 42
-        inverse_0 = 1.0f / _S11;
-
-#line 42
-    }
-    else
-    {
-
-#line 42
-        inverse_0 = 1.0f;
-
-#line 42
-    }
-
-#line 42
-    float factor_0;
     if(((&kernelContext_4)->uniforms_0->mode_0) == int(1))
     {
 
-#line 43
-        factor_0 = _S11;
+#line 42
+        rgb_0 = rgb_0 * float3(color_0.w) ;
 
-#line 43
+#line 42
     }
     else
     {
 
-#line 43
+#line 42
+        bool _S11;
+
+
+
         if(((&kernelContext_4)->uniforms_0->mode_0) == int(2))
         {
+
+#line 46
+            _S11 = (color_0.w) > 0.0f;
+
+#line 46
         }
         else
         {
 
-#line 43
-            inverse_0 = 1.0f;
+#line 46
+            _S11 = false;
 
-#line 43
+#line 46
         }
 
-#line 43
-        factor_0 = inverse_0;
+#line 46
+        if(_S11)
+        {
 
-#line 43
+#line 46
+            rgb_0 = rgb_0 / float3(color_0.w) ;
+
+#line 46
+        }
+
+#line 42
     }
-    (&kernelContext_4)->destination_0.write(float4(rgb_0 * float3(factor_0) , _S11),_S7);
+
+#line 51
+    (&kernelContext_4)->destination_0.write(float4(rgb_0, color_0.w),_S7);
     return;
 }
 

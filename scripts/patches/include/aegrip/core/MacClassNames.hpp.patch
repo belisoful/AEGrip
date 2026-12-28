@@ -1,0 +1,12 @@
+diff --git a/include/aegrip/core/MacClassNames.hpp b/include/aegrip/core/MacClassNames.hpp
+--- a/include/aegrip/core/MacClassNames.hpp
++++ b/include/aegrip/core/MacClassNames.hpp
+@@ -4,7 +4,7 @@
+ /*! @file
+     @brief The per-bundle Objective-C class prefix.
+ 
+-    Introduced in AEGrip 0.1.0. Every OpenFX bundle in a host process shares one Objective-C
++    Introduced in AEGrip 0.1.0. Every bundle in a host process shares one Objective-C
+     class table, so two bundles that define a class of the same name clash. A bundle compiles its
+     Objective-C classes under a prefix made from its bundle identifier and the AEGrip version
+     (`aegrip_add_plugin`). The bundle records the prefix in its own copy of AEGrip when it

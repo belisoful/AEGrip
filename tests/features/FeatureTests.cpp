@@ -14,6 +14,10 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <future>
+#include <thread>
+
 using namespace sample;
 
 namespace {
@@ -41,8 +45,13 @@ public:
 		asked.emplace_back(url);
 		return url == works;
 	}
-	bool reveal(const std::filesystem::path&) override { return false; }
+	bool reveal(const std::filesystem::path& path) override
+	{
+		revealed = path;
+		return true;
+	}
 	std::vector<std::string> asked;
+	std::filesystem::path revealed;
 	std::string works;
 };
 
@@ -239,6 +248,39 @@ TEST(LocalizationFeature, TranslatesNamesLabelsAndEntriesAndCutsALongName)
 	EXPECT_LE(effect->params().find(3)->name.size(), 31u);
 }
 
+TEST(LocalizationFeature, ACutNameFindsItsTranslation)
+{
+	StringTable table;
+	table.set("Preserve Luminosity of Highlights", "Lichter erhalten");
+	table.set("Preserve Luminosity of the Shadows", "Schatten erhalten");
+	table.set("Preserve Luminosity of the Shadow Side", "Schattenseite erhalten");
+	const auto effect = plain([&](EffectDescriptor& descriptor) { descriptor.add<Localization>(table); },
+		[](ParamDeclarations& params) {
+			params.floatSlider(1, "Preserve Luminosity of Highligh");
+			params.floatSlider(2, "Preserve Luminosity of the Shad");
+			params.button(3, "Preserve Luminosity of Highligh").label("Preserve Luminosity of Highligh");
+		});
+	EXPECT_EQ(effect->params().find(1)->name, "Lichter erhalten");
+	EXPECT_EQ(effect->params().find(2)->name, "Preserve Luminosity of the Shad") << "two texts start like this";
+	EXPECT_EQ(effect->params().find(3)->label, "Lichter erhalten");
+}
+
+TEST(LocalizationFeature, ATranslatedEntryIsOneRowOfTheMenu)
+{
+	StringTable table;
+	table.set("Soft", "Weich | Zart");
+	table.set("Hard/Sharp", "(- Hart");
+	table.set("Off", "");
+	const auto effect = plain([&](EffectDescriptor& descriptor) { descriptor.add<Localization>(table); },
+		[](ParamDeclarations& params) { params.popup(1, "Mode", {{"soft", "Soft"}, {"hard", "Hard/Sharp"}, PopupEntry::separator(), {"off", "Off"}}); });
+	ASSERT_NE(effect, nullptr);
+	const std::vector<PopupEntry>& entries = effect->params().find(1)->entries;
+	EXPECT_EQ(entries[0].label, "Weich / Zart");
+	EXPECT_EQ(entries[1].label, " (- Hart");
+	EXPECT_TRUE(entries[2].isSeparator());
+	EXPECT_EQ(entries[3].label, "Off");
+}
+
 // ---- instance tracker -------------------------------------------------------------------------------
 
 TEST(InstanceTrackerFeature, CountsTheCopiesOfAnEffectOnce)
@@ -368,6 +410,134 @@ TEST(VersioningFeature, AKeyframedSourceStaysPendingUntilTheUserSetsTheNewParame
 	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(2).value.toDouble(), 5);
 }
 
+TEST(VersioningFeature, TwoMovesInARowWaitTogetherForKeyframes)
+{
+	const auto effect = plain([](EffectDescriptor& descriptor) { descriptor.add<Versioning>(StoredVersion{3, {3, 0, 0}}, std::vector<SchemaMoves>{{1, {{1, 2}}}, {2, {{2, 3}}}}); },
+		[](ParamDeclarations& params) {
+			params.floatSlider(1, "First").defaultValue(5.0).hidden();
+			params.floatSlider(2, "Second").defaultValue(5.0).hidden();
+			params.floatSlider(3, "Third").defaultValue(6.0);
+			params.floatSlider(4, "Other");
+		});
+	TableHost host(afterEffects());
+	host.values[1] = number(40);
+	host.keys[1] = {HostTime(0, 24), HostTime(24, 24)};
+	host.values[kInstanceState.id] = stateValue(appliedWith({1, {1, 0, 0}}));
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(3).value.toDouble(), 40);
+	ASSERT_FALSE(change(*effect, host, 4));
+	EXPECT_EQ(host.values.count(3), 0u);
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(3).value.toDouble(), 40);
+}
+
+TEST(VersioningFeature, AMoveThatWaitsInTheProjectComesBeforeTheNextReleasesMoves)
+{
+	const auto old = versioned();
+	TableHost host(afterEffects());
+	host.values[1] = number(40);
+	host.keys[1] = {HostTime(0, 24), HostTime(24, 24)};
+	host.values[kInstanceState.id] = stateValue(appliedWith({1, {1, 0, 0}}));
+	ASSERT_FALSE(change(*old, host, 3));
+	const auto next = plain([](EffectDescriptor& descriptor) { descriptor.add<Versioning>(StoredVersion{3, {3, 0, 0}}, std::vector<SchemaMoves>{{1, {{1, 2}}}, {2, {{2, 4}}}}); },
+		[](ParamDeclarations& params) {
+			params.floatSlider(1, "Old").defaultValue(5.0).hidden();
+			params.floatSlider(2, "New").defaultValue(5.0).hidden();
+			params.floatSlider(3, "Gain").defaultValue(1.0);
+			params.floatSlider(4, "Newest").defaultValue(5.0);
+		});
+	EXPECT_EQ(snapshotOf(*next, host)->valueOf(4).value.toDouble(), 40);
+	ASSERT_FALSE(change(*next, host, 3));
+	EXPECT_EQ(snapshotOf(*next, host)->valueOf(4).value.toDouble(), 40);
+}
+
+TEST(VersioningFeature, AMigrationWaitsWhileAParameterItUsesHasKeyframes)
+{
+	const auto effect = versioned(&doubleGain);
+	TableHost host(afterEffects());
+	host.values[1] = number(40);
+	host.values[3] = number(3);
+	host.keys[3] = {HostTime(0, 24), HostTime(24, 24)};
+	host.values[kInstanceState.id] = stateValue(appliedWith({1, {1, 0, 0}}));
+	ASSERT_FALSE(change(*effect, host, 1));
+	EXPECT_EQ(host.values[3].value.toDouble(), 3);
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(3).value.toDouble(), 6);
+	host.values[3] = number(4);
+	ASSERT_FALSE(change(*effect, host, 3));
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(3).value.toDouble(), 8) << "beside keys in the old form";
+
+	host.values[2] = number(5);
+	ASSERT_FALSE(change(*effect, host, 2));
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(2).value.toDouble(), 5) << "the user's own value, also at the default";
+
+	host.keys.clear();
+	ASSERT_FALSE(change(*effect, host, 1));
+	EXPECT_EQ(Versioning::versionIn(stateIn(host)).schema, 2u);
+	EXPECT_EQ(host.values[3].value.toDouble(), 8);
+	EXPECT_EQ(host.values[2].value.toDouble(), 5);
+	EXPECT_EQ(stateIn(host).find(Versioning::kHeldKey), nullptr);
+}
+
+TEST(VersioningFeature, AParameterTheUserAnimatesWhileAMigrationWaitsKeepsItsKeys)
+{
+	const auto effect = versioned([](const StoredVersion& from, const StoredVersion& to, MigrationValues& values) {
+		if (Error error = values.write(3, number(values.read(1).value.toDouble()))) {
+			return error;
+		}
+		return doubleGain(from, to, values);
+	});
+	TableHost host(afterEffects());
+	host.values[1] = number(40);
+	host.keys[1] = {HostTime(0, 24), HostTime(24, 24)};
+	host.values[kInstanceState.id] = stateValue(appliedWith({1, {1, 0, 0}}));
+	ASSERT_FALSE(change(*effect, host, 1));
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(3).value.toDouble(), 80);
+	host.values[3] = number(9);
+	host.keys[3] = {HostTime(0, 24), HostTime(24, 24)};
+	ASSERT_FALSE(change(*effect, host, 3));
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(3).value.toDouble(), 9);
+}
+
+TEST(VersioningFeature, AControlsFirstWriteBringsTheEffectForward)
+{
+	const auto effect = versioned(&doubleGain);
+	TableHost host(afterEffects());
+	host.values[1] = number(40);
+	host.values[3] = number(3);
+	host.values[kInstanceState.id] = stateValue(appliedWith({1, {1, 0, 0}}));
+	ParamWriter params(effect->params(), host);
+	ASSERT_FALSE(effect->controlWrites(3, params));
+	ASSERT_FALSE(params.write(3, number(9)));
+	EXPECT_EQ(snapshotOf(*effect, host)->valueOf(3).value.toDouble(), 9);
+	EXPECT_EQ(host.values[2].value.toDouble(), 40);
+}
+
+TEST(VersioningFeature, ADefaultIsRecognizedInAdobesNumbers)
+{
+	const auto effect = plain([](EffectDescriptor& descriptor) { descriptor.add<Versioning>(StoredVersion{2, {2, 0, 0}}, std::vector<SchemaMoves>{{1, {{1, 2}, {3, 4}}}}); },
+		[](ParamDeclarations& params) {
+			params.angle(1, "Old turn").hidden();
+			params.angle(2, "Turn").defaultValue(1.1);
+			params.point(3, "Old place").hidden();
+			params.point(4, "Place").defaultValue(Point2D{50, 50});
+		});
+	TableHost host(afterEffects());
+	host.values[1] = number(45);
+	host.values[2] = number(72089 / 65536.0);
+	host.values[3] = {Value(Point2D{5, 6}), nullptr};
+	// Half of a layer of 41 by 31 pixels.
+	host.values[4] = {Value(Point2D{10.25, 7.75}), nullptr};
+	host.values[kInstanceState.id] = stateValue(appliedWith({1, {1, 0, 0}}));
+	RenderInfo info;
+	info.time = *HostTime::ofFrame(12, info.frameRate);
+	info.requested = {0, 0, 21, 16};
+	info.layerWidth = 21;
+	info.layerHeight = 16;
+	info.downsample = {0.5, 0.5};
+	const auto made = PreRender::run(*effect, Instance::create(nullptr), info, host);
+	ASSERT_TRUE(made.ok());
+	EXPECT_EQ(made.value()->valueOf(2).value.toDouble(), 45);
+	EXPECT_EQ(made.value()->valueOf(4).value.as<Point2D>(), (Point2D{5, 6}));
+}
+
 TEST(VersioningFeature, AFailedMigrationKeepsTheOldRecord)
 {
 	const auto effect = versioned([](const StoredVersion&, const StoredVersion&, MigrationValues&) { return Error::make(ErrorCode::Unsupported, "no"); });
@@ -441,6 +611,22 @@ TEST(LicensingFeature, TheSnapshotKeepsTheStatusAndTheHostsCacheDependsOnIt)
 	EXPECT_FALSE(sample.feature->watermark(*licensed)) << "a render keeps the status it started with";
 }
 
+TEST(LicensingFeature, TheLicenseEntryShowsTheFolderOfTheLicenseFiles)
+{
+	const std::filesystem::path folder = std::filesystem::temp_directory_path();
+	const auto paths = std::make_shared<Links>();
+	const auto effect = plain([&](EffectDescriptor& descriptor) {
+		LicensingSpec spec;
+		spec.provider = "file";
+		spec.settings["directory"] = Value(folder.string());
+		descriptor.add<Licensing>(spec, LicensedProduct{"com.example.plain", "Plain", {3, 1, 0}}, paths);
+	});
+	TableHost host(afterEffects());
+	Instance instance = Instance::create(nullptr);
+	ASSERT_FALSE(pick(*effect, host, kParameterIdLicensingMenu, "enterLicense", instance));
+	EXPECT_EQ(paths->revealed, folder);
+}
+
 TEST(LicensingFeature, TheSpecDecidesWhichStatusIsMarked)
 {
 	LicensingSpec spec;
@@ -482,6 +668,108 @@ TEST(LicensingFeature, AReleaseAfterThePerpetualUpdateWindowReadsExpired)
 	sample.feature->refresh();
 	EXPECT_EQ(sample.feature->status(), LicenseStatus::Expired);
 	EXPECT_TRUE(sample.feature->upgradeAvailable());
+}
+
+namespace {
+
+/*! Answers from a function, which can wait or change its mind. It reports nothing. */
+class AnsweringProvider final : public LicensingProvider {
+public:
+	explicit AnsweringProvider(std::function<LicenseStatus()> answer) : answer_(std::move(answer)) {}
+	std::string name() const override { return "answering"; }
+	bool available() const override { return true; }
+	LicenseStatus status(std::string_view) override { return answer_(); }
+	void startObserving(std::string_view, LicenseStatusHandler handler) override { report = std::move(handler); }
+	void stopObserving(std::string_view) override { report = {}; }
+	LicenseStatusHandler report;
+
+private:
+	std::function<LicenseStatus()> answer_;
+};
+
+std::shared_ptr<const EffectDeclaration> licensedBy(std::shared_ptr<LicensingProvider> provider, Licensing*& feature)
+{
+	return plain([&](EffectDescriptor& descriptor) { feature = &descriptor.add<Licensing>(LicensingSpec{}, LicensedProduct{"com.example.plain", "Plain", {3, 1, 0}}, std::make_shared<Links>(), provider); });
+}
+
+}  // namespace
+
+TEST(LicensingFeature, ARenderBesideTheFirstQuestionKnowsTheStatus)
+{
+	std::promise<void> asked;
+	std::promise<void> answered;
+	std::atomic<int> questions{0};
+	Licensing* feature = nullptr;
+	const auto effect = licensedBy(std::make_shared<AnsweringProvider>([&] {
+		if (questions++ == 0) {
+			asked.set_value();
+			answered.get_future().wait();
+		}
+		return LicenseStatus::Licensed;
+	}),
+		feature);
+	std::thread first([&] {
+		Instance instance = Instance::create(nullptr);
+		EXPECT_FALSE(effect->sequenceCreated(instance));
+	});
+	asked.get_future().wait();
+	TableHost host(afterEffects());
+	EXPECT_EQ(Licensing::statusOf(*snapshotOf(*effect, host)), LicenseStatus::Licensed);
+	answered.set_value();
+	first.join();
+}
+
+TEST(LicensingFeature, AReportIsNewerThanAnAnswerThatWasOnItsWay)
+{
+	std::shared_ptr<AnsweringProvider> provider;
+	bool reports = false;
+	provider = std::make_shared<AnsweringProvider>([&] {
+		if (reports) {
+			provider->report(LicenseStatus::Licensed);
+		}
+		return LicenseStatus::Unknown;
+	});
+	Licensing* feature = nullptr;
+	const auto effect = licensedBy(provider, feature);
+	Instance instance = Instance::create(nullptr);
+	ASSERT_FALSE(effect->sequenceCreated(instance));
+	reports = true;
+	feature->refresh();
+	EXPECT_EQ(feature->status(), LicenseStatus::Licensed);
+}
+
+TEST(LicensingFeature, AReportDoesNotUnlockALaterMajorVersion)
+{
+	LicensingSpec spec;
+	spec.licensedVersion = "*";
+	Licensed sample(spec);
+	sample.provider->licensedMajor = 2;
+	Instance instance = Instance::create(nullptr);
+	ASSERT_FALSE(sample.effect->sequenceCreated(instance));
+	EXPECT_EQ(sample.feature->status(), LicenseStatus::Unlicensed);
+	sample.provider->setStatus(LicenseStatus::Trial);
+	sample.provider->setStatus(LicenseStatus::Licensed);
+	EXPECT_EQ(sample.feature->status(), LicenseStatus::Unlicensed);
+}
+
+TEST(LicensingFeature, ATrialEndsWhileTheApplicationRuns)
+{
+	LicenseStatus now = LicenseStatus::Trial;
+	Licensing* feature = nullptr;
+	const auto effect = licensedBy(std::make_shared<AnsweringProvider>([&] { return now; }), feature);
+	TableHost host(afterEffects());
+	EXPECT_EQ(Licensing::statusOf(*snapshotOf(*effect, host)), LicenseStatus::Trial);
+	now = LicenseStatus::Expired;
+	EXPECT_EQ(Licensing::statusOf(*snapshotOf(*effect, host)), LicenseStatus::Trial) << "one question a minute";
+	Instance instance = Instance::create(nullptr);
+	ASSERT_FALSE(effect->sequenceCreated(instance));
+	EXPECT_EQ(feature->status(), LicenseStatus::Expired);
+
+	now = LicenseStatus::Trial;
+	feature->refresh();
+	feature->recheck = {};
+	now = LicenseStatus::Expired;
+	EXPECT_EQ(Licensing::statusOf(*snapshotOf(*effect, host)), LicenseStatus::Expired);
 }
 
 TEST(LicensingFeature, AReportAfterTheFeatureIsGoneTouchesNothing)

@@ -506,28 +506,18 @@ void AdobeServices::showAppearance(const std::vector<PanelRule>& rules, const st
 		const std::optional<bool> visible = rule == rules.end() ? std::nullopt : answer(rule->visible);
 		const std::optional<bool> open = rule == rules.end() ? std::nullopt : answer(rule->enabled);
 		const HostFlags flags = change.flags.value_or(parameter.spec.hostFlags);
-		const bool excluded = isExcludedBy(parameter.spec, host);
+		// Every row is written, because an undo takes a stored change away and leaves the panel as it was.
+		const bool hidden = isExcludedBy(parameter.spec, host) || (visible ? !*visible : flags.has(HostFlag::Hidden) || parameter.spec.appFlags.has(AppFlag::InDebugMode));
+		const bool enabled = !isDisplayOnly(parameter.spec.type) && (open ? *open : !flags.has(HostFlag::Disabled));
+		note(values->hide(id, hidden));
+		note(values->enable(id, enabled));
 		// A topic's end and the family name of a font menu stay as they are.
-		const bool both = parameter.spec.type == ParameterType::RGBA;
-		if (excluded || change.flags || visible) {
-			const bool hidden = excluded || (visible ? !*visible : flags.has(HostFlag::Hidden));
-			note(values->hide(id, hidden));
-			if (both) {
-				note(values->hide(parameter.companion, hidden));
-			}
-		}
-		const bool still = isDisplayOnly(parameter.spec.type);
-		if (still || change.flags || open || flags.has(HostFlag::Disabled)) {
-			const bool enabled = !still && (open ? *open : !flags.has(HostFlag::Disabled));
-			note(values->enable(id, enabled));
-			if (both) {
-				note(values->enable(parameter.companion, enabled));
-			}
+		if (parameter.spec.type == ParameterType::RGBA) {
+			note(values->hide(parameter.companion, hidden));
+			note(values->enable(parameter.companion, enabled));
 		}
 		const std::string label = change.label.value_or(labelIn(parameter.spec, host));
-		if (change.label || label != labelIn(parameter.spec, "adobe")) {
-			note(values->rename(id, nativeName(localize ? localize(label) : label)));
-		}
+		note(values->rename(id, nativeName(localize ? localize(label) : label)));
 	}
 }
 

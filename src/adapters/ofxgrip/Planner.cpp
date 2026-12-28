@@ -16,6 +16,8 @@ namespace {
 
 /*! The most frames of one clip a render reads. A wrong range would fill the memory. */
 constexpr double kMostFrames = 1000;
+/*! Adobe counts time in 32 bits. */
+constexpr double kLastFrame = 2147483648.0;
 /*! The requests that ask for a layer's extent and no pixels count from here. */
 constexpr int kFirstProbe = 100000;
 
@@ -125,7 +127,7 @@ void Planner::addInputs(const RectD& wanted)
 			continue;
 		}
 		for (const FrameRange& range : named->second) {
-			if (!(range.last - range.first < kMostFrames)) {
+			if (!(range.last - range.first < kMostFrames && std::abs(range.first) < kLastFrame)) {
 				throw AEGripException(Error::make(ErrorCode::Value, "A render reads too many frames").with("clip", name));
 			}
 			for (Time time = range.first; time <= range.last; time += 1) {

@@ -168,21 +168,6 @@ bool KernelEngine::convertsColorOn(GpuApi api) const noexcept
 
 namespace {
 
-/*! A conversion that also takes a BGRA source or gives a BGRA result. Every channel has the same
-    transfer curve, so swapping red and blue is a matrix on either side of the conversion's own. */
-ColorConversion inOrder(const ColorConversion& conversion, const KernelImage& source, const KernelImage& destination) noexcept
-{
-	const ColorMatrix swap{{0, 0, 1, 0, 1, 0, 1, 0, 0}};
-	ColorConversion out = conversion.isIdentity() ? ColorConversion{} : conversion;
-	if (isReordered(source)) {
-		out.matrix = out.matrix * swap;
-	}
-	if (isReordered(destination)) {
-		out.matrix = swap * out.matrix;
-	}
-	return out;
-}
-
 /*! A GPU frame as the backend binds it, with its components taken in turn. */
 KernelImage inTurn(KernelImage image) noexcept
 {
@@ -198,7 +183,7 @@ Error convertColor(KernelBackend& frames, const KernelColorBuild& build, const K
 	pass.implementation = build.implementation;
 	pass.plan = &build.plan;
 	pass.cacheKey = kColorConvertKernelName;
-	const KernelValueMap values = colorConvertValues(inOrder(conversion, source, destination), source.desc().premultiplication == Premultiplication::Premultiplied);
+	const KernelValueMap values = colorConvertValues(conversion.isIdentity() ? ColorConversion{} : conversion, source.desc().premultiplication == Premultiplication::Premultiplied, isReordered(source), isReordered(destination));
 	pass.uniforms = packKernelUniforms(build.layout, build.plan, values, 1.0);
 	pass.constants = packKernelConstants(build.plan, values, 1.0);
 	pass.window = window;

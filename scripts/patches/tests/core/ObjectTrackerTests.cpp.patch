@@ -1,0 +1,55 @@
+diff --git a/tests/core/ObjectTrackerTests.cpp b/tests/core/ObjectTrackerTests.cpp
+--- a/tests/core/ObjectTrackerTests.cpp
++++ b/tests/core/ObjectTrackerTests.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <cmath>
+ #include <cstring>
++#include <limits>
+ #include <numbers>
+ #include <vector>
+ 
+@@ -315,3 +316,43 @@ TEST(ObjectTracker, TheMacTracksARectanglesTurnWithVision)
+ 	EXPECT_LT(quarterTurnError(next->rotation, angle + 0.1), 0.1);
+ #endif
+ }
++
++TEST(ObjectTracker, TheEngineSeesTheColorsOfEveryChannelOrder)
++{
++	const float color[4] = {1.0f, 0.5f, 0.0f, 1.0f};
++	for (const ChannelOrder order : {ChannelOrder::RGBA, ChannelOrder::ARGB, ChannelOrder::BGRA}) {
++		const TrackerFactoryScope scope(&makeRecordingEngine);
++		ImageDesc desc;
++		desc.bounds = desc.regionOfDefinition = {0, 0, 2, 2};
++		desc.channelOrder = order;
++		ImageBuffer image(desc);
++		for (int y = 0; y < 2; ++y) {
++			for (int x = 0; x < 2; ++x) {
++				for (std::size_t c = 0; c < 4; ++c) {
++					writeComponent(image.view().pixel(x, y), desc.depth, desc.componentOf(c), color[c]);
++				}
++			}
++		}
++		ObjectTracker tracker;
++		ASSERT_TRUE(tracker.start(image.view(), {0.2, 0.2, 0.8, 0.8})) << toString(order);
++		const std::vector<std::uint8_t>& seen = gRecording.frames.at(0);
++		EXPECT_EQ(std::vector<int>(seen.begin(), seen.begin() + 4), (std::vector<int>{255, 128, 0, 255})) << toString(order);
++	}
++}
++
++TEST(ObjectTracker, ANanCountsAsZeroInTheHalfResolutionBlock)
++{
++	const TrackerFactoryScope scope(&makeRecordingEngine);
++	ImageBuffer image = floatFrame(2, 2);
++	for (int y = 20; y < 22; ++y) {
++		for (int x = 10; x < 12; ++x) {
++			setFloat(image, x, y, {1, 1, 1, 1});
++		}
++	}
++	setFloat(image, 10, 20, {std::numeric_limits<float>::quiet_NaN(), 1, 1, 1});
++	ObjectTracker tracker;
++	tracker.halfResolution = true;
++	ASSERT_TRUE(tracker.start(image.view(), {0, 0, 1, 1}));
++	const std::vector<std::uint8_t>& seen = gRecording.frames.at(0);
++	EXPECT_EQ(std::vector<int>(seen.begin(), seen.begin() + 4), (std::vector<int>{191, 255, 255, 255}));
++}

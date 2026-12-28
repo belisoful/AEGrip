@@ -35,6 +35,8 @@ namespace {
 struct Shared {
 	std::mutex mutex;
 	SharedBytes bytes;
+	/*! The handles that own the data. The host's count also holds the short references of renders. */
+	int owners{0};
 
 	SharedBytes read()
 	{
@@ -45,6 +47,31 @@ struct Shared {
 	{
 		const std::lock_guard lock(mutex);
 		bytes.swap(next);
+	}
+	/*! Adds an owner. Null when the last owner has gone and only a render still reads. */
+	SharedBytes join()
+	{
+		const std::lock_guard lock(mutex);
+		if (owners == 0) {
+			return nullptr;
+		}
+		++owners;
+		return bytes;
+	}
+	/*! Adds an owner whose bytes count when there is no other one. Returns the other one's bytes. */
+	SharedBytes offer(SharedBytes own)
+	{
+		const std::lock_guard lock(mutex);
+		if (owners++ > 0) {
+			return bytes;
+		}
+		bytes.swap(own);
+		return nullptr;
+	}
+	bool leave()
+	{
+		const std::lock_guard lock(mutex);
+		return --owners == 0;
 	}
 };
 
@@ -59,12 +86,11 @@ Shared* fromHost(OpaqueEffectDataType* data) noexcept
 }
 
 /*! Gives a reference back and frees the data after the last one. */
-bool release(const PrSDKOpaqueEffectDataSuite& suite, EffectNumber number) noexcept
+void release(const PrSDKOpaqueEffectDataSuite& suite, EffectNumber number) noexcept
 {
 	OpaqueEffectDataType* last = nullptr;
 	suite.ReleaseOpaqueEffectData(number, &last);
 	delete fromHost(last);
-	return last != nullptr;
 }
 
 /*! A reference while the object lives. */
@@ -111,14 +137,14 @@ SharedBytes SharedSequence::read() const
 	return reference.get() == nullptr ? nullptr : reference.get()->read();
 }
 
-void SharedSequence::publish(Bytes bytes) const
+void SharedSequence::publish(SharedBytes bytes) const
 {
 	if (!number_) {
 		return;
 	}
 	const Reference reference(suite_.required(), *number_);
 	if (reference.get() != nullptr) {
-		reference.get()->replace(std::make_shared<const Bytes>(std::move(bytes)));
+		reference.get()->replace(std::move(bytes));
 	}
 }
 
@@ -128,32 +154,44 @@ SharedBytes SharedSequence::join() const
 		return nullptr;
 	}
 	Reference reference(suite_.required(), *number_);
-	if (reference.get() == nullptr) {
-		return nullptr;
+	SharedBytes bytes = reference.get() == nullptr ? nullptr : reference.get()->join();
+	if (bytes != nullptr) {
+		reference.keep();
 	}
-	SharedBytes bytes = reference.get()->read();
-	reference.keep();
 	return bytes;
 }
 
-SharedBytes SharedSequence::offer(Bytes bytes) const
+SharedBytes SharedSequence::offer(SharedBytes bytes) const
 {
 	if (!number_) {
 		return nullptr;
 	}
 	auto mine = std::make_unique<Shared>();
-	mine->bytes = std::make_shared<const Bytes>(std::move(bytes));
 	OpaqueEffectDataType* registered = toHost(mine.get());
 	require(suite_.required().RegisterOpaqueEffectData(*number_, &registered), "RegisterOpaqueEffectData");
-	if (registered == toHost(mine.get())) {
-		return mine.release()->read();
+	Shared* const shared = fromHost(registered);
+	if (shared == nullptr) {
+		throw AEGripException(Error::make(ErrorCode::HostCall, "The application reported an error.", "RegisterOpaqueEffectData gave no data"));
 	}
-	return registered == nullptr ? nullptr : fromHost(registered)->read();
+	if (shared == mine.get()) {
+		static_cast<void>(mine.release());
+	}
+	return shared->offer(std::move(bytes));
 }
 
 bool SharedSequence::leave() const
 {
-	return number_ && release(suite_.required(), *number_);
+	if (!number_) {
+		return false;
+	}
+	// The short reference keeps the data while the owner goes.
+	const Reference reference(suite_.required(), *number_);
+	if (reference.get() == nullptr) {
+		return false;
+	}
+	const bool isLast = reference.get()->leave();
+	release(*suite_.operator->(), *number_);
+	return isLast;
 }
 
 #else
@@ -161,9 +199,9 @@ bool SharedSequence::leave() const
 SharedSequence::SharedSequence(const PF_InData&, const HostProfile&) {}
 SharedSequence::SharedSequence(SPBasicSuite*, std::optional<EffectNumber>) {}
 SharedBytes SharedSequence::read() const { return nullptr; }
-void SharedSequence::publish(Bytes) const {}
+void SharedSequence::publish(SharedBytes) const {}
 SharedBytes SharedSequence::join() const { return nullptr; }
-SharedBytes SharedSequence::offer(Bytes) const { return nullptr; }
+SharedBytes SharedSequence::offer(SharedBytes) const { return nullptr; }
 bool SharedSequence::leave() const { return false; }
 
 #endif

@@ -25,7 +25,7 @@ template <typename Base>
 void KernelArchetype<Base>::conclude(EffectDescriptor& effect)
 {
 	for (const auto& [api, declared] : {std::pair{GpuApi::Metal, &effect.metalRender}, std::pair{GpuApi::Cuda, &effect.cudaRender}, std::pair{GpuApi::OpenCL, &effect.openCLRender}}) {
-		*declared = *declared && kernels_.loadOn(api, effect.log) && (!effect.colourManagement || kernelsConvertColorOn(api, effect.log));
+		*declared = *declared && (!effect.colourManagement || kernelsConvertColorOn(api, effect.log));
 	}
 	effect.cudaStream = effect.cudaStream && effect.cudaRender;
 }

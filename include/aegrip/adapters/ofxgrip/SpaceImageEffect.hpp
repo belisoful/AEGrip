@@ -23,6 +23,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 AEGRIP_OFXGRIP_NAMESPACE_BEGIN
@@ -55,6 +56,9 @@ protected:
 	virtual void declare(ContextDescriptor& context) { (void)context; }
 	/*! Appends the particles of the frame, in world space. Runs on render threads. */
 	virtual Error particles(const RenderFrame& frame, const SceneSnapshot& scene, std::vector<ParticleSprite>& out);
+	/*! Names the simulation of a frame: what its steps follow from beyond the time, such as a gravity slider.
+	    Another name drops the steps the effect keeps. The default puts every frame in one simulation. */
+	virtual std::string simulationSignature(const RenderSnapshot& snapshot) const;
 	/*! Makes the applied effect's engine. Null keeps the scene kernel. */
 	virtual std::unique_ptr<SceneEngine> makeEngine() const { return nullptr; }
 	/*! Whether `makeEngine` makes one. The effect then declares CPU frames only. */

@@ -111,6 +111,9 @@ template <>
 inline constexpr SuiteName kSuiteName<PF_PixelFormatSuite1>{kPFPixelFormatSuite, kPFPixelFormatSuiteVersion1};
 template <>
 inline constexpr SuiteName kSuiteName<PF_UtilitySuite4>{kPFUtilitySuite, kPFUtilitySuiteVersion4};
+/*! Later versions only add functions at the end. */
+template <>
+inline constexpr SuiteName kSuiteName<PF_UtilitySuite>{kPFUtilitySuite, kPFUtilitySuiteVersion9};
 #if defined(AEGRIP_HAS_PPRO_SDK)
 template <>
 inline constexpr SuiteName kSuiteName<PrSDKOpaqueEffectDataSuite>{kPrSDKOpaqueEffectDataSuite, kPrSDKOpaqueEffectDataSuiteVersion2};
@@ -118,6 +121,8 @@ template <>
 inline constexpr SuiteName kSuiteName<PrSDKGPUDeviceSuite>{kPrSDKGPUDeviceSuite, kPrSDKGPUDeviceSuiteVersion};
 template <>
 inline constexpr SuiteName kSuiteName<PrSDKPPixSuite>{kPrSDKPPixSuite, kPrSDKPPixSuiteVersion};
+template <>
+inline constexpr SuiteName kSuiteName<PrSDKStringSuite>{kPrSDKStringSuite, kPrSDKStringSuiteVersion};
 template <>
 inline constexpr SuiteName kSuiteName<PrSDKTimeSuite>{kPrSDKTimeSuite, kPrSDKTimeSuiteVersion};
 template <>

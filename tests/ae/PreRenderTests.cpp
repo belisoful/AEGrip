@@ -109,6 +109,19 @@ TEST(PreRender, PremiereGetsTheDefaultOfAParameterItLacks)
 	EXPECT_EQ(std::count(host.reads.begin(), host.reads.end(), target), 0);
 }
 
+TEST(PreRender, AHostWithoutClipsGivesNoneAndAnUndeclaredReadIsRefused)
+{
+	const auto reads = [](const Everything&, PreRender& pre) {
+		EXPECT_FALSE(pre.clip());
+		pre.setResult(pre.requested(), pre.info().layerRect());
+		return Error::none();
+	};
+	TableHost host(afterEffects());
+	EXPECT_TRUE(run(declare(reads, [](EffectDescriptor& descriptor) { descriptor.readsClip = true; }), host).ok());
+	EXPECT_EQ(misuseOf([](const Everything&, PreRender& pre) { (void)pre.clip(); return Error::none(); }),
+	          "the effect reads its clip, and its descriptor does not state readsClip");
+}
+
 TEST(PreRender, KeptValuesAndInstanceDataReachTheRender)
 {
 	const Declared sample = declare([](const Everything&, PreRender& pre) {
@@ -148,7 +161,8 @@ TEST(PreRender, DeclaredIntentOpensOtherTimesAndDependencies)
 	TableHost host(afterEffects());
 	const auto snapshot = run(sample, host);
 	ASSERT_TRUE(snapshot.ok());
-	EXPECT_EQ(host.mixed, (Bytes{7, 0}));
+	ASSERT_GE(host.mixed.size(), 2u);
+	EXPECT_EQ(Bytes(host.mixed.end() - 2, host.mixed.end()), (Bytes{7, 0})) << "after the sequence data";
 	EXPECT_EQ(snapshot.value()->layers().front().time, HostTime(0, 1));
 }
 

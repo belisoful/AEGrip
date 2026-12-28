@@ -10,3 +10,37 @@ diff --git a/tests/gpu/MetalLiveImageTests.cpp b/tests/gpu/MetalLiveImageTests.c
  		for (const Components components : {Components::RGBA, Components::RGB, Components::Alpha}) {
  			for (const Premultiplication alpha : {Premultiplication::Opaque, Premultiplication::Premultiplied, Premultiplication::Unpremultiplied}) {
  				for (const Point2D size : {Point2D{301, 173}, Point2D{33, 20}, Point2D{500, 1}}) {
+@@ -98,6 +98,33 @@ TEST_F(MetalLiveImageTest, ACopyMatchesTheCpusInEveryLayout)
+ 	}
+ }
+ 
++TEST_F(MetalLiveImageTest, ACopyMatchesTheCpusInEveryChannelOrder)
++{
++	MetalLivePublisher publisher(feed);
++	const ImageBuffer image = pattern(33, 20, BitDepth::Float, Components::RGBA, Premultiplication::Unpremultiplied);
++	std::vector<std::uint8_t> first;
++	for (const ChannelOrder order : {ChannelOrder::RGBA, ChannelOrder::ARGB, ChannelOrder::BGRA}) {
++		MetalBuffer holder;
++		GpuImage frame = upload(image, holder);
++		frame.desc.channelOrder = order;
++		ImageView view = image.view();
++		view.desc.channelOrder = order;
++		ASSERT_TRUE(publisher.publish(0, frame));
++		ASSERT_TRUE(feed->publish(1, view));
++		publisher.waitIdle();
++		const auto& gpu = feed->frame(0)->pixels.bytes();
++		const auto& cpu = feed->frame(1)->pixels.bytes();
++		int worst = 0;
++		for (std::size_t i = 0; i < cpu.size(); ++i) {
++			worst = std::max(worst, std::abs(gpu[i] - cpu[i]));
++		}
++		EXPECT_LE(worst, 1) << static_cast<int>(order);
++		const std::vector<std::uint8_t> bytes(gpu.begin(), gpu.end());
++		EXPECT_NE(bytes, first) << "the order is read";
++		first = bytes;
++	}
++}
++
+ TEST_F(MetalLiveImageTest, AFrameIsCopiedAsTheCommandsBeforeItLeftIt)
+ {
+ 	MetalLivePublisher publisher(feed);

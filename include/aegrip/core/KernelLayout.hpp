@@ -79,7 +79,7 @@ enum class KernelTextureAccess : std::uint8_t {
 
 /*! How a layout binds its globals: by slot index per kind (Metal), by byte offset into one
     globals block (C++, CUDA), or by one descriptor index space every kind shares (SPIR-V).
-    `Descriptors` was introduced in AEGrip 0.5.0. */
+    `Descriptors` was introduced in AEGrip 0.1.0. */
 enum class KernelBindingForm : std::uint8_t {
 	Slots = 0,
 	Block,
@@ -153,7 +153,7 @@ public:
 	int tileIndex() const noexcept { return tileIndex_; }
 	std::size_t tileOffset() const noexcept { return tileOffset_; }
 	/*! The byte length of the tile the kernel was built with, and 0 with no tile. Introduced in
-	    AEGrip 0.5.0. */
+	    AEGrip 0.1.0. */
 	std::size_t tileLength() const noexcept { return tileLength_; }
 	bool hasTile() const noexcept { return form_ == KernelBindingForm::Block ? hasTile_ : tileIndex_ != kKernelNoIndex; }
 

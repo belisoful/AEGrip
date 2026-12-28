@@ -1,0 +1,29 @@
+diff --git a/include/aegrip/core/StoreKitLicensing.hpp b/include/aegrip/core/StoreKitLicensing.hpp
+--- a/include/aegrip/core/StoreKitLicensing.hpp
++++ b/include/aegrip/core/StoreKitLicensing.hpp
+@@ -5,13 +5,13 @@
+ 	@brief The Mac App Store licensing provider: the entitlement records a wrapper app writes,
+ 	       and the provider that reads them and opens the app for a purchase.
+ 
+-	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripStoreKitProvider` for OpenFX. StoreKit runs
++	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripStoreKitProvider` for a plug-in. StoreKit runs
+ 	only in an app sold through the App Store, so the wrapper app owns every StoreKit call: it
+ 	verifies the transactions and writes one record per product into its App Group container. The
+ 	wrapper app is FxGrip's `FxGripStoreKitStore`. The provider reads the same records file,
+ 	watches it, and opens the wrapper app with the same `fxgripstorekit:` URLs. The App Store sells
+-	Final Cut Pro products this way. An App Store app cannot install an OpenFX bundle into the
+-	host's plug-in folder, so an OpenFX product sells through FxFactory or the signed file provider.
++	Final Cut Pro products this way. An App Store app cannot install a bundle into Adobe's
++	plug-in folder, so a product for Adobe's hosts sells through FxFactory or the signed file provider.
+ 
+ 	A record counts only when its signed transaction checks out (`StoreKitTransaction.hpp`) and
+ 	names the wrapper app's bundle identifier and the record's product. The purchase, expiry,
+@@ -19,7 +19,7 @@
+ 	record, and a billing grace period lasts at most `kStoreKitGraceLimitSeconds` past the signed
+ 	expiry.
+ 
+-	An OpenFX plug-in runs inside the host's process, which holds no App Group entitlement, so the
++	The plug-in runs inside the host's process, which holds no App Group entitlement, so the
+ 	manifest names the group and the app:
+ 	- `appGroup` → the records file `~/Library/Group Containers/<appGroup>/Library/Application
+ 	  Support/FxGripStoreKit/entitlements.plist`.

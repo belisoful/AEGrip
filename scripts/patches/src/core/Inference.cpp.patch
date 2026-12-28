@@ -1,0 +1,25 @@
+diff --git a/src/core/Inference.cpp b/src/core/Inference.cpp
+--- a/src/core/Inference.cpp
++++ b/src/core/Inference.cpp
+@@ -267,8 +267,10 @@ std::array<float, 4> texelAt(const ImageView& view, int x, int y) noexcept
+ 	}
+ 	const BitDepth depth = view.desc.depth;
+ 	switch (view.desc.components) {
+-	case Components::RGBA:
+-		return {readComponent(pixel, depth, 0), readComponent(pixel, depth, 1), readComponent(pixel, depth, 2), readComponent(pixel, depth, 3)};
++	case Components::RGBA: {
++		const auto channel = [&](std::size_t c) { return readComponent(pixel, depth, view.desc.componentOf(c)); };
++		return {channel(0), channel(1), channel(2), channel(3)};
++	}
+ 	case Components::RGB:
+ 		return {readComponent(pixel, depth, 0), readComponent(pixel, depth, 1), readComponent(pixel, depth, 2), 1.0f};
+ 	case Components::Alpha: {
+@@ -324,7 +326,7 @@ Error convertInferenceImage(const ImageView& from, const ImageView& to, const Re
+ 			}
+ 			std::uint8_t* pixel = to.pixel(x, y);
+ 			for (std::size_t i = 0; i < components; ++i) {
+-				writeComponent(pixel, to.desc.depth, i, to.desc.components == Components::Alpha ? texel[3] : texel[i]);
++				writeComponent(pixel, to.desc.depth, to.desc.componentOf(i), to.desc.components == Components::Alpha ? texel[3] : texel[i]);
+ 			}
+ 		}
+ 	}

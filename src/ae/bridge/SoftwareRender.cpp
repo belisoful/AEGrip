@@ -2,6 +2,7 @@
 // Copyright © 2026 Belisoful
 #include "SoftwareRender.hpp"
 
+#include "Clip.hpp"
 #include "HostThreads.hpp"
 #include "Params.hpp"
 #include "SequenceData.hpp"
@@ -146,6 +147,7 @@ public:
 		extent.connected = index == 0 || !pixels.bounds.empty();
 		return extent;
 	}
+	std::optional<ClipInfo> clip() override { return clipInfo(call_.in, call_.profile); }
 	Error mixDependency(std::span<const std::uint8_t>) override { return Error::none(); }
 
 	Result<HostPixels> layer(const LayerCheckout& checkout) override { return layers_.at(checkout.request); }
@@ -207,6 +209,9 @@ void registerPixelFormats(const PF_InData& in, const EffectDescriptor& effect)
 	const Suite<PF_UtilitySuite4> utility(in);
 	if (utility) {
 		require(utility->EffectWantsCheckedOutFramesToMatchRenderPixelFormat(in.effect_ref), "EffectWantsCheckedOutFramesToMatchRenderPixelFormat");
+	}
+	if (effect.readsClip) {
+		dependOnClipName(in);
 	}
 }
 

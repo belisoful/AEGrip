@@ -1,7 +1,28 @@
 diff --git a/include/aegrip/adapters/ofxgrip/KernelProgram.hpp b/include/aegrip/adapters/ofxgrip/KernelProgram.hpp
 --- a/include/aegrip/adapters/ofxgrip/KernelProgram.hpp
 +++ b/include/aegrip/adapters/ofxgrip/KernelProgram.hpp
-@@ -89,9 +89,8 @@ private:
+@@ -70,12 +70,10 @@ public:
+ 	const KernelProgram* primary() const noexcept { return programs_.empty() ? nullptr : &programs_.front(); }
+ 	const KernelCatalog& catalog() const noexcept { return catalog_; }
+ 
+-	/*! Whether every kernel has a build for an API. */
++	/*! Whether every kernel has a build for an API. The answer is the same on every machine: Adobe compares what
++	    an effect declares with its resource, which another machine built. A render on a machine that cannot run
++	    a build fails. */
+ 	bool resolveOn(GpuApi api) const noexcept { return catalog_.everyKernelResolves(api, {}, currentOsName()); }
+-	/*! Whether this machine runs every kernel on a GPU: the plug-in links a backend for the API, its
+-	    runtime is present, and it loads each build. A CUDA driver older than the toolkit that built
+-	    the PTX refuses it. The log gets the reason for a no. */
+-	bool loadOn(GpuApi api, LogService* log) const;
+ 	/*! Logs each build that failed to parse. */
+ 	void logFailures(LogService& log) const;
+ 
+@@ -85,13 +83,12 @@ private:
+ 	Error error_;
+ };
+ 
+-/*! Whether the engine converts the colourspace of frames on an API, which a colour-managed effect
++/*! Whether the plug-in holds the colourspace conversion for an API, which a colour-managed effect
      needs. The log gets the reason for a no. */
  bool kernelsConvertColorOn(GpuApi api, LogService* log);
  

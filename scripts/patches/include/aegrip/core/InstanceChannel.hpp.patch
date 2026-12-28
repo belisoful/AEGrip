@@ -1,0 +1,70 @@
+diff --git a/include/aegrip/core/InstanceChannel.hpp b/include/aegrip/core/InstanceChannel.hpp
+--- a/include/aegrip/core/InstanceChannel.hpp
++++ b/include/aegrip/core/InstanceChannel.hpp
+@@ -5,8 +5,8 @@
+ 	@brief The mailbox between live plug-in instances and a companion process: instance records,
+ 	       a companion presence record, an inbox per plug-in, and an outbox.
+ 
+-	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripWorkflowMailbox` for OpenFX. An OpenFX
+-	plug-in runs inside the host process without a sandbox, so the mailbox is a folder that every
++	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripWorkflowMailbox` for a plug-in that runs
++	inside the host's process without a sandbox. The mailbox is a folder that every
+ 	AEGrip plug-in of the user shares (`PathService::channelDirectory`). The folder holds:
+ 
+ 	- `Instances/`: one record per live instance, which tells a companion what it can address;
+@@ -15,7 +15,7 @@
+ 	- `Outbox/`: presets an instance published for a companion.
+ 
+ 	A message carries a property-list value that the mailbox stores and returns without reading
+-	it. The relay (`ChannelRelay.hpp`) puts a preset's `.fxpreset` dictionary there, where FxGrip's
++	it. The feature (`ae/features/Channel.hpp`) puts a preset's `.fxpreset` dictionary there, where FxGrip's
+ 	message carries an FCPXML document. Every file is an XML property list written to a temporary name and renamed,
+ 	so a reader never sees a partial write. A reader skips files it cannot parse. The mailbox
+ 	holds no state beyond its root and clock, so any thread may call it, and several processes
+@@ -42,7 +42,7 @@ inline constexpr std::string_view kChannelMessageApply = "apply";
+ /*! The message kind for a preset an instance published for a companion. */
+ inline constexpr std::string_view kChannelMessageExport = "export";
+ 
+-/*! The OpenFX name of the hidden integer a companion changes to wake an instance. */
++/*! The key of the hidden integer a companion changes to wake an instance. */
+ inline constexpr const char* kChannelNudgeParameterKey = "aegrip_channel";
+ /*! The nudge integer counts up and wraps at this modulus. */
+ inline constexpr int kChannelNudgeModulus = 1000000;
+@@ -74,7 +74,7 @@ struct ChannelTimelineSize {
+ /*! One live plug-in instance, as a companion sees it. */
+ struct ChannelInstanceRecord {
+ 	std::string pluginUuid;
+-	std::string pluginId;        /*!< The OpenFX identifier. */
++	std::string pluginId;        /*!< The effect's match name, or an adapter's identifier. */
+ 	std::string pluginName;
+ 	std::string pluginVersion;
+ 	std::string instanceId;      /*!< Unique per instance within its process. */
+@@ -91,7 +91,8 @@ struct ChannelInstanceRecord {
+ 	static bool fromPlist(const PlistValue& plist, ChannelInstanceRecord& out);
+ 	/*! The file name stem: the process identifier and the instance ID. */
+ 	std::string recordName() const;
+-	/*! Whether the record was last refreshed more than `seconds` before `now`. */
++	/*! Whether the record was last refreshed more than `seconds` before `now`, or as far after it,
++	    which a clock that was wrong writes. */
+ 	bool isStaleAfter(double seconds, std::int64_t now) const;
+ 	bool operator==(const ChannelInstanceRecord&) const = default;
+ };
+@@ -146,7 +147,7 @@ public:
+ 	/*! Writes the companion's presence, stamped with the clock. */
+ 	Error writeCompanionPresence(std::string_view identifier, std::string_view version) const;
+ 	std::optional<ChannelPresence> companionPresence() const;
+-	/*! Whether a companion refreshed its presence within `seconds`. */
++	/*! Whether a companion refreshed its presence within `seconds` of now. */
+ 	bool isCompanionPresent(double seconds) const;
+ 
+ 	/*! Drops a payload in a plug-in's inbox for one instance, or for every instance when
+@@ -163,7 +164,8 @@ public:
+ 	std::vector<ChannelMessage> outbox() const;
+ 	/*! Removes a message file. A file already gone is not an error. */
+ 	Error remove(const ChannelMessage& message) const;
+-	/*! Removes a plug-in's messages for every instance that are older than `seconds`. 0 removes none.
++	/*! Removes a plug-in's messages for every instance whose date is more than `seconds` from now. 0
++	    removes none.
+ 	    Returns the count removed. Introduced in AEGrip 0.1.0. */
+ 	std::size_t removeStaleBroadcasts(std::string_view pluginUuid, double seconds) const;
+ 	/*! Removes every inbox and outbox message. Returns the count removed. */

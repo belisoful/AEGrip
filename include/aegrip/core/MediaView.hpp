@@ -77,7 +77,7 @@ bool mediaNavigationAllowed(const MediaSource& source, std::string_view url) noe
     a hosted video. Empty for every other source. Introduced in AEGrip 0.1.0. */
 std::string mediaReferrerFor(const MediaSource& source, std::string_view bundleIdentifier);
 
-/*! A view that shows a source, for `WindowExtension::setContentView`. Null off the main thread and
+/*! A view that shows a source, for `InstanceWindow::setContentView`. Null off the main thread and
     where the platform has no media view. Introduced in AEGrip 0.1.0. */
 NativeView makeMediaView(const MediaSource& source, const WindowSize& size);
 

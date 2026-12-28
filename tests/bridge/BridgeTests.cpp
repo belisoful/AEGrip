@@ -231,7 +231,7 @@ TEST_F(Bridge, SequenceDataLivesFromSetupToSetdown)
 		saved = effect.save();
 		EXPECT_EQ(effect.flatten(), saved) << "both ways to save give the same bytes";
 	}
-	EXPECT_EQ(lives, (std::vector<std::string>{"created", "restored first", "destroyed first"}));
+	EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed first"})) << "the effect lives on after a save";
 	lives.clear();
 	script.created = {};
 	{
@@ -239,6 +239,24 @@ TEST_F(Bridge, SequenceDataLivesFromSetupToSetdown)
 		EXPECT_EQ(opened.save(), saved);
 	}
 	EXPECT_EQ(lives, (std::vector<std::string>{"created", "destroyed new", "restored first", "destroyed first"}));
+}
+
+TEST_F(Bridge, EachStartOfAnEffectHasOneEnd)
+{
+	ASSERT_EQ(load(), PF_Err_NONE);
+	{
+		AppliedEffect effect(*plugin, layer());
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_NONE);
+		EXPECT_EQ(lives, std::vector<std::string>{"created"}) << "the data was set up already";
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_FLATTEN), PF_Err_NONE);
+		{
+			AppliedEffect duplicate(*plugin, layer(), bytesOf(effect.state.sequence));
+			ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_RESETUP), PF_Err_NONE);
+		}
+		ASSERT_EQ(effect.send(PF_Cmd_SEQUENCE_FLATTEN), PF_Err_NONE);
+	}
+	const auto starts = std::count_if(lives.begin(), lives.end(), [](const std::string& each) { return !each.starts_with("destroyed"); });
+	EXPECT_EQ(static_cast<std::size_t>(starts) * 2, lives.size());
 }
 
 TEST_F(Bridge, DamagedSequenceDataStartsAgainWithTheDefaults)
@@ -273,6 +291,37 @@ TEST_F(Bridge, DataOfANewerFormKeepsTheAuthorsPart)
 		AppliedEffect opened(*plugin, layer(), newer);
 	}
 	EXPECT_EQ(lives.back(), "destroyed kept");
+}
+
+TEST_F(Bridge, SequenceDataThatCannotBeReadStaysAsItIsUntilAnEdit)
+{
+	ASSERT_EQ(load(), PF_Err_NONE);
+	const Bytes saved = AppliedEffect(*plugin, layer()).save();
+	Bytes damaged = saved;
+	damaged.at(0) ^= 0xFF;
+	Bytes newer = saved;
+	// The form of the instance, after the handle's own 12 bytes.
+	newer.at(16) = 2;
+	for (const Bytes& bytes : {damaged, newer}) {
+		// The rest of the host's larger handle cannot be told from the data.
+		const auto keeps = [&bytes](const Bytes& now) { return now.size() >= bytes.size() && std::equal(bytes.begin(), bytes.end(), now.begin()); };
+		AppliedEffect opened(*plugin, layer(), bytes);
+		EXPECT_TRUE(keeps(opened.save()));
+		EXPECT_TRUE(keeps(opened.flatten()));
+		EXPECT_EQ(opened.change(kReset), PF_Err_NONE);
+		EXPECT_TRUE(keeps(opened.save())) << "nothing was edited";
+	}
+	script.changed = [](const Everything&, ParamChange& change) {
+		change.instance().edit<Note>().text = "edited";
+		return Error::none();
+	};
+	AppliedEffect opened(*plugin, layer(), damaged);
+	ASSERT_EQ(opened.change(kReset), PF_Err_NONE);
+	lives.clear();
+	{
+		AppliedEffect again(*plugin, layer(), opened.save());
+	}
+	EXPECT_EQ(lives.back(), "destroyed edited");
 }
 
 TEST_F(Bridge, ADuplicateGetsItsOwnIdentityAtTheFirstChange)
@@ -468,13 +517,39 @@ TEST_F(Bridge, ArbitraryValuesKeepTheirMeaningThroughEveryCallback)
 	std::vector<PF_ArbitraryH> damaged;
 	for (std::size_t size = 0; size < flat.size(); ++size) {
 		damaged.push_back(gradient.unflatten(Bytes(flat.begin(), flat.begin() + static_cast<std::ptrdiff_t>(size))));
-		EXPECT_EQ(gradient.compare(damaged.back(), fresh), PF_ArbCompare_EQUAL) << "damaged bytes give the default, size " << size;
+		EXPECT_EQ(gradient.print(damaged.back()), gradient.print(fresh)) << "damaged bytes give the default, size " << size;
 	}
 	damaged.insert(damaged.end(), {fresh, fromNothing, low, high, middle});
 	for (const PF_ArbitraryH value : damaged) {
 		gradient.dispose(value);
 	}
 	gradient.dispose(nullptr);
+}
+
+TEST_F(Bridge, AnArbitraryValueThatCannotBeReadStaysAsItIsUntilAnEdit)
+{
+	script.changed = [](const Everything& e, ParamChange& change) { return change.set(e.gradient, Gradient{0.5, 0.75}); };
+	ASSERT_EQ(load(), PF_Err_NONE);
+	const Arbitrary gradient(*plugin, kGradient);
+	AppliedEffect effect(*plugin, layer());
+	PF_ArbitraryH& value = effect.state.values[kGradient].u.arb_d.value;
+	Bytes stored = gradient.flatten(value);
+	// The version of the type stands after the four letters and the form.
+	stored.at(6) = 9;
+	gradient.dispose(value);
+	value = gradient.unflatten(stored);
+	const PF_ArbitraryH copy = gradient.copy(value);
+	const PF_ArbitraryH fresh = gradient.make();
+	EXPECT_EQ(gradient.print(value), gradient.print(fresh)) << "the default shows";
+	EXPECT_EQ(gradient.flatten(value), stored);
+	EXPECT_EQ(gradient.flatten(copy), stored);
+	EXPECT_EQ(gradient.compare(value, copy), PF_ArbCompare_EQUAL);
+	EXPECT_EQ(gradient.compare(value, fresh), PF_ArbCompare_NOT_EQUAL);
+	ASSERT_EQ(effect.change(kReset), PF_Err_NONE);
+	EXPECT_EQ(gradient.print(effect.state.values[kGradient].u.arb_d.value), "0.500000 0.750000");
+	EXPECT_NE(gradient.flatten(effect.state.values[kGradient].u.arb_d.value), stored);
+	gradient.dispose(copy);
+	gradient.dispose(fresh);
 }
 
 TEST_F(Bridge, WrongArbitraryCallbacksFail)
@@ -512,7 +587,8 @@ TEST_F(Bridge, DependenciesAndLayersReachTheHost)
 	ASSERT_EQ(load(), PF_Err_NONE);
 	AppliedEffect effect(*plugin, layer());
 	Rendered frame = effect.render();
-	EXPECT_EQ(frame.dependencies, (Bytes{'a', 'b', 'c'}));
+	const std::string_view mixed(reinterpret_cast<const char*>(frame.dependencies.data()), frame.dependencies.size());
+	EXPECT_TRUE(mixed.ends_with("abc"));
 	EXPECT_FALSE(connected) << "the matte is None";
 	effect.state.layers[kMatte] = {5, 5, &ramp};
 	RenderSettings settings;
@@ -520,6 +596,53 @@ TEST_F(Bridge, DependenciesAndLayersReachTheHost)
 	frame = effect.render(settings);
 	EXPECT_EQ(frame.error, PF_Err_NONE) << frame.message;
 	EXPECT_TRUE(connected) << "a layer outside the request is still connected";
+}
+
+TEST_F(Bridge, AnEditOfTheDataChangesTheCacheKeyAndADuplicateSharesIt)
+{
+	script.describe = [](auto& d) { d.mixesDependencies = true; };
+	script.changed = [](const Everything&, ParamChange& change) {
+		change.instance().edit<Note>().text = "edited";
+		return Error::none();
+	};
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	AppliedEffect other(*plugin, layer());
+	const Bytes before = effect.render().dependencies;
+	EXPECT_EQ(other.render().dependencies, before);
+	ASSERT_EQ(effect.change(kReset), PF_Err_NONE);
+	EXPECT_NE(effect.render().dependencies, before);
+}
+
+TEST_F(Bridge, AMenuEntryOfAnotherReleaseRendersAsTheDefaultEntry)
+{
+	std::string entry;
+	script.render = [&entry](const Everything& e, const RenderFrame& frame) {
+		entry = frame.entry(e.mode);
+		return frame.copy(Everything::kInput);
+	};
+	ASSERT_EQ(load(), PF_Err_NONE);
+	AppliedEffect effect(*plugin, layer());
+	effect.state.values[kMode].u.pd.value = 9;
+	const Rendered frame = effect.render();
+	EXPECT_EQ(frame.error, PF_Err_NONE) << frame.message;
+	EXPECT_EQ(entry, "hard");
+}
+
+TEST_F(Bridge, TheColorUnderZeroAlphaIsAskedForWhenTheHostOrTheEffectNeedsIt)
+{
+	for (const bool effectReads : {false, true}) {
+		script.describe = [effectReads](auto& d) { d.readsTransparentPixels = effectReads; };
+		ASSERT_EQ(load(), PF_Err_NONE);
+		AppliedEffect effect(*plugin, layer());
+		for (const bool hostWants : {false, true}) {
+			RenderSettings settings;
+			settings.wantsTransparentColor = hostWants;
+			const Rendered frame = effect.render(settings);
+			ASSERT_EQ(frame.checkouts.size(), 1u);
+			EXPECT_EQ(frame.checkouts[0].request.preserve_rgb_of_zero_alpha != FALSE, effectReads || hostWants);
+		}
+	}
 }
 
 TEST_F(Bridge, AnEffectWithoutKernelsRendersOnTheCpuBesideAGpu)

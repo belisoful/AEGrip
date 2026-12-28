@@ -97,8 +97,9 @@ public:
 	const InputImage* input(std::string_view clip) const noexcept { return inputAt(clip, time()); }
 	/*! A clip's image at a time that `Effect::onFramesNeeded` named, or null. */
 	const InputImage* inputAt(std::string_view clip, Time at) const noexcept;
-	/*! The first input, or null for a generator. */
-	const InputImage* source() const noexcept { return inputs.empty() ? nullptr : &inputs.front(); }
+	/*! The first clip at the render time, or its first frame where `Effect::onFramesNeeded` named other
+	    times alone. Null for a generator. */
+	const InputImage* source() const noexcept;
 	/*! Whether to stop. `forEachBand` and a kernel ask by themselves. */
 	bool abortRequested() const { return frame.aborted(); }
 	/*! The window and the threads, for `compositeOver` and `drawText` on the target. */

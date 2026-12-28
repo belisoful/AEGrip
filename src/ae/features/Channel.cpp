@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <set>
 
 AEGRIP_NAMESPACE_BEGIN
@@ -98,9 +99,7 @@ void Channel::sequenceDestroyed(const Instance& instance) const
 			mailbox_->removeInstanceRecord(link->record);
 		}
 	}
-	if (links_.ids().empty()) {
-		stopThread();
-	}
+	stopThread(true);
 }
 
 void Channel::sequenceRenamed(const std::string& from, const Instance& instance) const
@@ -180,7 +179,16 @@ std::size_t Channel::receive(ParamChange& change, const Receive& receive) const
 		if (filter && !filter(message)) {
 			continue;
 		}
-		if (Error error = receive(message, change)) {
+		Error error;
+		try {
+			error = receive(message, change);
+		} catch (const std::exception& failure) {
+			// A message that stays would fail every later change of the user.
+			error = Error::make(ErrorCode::Failed, "The receiver failed", failure.what());
+		} catch (...) {
+			error = Error::make(ErrorCode::Failed, "The receiver failed");
+		}
+		if (error) {
 			systemLog().warning("The channel's message " + message.id + " was not taken: " + error.describe());
 		} else {
 			++count;
@@ -304,11 +312,15 @@ void Channel::startThread() const
 	thread_ = std::thread([this, stopping = stopping_] { run(*stopping); });
 }
 
-void Channel::stopThread() const
+void Channel::stopThread(bool ifIdle) const
 {
 	std::thread ending;
 	{
 		const std::lock_guard lock(threadMutex_);
+		// A new effect has its link before it asks for the thread.
+		if (ifIdle && !links_.ids().empty()) {
+			return;
+		}
 		if (stopping_ != nullptr) {
 			*stopping_ = true;
 		}

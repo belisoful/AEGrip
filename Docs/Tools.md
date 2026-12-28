@@ -46,19 +46,60 @@ The sessions that own those repositories make the change there.
 | `ChannelOrder` (RGBA, ARGB, BGRA) and `BitDepth::UInt15`, a 16-bit depth with white at 32768 | Patches of `Types`, `Image`, `KernelPixels`, `LiveImage`, `MetalLiveImage` | Open | Open |
 | `KernelDispatch::rowsAscend`: the row direction as a value of the dispatch | Patches of `KernelEngine`, the CPU and Metal backends, and `KernelScene` | — | Declined. Its hosts count rows upward |
 | BGRA GPU frames, with the reorder joined to the color conversion | Patch of `KernelEngine` | — | Open |
-| Fix: `writeComponent` stores a NaN as 0 in an integer depth. The result was undefined | Patch of `Image` | — | Open |
-| Fix: the Metal backend refuses a row length that is no whole number of pixels. Metal copied such a frame with wrong pixels and no error | Patch of `MetalKernelBackend` | To be checked | Open |
+| Fix: `writeComponent` stores a NaN as 0 in an integer depth. The result was undefined | Patch of `Image` | — | In work |
+| Fix: the Metal backend refuses a row length that is no whole number of pixels. Metal copied such a frame with wrong pixels and no error | Patch of `MetalKernelBackend` | To be checked | In work, in the two copy functions of `MetalBackend`. AEGrip's patch needs a review at the next pin |
 | `AlphaConversion`: straight frames to premultiplied 32-bit float and back, on the CPU and on a GPU | `gpu/AlphaConversion`, `kernels/GripAlphaConvert.slang` | Open | Open |
 | Fix: a watermark reads the channel order of the frame. It colored BGRA and ARGB frames wrongly | Patches of `Watermark` and `MetalWatermark` | — | Open |
 | A watermark on GPU frames whose first row is the top one | Patch of `MetalWatermark` | — | Declined with `rowsAscend` |
 | `PixelStage` and `ResampleStage` on GPU frames whose first row is the top one | Patches of `PixelStage`, `ResampleStage` | — | Declined with `rowsAscend` |
 | A live image of GPU frames whose first row is the top one | Patch of `MetalLiveImage` | — | Declined with `rowsAscend` |
-| Fix: the Metal backend releases a short string without a C++ call through its tagged pointer, which is undefined | Patch of `MetalBackend` | — | Open |
+| Fix: the Metal backend releases a short string without a C++ call through its tagged pointer, which is undefined | Patch of `MetalBackend` | — | In work |
 | `Dialogs`: a line of text and a menu, asked by a view | `core/Dialogs`, `mac/Dialogs` | Open | Open |
 | `FrameExtras`: a picture, a text, and a live image on any frame, without an effect type | `gpu/FrameExtras` | — | Open. OfxGrip has the functions in its render layer |
 | The events of `OverlayControl` are virtual, so a control can stand in for another one | Patch of `Overlay` | — | Done, `fe74469` |
 | `PerInstance`: an object for each applied effect, found by its identifier | `ae/features/PerInstance` | — | Not needed. OfxGrip has an object per instance |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
+
+### Found by the code audit of step 10
+
+The audit read AEGrip. The columns state what a reading of the other repository shows. Nothing was run there.
+
+| Fix | Files | FxGrip | OfxGrip |
+| --- | --- | --- | --- |
+| A step of a physics bake belongs to the simulation it was made for. A changed simulation showed old steps, and clearing them deleted the files of a duplicate | `SimulationStore`, `SceneEngine.hpp`, `SceneKitEngine.mm` | To be checked | Open |
+| The signature of an inference tells every two values apart. Two close numbers shared one cached result | `src/ofx/archetypes/InferencePass.cpp` there | To be checked | Open |
+| A frame over 16384 pixels on a side gives an error. Metal ended the process | `MetalBackend`, `MetalKernelBackend`, `SceneKitEngine.mm` | To be checked | Open |
+| The Metal buffer pool has a limit, and its contexts end before the process does | `MetalBackend` | To be checked | Open |
+| A short buffer is copied without a read past its end | `MetalBackend` | To be checked | Open |
+| A failed or stopped loop of the host fails the render. A sample coordinate that is not a number reads the edge | `CpuKernelBackend`, `PixelStage` | — | Open |
+| A blend at weight 0 keeps the first image where the second one is infinite | `PixelStage` | — | Open |
+| A particle far outside the frame stays inside the memory of the frame | `SceneEngine.cpp` | — | Open |
+| A trial, an offline grace, and a license with an end are asked again while the effect runs | `src/ofx/features/Licensing.cpp` there | To be checked | Open |
+| A manifest member of another type gives an error with its path. It threw | `ManifestJson` | — | Open |
+| A preset is saved whole or not at all | `Preset` | To be checked | Open |
+| A preset's points and angles are read in the units of the framework that wrote the file | `Presets` | Open. It reads files of AEGrip and OfxGrip in its own units | Open, with its own units |
+| A tag of the manifest that the user removed stays removed after the project opens again | `MetaExtension` | To be checked | Open |
+
+| Numbers of a text read the same in every locale, and a number out of range is clamped | New `Number`, with `Curve`, `Gradient`, and `Histogram` editors, `Plist`, `Rules`, `Value`, `KernelValues`, `StoreKitTransaction`, `Timecode` | To be checked | Open |
+| A file that several processes read is written whole or not at all | `SharedFile`, with `FrameData`, `InstanceChannel`, `LicensingProviders`, `StoreKitLicensing` | To be checked | Open |
+| An identifier stored in a project names no file outside the spill folder | `FrameData` | To be checked | Open |
+| A property list, a rule, and a dictionary have a limit for their nesting. Deep nesting ended the process | `Plist`, `Rules`, `ValueDictionary` | — | Open |
+| Text of a property list is valid XML and UTF-8 in both directions | `Plist` | — | Open |
+| A tracker's smoothing of any size stays inside its samples | `ObjectTrackerData` | To be checked | Open |
+| An image's byte count and the stated length of compressed data are checked before memory is reserved. Two components keep their values in a lossy codec | `ImageCompression`, `CompressedImage`, `ImageIOCodecs`, `LinuxCompression`, `WicCodecs` | To be checked | Open |
+| A license key that unlocks nothing leaves the license that works. No license is valid without a secret, and a line break in a field is refused. The license entry shows its folder | `LicensingProviders` | To be checked | Open. Its licensing feature calls the new `setReveal` |
+| Dates read their time zone, and an unreadable expiry is an error | `LicensingSeam`, `StoreKitLicensing` | To be checked | Open |
+| JSON of another type gives an error. It threw | `JsonValue`, `KernelMetadata`, `LicensingSeam`, `inference/InferKitBackend` | — | Open |
+| A kernel's layout is checked against its own sizes. Its comments are read in linear time | `KernelLayout`, `KernelMetadata` | To be checked | Open |
+| A stale record of the channel is the file that goes. A time far in the future counts as stale | `InstanceChannel` | To be checked | Open |
+| Every value that a type encodes decodes again | `FrameData`, `Curve`, `Gradient`, `Path`, `UrlWhitelist`, `ValueDictionary` | — | Open |
+| A comparison with a NaN is false | `Rules` | To be checked | Open |
+| `floatToHalf` keeps a NaN. It gave infinity | `Image` | — | Open |
+| A text keeps a key while one has it. A circular curve is finite at a tiny negative place | `StringTable`, `Curve` | To be checked | Open |
+
+`FrameData` and `InferenceDiskCache` store another form since these fixes. AEGrip writes version 2 of both and refuses version 1.
+
+`SceneEngine` and `SceneKitEngine` read and write the channel order of a frame. That fix belongs to `ChannelOrder` above.
 
 ## Found in FxGrip only
 

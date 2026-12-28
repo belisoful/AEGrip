@@ -280,6 +280,10 @@ Error PanelControls::answerIn(Panel& panel, const EventCall& call, PF_EventExtra
 	access.host = &call.params;
 	access.instance = call.instance;
 	access.renamed = call.renamed;
+	access.writes = [&call](ParameterId id) {
+		ParamWriter params(call.effect.params(), call.params);
+		return call.effect.controlWrites(id, params);
+	};
 	access.writable = isUserAction(extra.e_type);
 	int index = kOverlay;
 	std::unique_ptr<CanvasMap> map;

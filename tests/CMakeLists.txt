@@ -42,9 +42,12 @@ add_executable(aegrip_core_tests
   core/JsonValueTests.cpp
   core/KernelTests.cpp
   core/LiveImageTests.cpp
+  core/LicensingProvidersTests.cpp
   core/MacClassNamesTests.cpp
   core/MediaViewTests.cpp
+  core/MutationTests.cpp
   core/NativeWindowTests.cpp
+  core/NumberTests.cpp
   core/ObjectTrackerDataTests.cpp
   core/ObjectTrackerTests.cpp
   core/OverlayPathTests.cpp
@@ -225,5 +228,6 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME scripts.import_tools COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_import_tools.py")
   add_test(NAME scripts.check_layers COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_check_layers.py" "${CMAKE_COMMAND}")
+  add_test(NAME scripts.kernel_files COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_kernel_files.py" "${CMAKE_COMMAND}" "${CMAKE_GENERATOR}" "${CMAKE_MAKE_PROGRAM}" "${CMAKE_CXX_COMPILER}")
   add_test(NAME tools.unchanged COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/import-tools.py" check)
 endif()

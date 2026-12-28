@@ -251,7 +251,7 @@ TEST_F(NativeInference, AModelRendersWholeFramesAtEveryDepth)
 	model = std::make_shared<Model>();
 	scripted::script.describe = [&](aegrip::EffectDescriptor& descriptor) { inference = &descriptor.add<aegrip::Inference>(std::make_shared<aegrip::SystemPaths>("org.belisoful.aegrip.tests")); };
 	scripted::script.pre = [](const scripted::Everything&, aegrip::PreRender& pre) {
-		aegrip::Inference::request(pre, scripted::Everything::kSource);
+		aegrip::Inference::request(pre, scripted::Everything::kSource, *model);
 		return aegrip::Error::none();
 	};
 	scripted::script.render = [&](const scripted::Everything&, const aegrip::RenderFrame& frame) { return inference->render(frame, {.backend = model, .source = scripted::Everything::kSource}); };
@@ -259,7 +259,8 @@ TEST_F(NativeInference, AModelRendersWholeFramesAtEveryDepth)
 	AppliedEffect effect(*plugin, {40, 30, [](double x, double, double) { return PixelF{static_cast<float>(x / 40), 0, 0, 1}; }});
 	expectSwapped(effect.render(part()), "a part");
 	EXPECT_EQ(model->width, 40) << "the model reads all of the layer";
-	expectSwapped(effect.render(), "the whole");
+	const Rendered whole = effect.render();
+	expectSwapped(whole, "the whole");
 	EXPECT_EQ(model->runs, 1) << "a part and the whole share the output";
 	RenderSettings eight;
 	eight.bits = 8;
@@ -267,7 +268,9 @@ TEST_F(NativeInference, AModelRendersWholeFramesAtEveryDepth)
 	ASSERT_EQ(low.error, PF_Err_NONE);
 	EXPECT_NEAR(low.at(20, 10).b, 20.5 / 40, 0.01);
 	model->ready = false;
-	EXPECT_NEAR(effect.render().at(20, 10).r, 20.5 / 40, 1e-4) << "the source shows while the model loads";
+	const Rendered loading = effect.render();
+	EXPECT_NEAR(loading.at(20, 10).r, 20.5 / 40, 1e-4) << "the source shows while the model loads";
+	EXPECT_NE(loading.dependencies, whole.dependencies) << "the host draws the frame again after it";
 	model = nullptr;
 }
 
@@ -300,9 +303,12 @@ TEST_F(FxInference, AGeneratorShowsItsPlaceholderUntilTheModelIsReady)
 	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
 	AppliedEffect effect(*plugin, fxmodel::layer());
 	model->ready = false;
-	EXPECT_NEAR(effect.render().at(3, 3).a, 0.25, 1e-6);
+	const Rendered loading = effect.render();
+	EXPECT_NEAR(loading.at(3, 3).a, 0.25, 1e-6);
 	model->ready = true;
-	EXPECT_NEAR(effect.render().at(3, 3).g, 0.5, 1e-6);
+	const Rendered made = effect.render();
+	EXPECT_NEAR(made.at(3, 3).g, 0.5, 1e-6);
+	EXPECT_NE(loading.dependencies, made.dependencies) << "the host draws the frame again";
 	EXPECT_NEAR(effect.render(part()).at(12, 7).g, 0.5, 1e-6);
 	EXPECT_EQ(model->runs, 1);
 	model->failure = aegrip::Error::make(aegrip::ErrorCode::Failed, "No memory");
@@ -341,12 +347,15 @@ TEST_F(OfxInference, TheModelReadsWholeFrames)
 	ofxmodel::script.make = ofx::makerOf<OfxImage>();
 	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
 	AppliedEffect effect(*plugin, {40, 30, [](double x, double, double) { return PixelF{static_cast<float>(x / 40), 0, 0, 1}; }});
-	expectSwapped(effect.render(part()), "a part");
+	const Rendered made = effect.render(part());
+	expectSwapped(made, "a part");
 	expectSwapped(effect.render(), "the whole");
 	EXPECT_EQ(model->runs, 1);
 	EXPECT_EQ(model->width, 40);
 	model->ready = false;
-	EXPECT_NEAR(effect.render(part()).at(20, 10).r, 20.5 / 40, 1e-4);
+	const Rendered loading = effect.render(part());
+	EXPECT_NEAR(loading.at(20, 10).r, 20.5 / 40, 1e-4);
+	EXPECT_NE(loading.dependencies, made.dependencies) << "the host draws the frame again after it";
 }
 
 TEST_F(OfxInference, AGeneratorsModelMakesTheImage)
@@ -354,11 +363,14 @@ TEST_F(OfxInference, AGeneratorsModelMakesTheImage)
 	ofxmodel::script.make = ofx::makerOf<OfxGenerator>();
 	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
 	AppliedEffect effect(*plugin, ofxmodel::layer());
-	EXPECT_NEAR(effect.render().at(3, 3).g, 0.5, 1e-6);
+	const Rendered made = effect.render();
+	EXPECT_NEAR(made.at(3, 3).g, 0.5, 1e-6);
 	EXPECT_NEAR(effect.render(part()).at(12, 7).g, 0.5, 1e-6);
 	EXPECT_EQ(model->runs, 1);
 	model->ready = false;
-	EXPECT_EQ(effect.render().at(3, 3).a, 0);
+	const Rendered loading = effect.render();
+	EXPECT_EQ(loading.at(3, 3).a, 0);
+	EXPECT_NE(loading.dependencies, made.dependencies);
 }
 
 TEST_F(OfxInference, AMadeFileIsShownThenSavedAndFollowsUndo)

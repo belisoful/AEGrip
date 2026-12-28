@@ -32,6 +32,13 @@ PreRender::PreRender(const EffectDeclaration& declaration, const Instance& insta
 Result<std::shared_ptr<const RenderSnapshot>> PreRender::run(const EffectDeclaration& declaration, const Instance& instance, const RenderInfo& info, PreRenderHost& host)
 {
 	PreRender pre(declaration, instance, info, host);
+	if (declaration.descriptor().mixesDependencies && instance.type() != nullptr) {
+		// The host then takes a new render for a change only when the key changes. The identifier stays out,
+		// so a duplicate finds the same frames.
+		if (Error error = host.mixDependency(instance.type()->flatten(instance.share().get()))) {
+			return error;
+		}
+	}
 	if (Error error = pre.readAll()) {
 		return error;
 	}
@@ -81,7 +88,7 @@ ParamValue PreRender::read(ParameterId id, HostTime time)
 	if (spec->type == ParamType::Arbitrary) {
 		return out.arbitrary != nullptr ? out : spec->initialValue(layerSize);
 	}
-	Result<Value> accepted = spec->accept(out.value);
+	Result<Value> accepted = spec->acceptStored(out.value);
 	if (!accepted.ok()) {
 		throw AEGripException(accepted.error());
 	}
@@ -120,6 +127,14 @@ std::vector<CompositionLight> PreRender::lights(HostTime time)
 		misuse("the effect reads the composition's lights, and its descriptor does not state readsLights");
 	}
 	return profile().supports(Capability::CompositionScene) ? host_.lights(time) : std::vector<CompositionLight>{};
+}
+
+std::optional<ClipInfo> PreRender::clip()
+{
+	if (!declaration_.descriptor().readsClip) {
+		misuse("the effect reads its clip, and its descriptor does not state readsClip");
+	}
+	return host_.clip();
 }
 
 void PreRender::requireResult() const

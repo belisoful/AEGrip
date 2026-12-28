@@ -71,7 +71,7 @@ enum class CurveReadoutUnits : std::uint8_t {
 };
 
 /*! Which point the readout describes. The selected point comes first in every case. Introduced in
-    AEGrip 0.5.0. */
+    AEGrip 0.1.0. */
 enum class CurveReadoutTrigger : std::uint8_t {
 	ActivePoint = 0,         /*!< The selected point only. */
 	ActiveAndHover,          /*!< Also the point under the mouse. */

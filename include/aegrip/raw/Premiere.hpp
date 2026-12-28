@@ -24,6 +24,7 @@
 #include <PrSDKMemoryManagerSuite.h>
 #include <PrSDKOpaqueEffectDataSuite.h>
 #include <PrSDKPPixSuite.h>
+#include <PrSDKStringSuite.h>
 #include <PrSDKTimeSuite.h>
 #include <PrSDKVideoSegmentProperties.h>
 #include <PrSDKVideoSegmentSuite.h>

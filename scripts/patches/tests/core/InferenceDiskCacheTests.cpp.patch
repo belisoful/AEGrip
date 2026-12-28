@@ -1,0 +1,84 @@
+diff --git a/tests/core/InferenceDiskCacheTests.cpp b/tests/core/InferenceDiskCacheTests.cpp
+--- a/tests/core/InferenceDiskCacheTests.cpp
++++ b/tests/core/InferenceDiskCacheTests.cpp
+@@ -120,12 +120,12 @@ TEST(InferenceDiskCache, AnotherObjectReadsWhatOneStoredInEveryLayout)
+ 	EXPECT_EQ(writer.byteCount(), 0u);
+ 	std::size_t index = 0;
+ 	std::uint64_t expectedBytes = 0;
+-	for (BitDepth depth : {BitDepth::UInt8, BitDepth::UInt16, BitDepth::Half, BitDepth::Float}) {
++	for (BitDepth depth : {BitDepth::UInt8, BitDepth::UInt16, BitDepth::Half, BitDepth::Float, BitDepth::UInt15}) {
+ 		for (Components components : {Components::RGBA, Components::RGB, Components::Alpha}) {
+ 			const auto stored = image(9, 5, depth, components, 0.1f, -3, 7);
+ 			const std::string key = keyOf("0123456789abcdef"[index++]);
+ 			ASSERT_TRUE(writer.store(key, stored->view()).ok());
+-			expectedBytes += 80 + stored->desc().minimumRowBytes() * 5;
++			expectedBytes += 81 + stored->desc().minimumRowBytes() * 5;
+ 			InferenceDiskCache reader(dir, 1 << 20);
+ 			const InferenceImage found = reader.find(key);
+ 			ASSERT_NE(found, nullptr) << toString(depth);
+@@ -135,7 +135,7 @@ TEST(InferenceDiskCache, AnotherObjectReadsWhatOneStoredInEveryLayout)
+ 			}
+ 		}
+ 	}
+-	EXPECT_EQ(writer.fileCount(), 12u);
++	EXPECT_EQ(writer.fileCount(), 15u);
+ 	EXPECT_EQ(writer.byteCount(), expectedBytes);
+ 
+ 	// A padded window is stored packed.
+@@ -150,7 +150,7 @@ TEST(InferenceDiskCache, AnotherObjectReadsWhatOneStoredInEveryLayout)
+ 	// Storing a key again replaces its file.
+ 	ASSERT_TRUE(writer.store(keyOf('f'), image(2, 2)->view()).ok());
+ 	EXPECT_EQ(writer.find(keyOf('f'))->desc().bounds, (RectI{0, 0, 2, 2}));
+-	EXPECT_EQ(writer.fileCount(), 13u);
++	EXPECT_EQ(writer.fileCount(), 16u);
+ }
+ 
+ TEST(InferenceDiskCache, AMissingOrDamagedFileReadsAsNothing)
+@@ -169,7 +169,7 @@ TEST(InferenceDiskCache, AMissingOrDamagedFileReadsAsNothing)
+ 	const std::filesystem::path file = dir / (key + ".ogic");
+ 	ASSERT_TRUE(std::filesystem::exists(file));
+ 	const std::vector<char> good = readFile(file);
+-	ASSERT_EQ(good.size(), 80u + 4u * 4u * 16u);
++	ASSERT_EQ(good.size(), 81u + 4u * 4u * 16u);
+ 	ASSERT_NE(cache.find(key), nullptr);
+ 
+ 	const auto damaged = [&](std::size_t offset, char value) {
+@@ -187,8 +187,9 @@ TEST(InferenceDiskCache, AMissingOrDamagedFileReadsAsNothing)
+ 	EXPECT_EQ(damaged(41, 9), nullptr);                   // an unknown layout
+ 	EXPECT_EQ(damaged(42, 9), nullptr);                   // an unknown premultiplication
+ 	EXPECT_EQ(damaged(43, 9), nullptr);                   // an unknown field
+-	EXPECT_EQ(damaged(68, 1), nullptr);                   // row bytes that disagree with the layout
+-	EXPECT_EQ(damaged(72, 1), nullptr);                   // a payload length that disagrees
++	EXPECT_EQ(damaged(44, 9), nullptr);                   // an unknown channel order
++	EXPECT_EQ(damaged(69, 1), nullptr);                   // row bytes that disagree with the layout
++	EXPECT_EQ(damaged(73, 1), nullptr);                   // a payload length that disagrees
+ 
+ 	std::vector<char> cut(good.begin(), good.begin() + 40);
+ 	writeFile(file, cut);
+@@ -208,7 +209,7 @@ TEST(InferenceDiskCache, AMissingOrDamagedFileReadsAsNothing)
+ TEST(InferenceDiskCache, TheLeastRecentlyUsedFilesLeaveAtTheLimit)
+ {
+ 	const std::filesystem::path dir = freshDirectory("limit");
+-	const std::uint64_t one = 80 + 4 * 4 * 16;
++	const std::uint64_t one = 81 + 4 * 4 * 16;
+ 	InferenceDiskCache cache(dir, one * 2 + 10);
+ 	ASSERT_TRUE(cache.store(keyOf('a'), image(4, 4)->view()).ok());
+ 	ASSERT_TRUE(cache.store(keyOf('b'), image(4, 4)->view()).ok());
+@@ -277,3 +278,17 @@ TEST(InferenceDiskCache, AFolderThatCannotBeMadeFailsTheStoreAndReadsAsEmpty)
+ 	EXPECT_EQ(cache.byteCount(), 0u);
+ 	cache.clear();
+ }
++
++TEST(InferenceDiskCache, AnImageComesBackInItsChannelOrder)
++{
++	InferenceDiskCache cache(freshDirectory("orders"), 1 << 20);
++	const auto stored = image(4, 4);
++	ImageView view = stored->view();
++	view.desc.channelOrder = ChannelOrder::ARGB;
++	ASSERT_TRUE(cache.store(keyOf('a'), view).ok());
++	const InferenceImage found = cache.find(keyOf('a'));
++	ASSERT_NE(found, nullptr);
++	EXPECT_EQ(found->desc(), view.desc);
++	// Equal bytes in two orders are two inputs of a model.
++	EXPECT_NE(InferenceDiskCache::key("model", view), InferenceDiskCache::key("model", stored->view()));
++}

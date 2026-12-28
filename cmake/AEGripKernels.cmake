@@ -87,6 +87,8 @@ function(aegrip_add_kernels)
 
     # The adapter embeds the files at configure time; a regenerated file reconfigures.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_kernel_abs}" "${_metal}" "${_metal_json}" "${_cpp_json}" "${_spirv}" "${_spirv_json}" "${_ptx}" "${_cuda_json}" "${_opencl}")
+    # CMake ignores a listed file that does not exist. The glob notices one that is added later.
+    file(GLOB _optional CONFIGURE_DEPENDS "${_spirv}" "${_spirv_json}" "${_ptx}" "${_cuda_json}" "${_opencl}")
     set(AEGRIP_KERNEL_NAME "${_name}")
     set(AEGRIP_KERNEL_ENTRY "${OGK_ENTRY}")
     set(AEGRIP_KERNEL_CPP "${_cpp}")

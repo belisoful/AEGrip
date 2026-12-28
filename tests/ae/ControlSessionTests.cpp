@@ -274,6 +274,31 @@ TEST_F(Session, AChangeOfTheEffectsDataIsNoted)
 	EXPECT_FALSE(params.instanceEdited());
 }
 
+TEST_F(Session, AnEventReportsTheFirstWriteOfAParameterBeforeIt)
+{
+	ASSERT_TRUE(send(ControlAction::Press, kOnHandle).drags);
+	std::vector<ParameterId> reported;
+	double before = 0;
+	ControlAccess lent = access();
+	lent.writes = [&](ParameterId id) {
+		reported.push_back(id);
+		before = radius();
+		return Error::none();
+	};
+	ControlEvent event;
+	event.action = ControlAction::Drag;
+	event.point = {kOnHandle.x + 40, kOnHandle.y};
+	session.handle(event, lent, map);
+	EXPECT_EQ(reported, std::vector<ParameterId>{declared.effect->radius.id});
+	EXPECT_EQ(before, 10);
+	EXPECT_EQ(radius(), 30);
+
+	lent.writes = [](ParameterId) { return Error::make(ErrorCode::Unsupported, "no"); };
+	event.point = {kOnHandle.x + 60, kOnHandle.y};
+	session.handle(event, lent, map);
+	EXPECT_EQ(radius(), 30);
+}
+
 TEST(RowMap, ARowCountsUpFromItsLowerEdge)
 {
 	const RowMap row(120, 40, 200, 80);

@@ -23,7 +23,7 @@ diff --git a/include/aegrip/core/Image.hpp b/include/aegrip/core/Image.hpp
  	std::size_t pixelBytes() const noexcept { return bytesPerComponent(depth) * componentCount(components); }
  	std::size_t minimumRowBytes() const noexcept { return pixelBytes() * static_cast<std::size_t>(bounds.width()); }
  	bool operator==(const ImageDesc&) const = default;
-@@ -98,7 +103,7 @@ struct GpuImage {
+@@ -98,17 +103,24 @@ struct GpuImage {
  	void* handle{nullptr};
  	ImageDesc desc;
  	std::ptrdiff_t rowBytes{0};
@@ -32,7 +32,26 @@ diff --git a/include/aegrip/core/Image.hpp b/include/aegrip/core/Image.hpp
  };
  
  /*! Converts an IEEE 754 half to a float. */
-@@ -119,7 +124,7 @@ std::uint64_t pixelFingerprint(const ImageView& image) noexcept;
+ float halfToFloat(std::uint16_t h) noexcept;
+-/*! Converts a float to an IEEE 754 half, rounding to nearest even. */
++/*! Converts a float to an IEEE 754 half, rounding to nearest even. A NaN stays one. */
+ std::uint16_t floatToHalf(float f) noexcept;
+ 
++/*! A value inside 0 to 1. A NaN gives 0, as it does on a GPU, so one bad pixel stays one pixel in a sum
++    and has a defined result when it is rounded. Introduced in AEGrip 0.1.0. */
++constexpr float clampedToUnit(float value) noexcept
++{
++	return value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f;
++}
++
+ /*! Reads one component as a float in [0, 1] for integer depths. */
+ float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t component) noexcept;
+-/*! Writes one component from a float, clamping and rounding for integer depths. */
++/*! Writes one component from a float. An integer depth takes `clampedToUnit` of it, rounded. */
+ void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component, float value) noexcept;
+ 
+ /*! A number that differs for images that differ in their pixels or their description, up to the
+@@ -119,7 +131,7 @@ std::uint64_t pixelFingerprint(const ImageView& image) noexcept;
  
  /*! Composites `overlay` over `destination` with source-over: FxGrip's
      `fxg_compositeCIImage:opacity:`. Introduced in AEGrip 0.1.0.

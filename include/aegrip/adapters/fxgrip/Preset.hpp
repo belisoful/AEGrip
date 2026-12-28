@@ -13,7 +13,7 @@
 	parameter-ID keys on disk, so a preset travels between FxGrip and AEGrip effects that share
 	the same numeric IDs.
 
-	A preset may also carry keyframes (AEGrip 0.5.0): per parameter, the times and values of its
+	A preset may also carry keyframes (AEGrip 0.1.0): per parameter, the times and values of its
 	keys. A key time counts frames from the effect's start at the frame rate the preset records,
 	so an animated preset applies to an effect at any position in a timeline.
 */

@@ -15,6 +15,8 @@ constexpr ParameterId kRow2 = 3;
 constexpr ParameterId kDecode = 4;
 constexpr ParameterId kEncode = 5;
 constexpr ParameterId kPremultiplied = 6;
+constexpr ParameterId kGamut = 7;
+constexpr ParameterId kBlueFirst = 8;
 
 const KernelBuilds& builds()
 {
@@ -34,7 +36,7 @@ const KernelColorBuild* kernelColorBuild(GpuApi api)
 	return builds().find(api);
 }
 
-KernelValueMap colorConvertValues(const ColorConversion& conversion, bool premultiplied)
+KernelValueMap colorConvertValues(const ColorConversion& conversion, bool premultiplied, bool sourceIsBgra, bool destinationIsBgra)
 {
 	const ColorMatrix& m = conversion.matrix;
 	KernelValueMap values;
@@ -44,6 +46,8 @@ KernelValueMap colorConvertValues(const ColorConversion& conversion, bool premul
 	values[kDecode] = Value(static_cast<int>(conversion.decode));
 	values[kEncode] = Value(static_cast<int>(conversion.encode));
 	values[kPremultiplied] = Value(premultiplied ? 1 : 0);
+	values[kGamut] = Value(m == ColorMatrix::identity() ? 0 : 1);
+	values[kBlueFirst] = Value((sourceIsBgra ? 1 : 0) + (destinationIsBgra ? 2 : 0));
 	return values;
 }
 

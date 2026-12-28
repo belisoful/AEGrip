@@ -14,6 +14,20 @@ Error requireCpu(const RenderFrame& frame)
 	return frame.outputIsGpu() || !frame.output.valid() ? Error::make(ErrorCode::Unsupported, "An inference effect renders CPU frames") : Error::none();
 }
 
+/*! Puts into a snapshot whether the model is ready. The host keeps frames by their snapshot, so one it drew
+    while the model loaded is drawn again. */
+class ModelReadiness final : public Component {
+public:
+	explicit ModelReadiness(const InferencePass& pass) : pass_(pass) {}
+	void buildSnapshot(ImageEffect&, RenderSnapshotBuilder& builder) override
+	{
+		builder.setExtra(std::string(InferencePass::kReadyKey), Bytes{static_cast<std::uint8_t>(pass_.backend()->isReady() ? 1 : 0)});
+	}
+
+private:
+	const InferencePass& pass_;
+};
+
 /*! Ties a clip to the keyed data of its effect. */
 class SavedClip final : public Component {
 public:
@@ -47,10 +61,10 @@ std::string InferencePass::signature(const RenderSnapshot& snapshot, const Infer
 	const RenderInfo& info = snapshot.info();
 	std::string out = aegrip::InferencePass::signature(backend, info.renderScale, parameters);
 	if (info.transition) {
-		out += "|transition=" + std::to_string(*info.transition);
+		out += "|transition=" + exactText(Value(*info.transition));
 	}
 	if (info.sourceTime) {
-		out += "|sourceTime=" + std::to_string(*info.sourceTime);
+		out += "|sourceTime=" + exactText(Value(*info.sourceTime));
 	}
 	return out;
 }
@@ -73,6 +87,11 @@ void InferenceImageEffect::prepare(EffectDescriptor& effect)
 	effect.tiles = false;
 }
 
+void InferenceImageEffect::prepareContext(ContextDescriptor& context)
+{
+	context.add<ModelReadiness>(pass());
+}
+
 Error InferenceImageEffect::filter(RenderFrame& frame, const InputImage& source)
 {
 	if (Error error = requireCpu(frame)) {
@@ -92,6 +111,11 @@ Error InferenceImageEffect::filter(RenderFrame& frame, const InputImage& source)
 void InferenceImageGenerator::prepare(EffectDescriptor& effect)
 {
 	effect.tiles = false;
+}
+
+void InferenceImageGenerator::prepareContext(ContextDescriptor& context)
+{
+	context.add<ModelReadiness>(pass());
 }
 
 Error InferenceImageGenerator::render(RenderFrame& frame)

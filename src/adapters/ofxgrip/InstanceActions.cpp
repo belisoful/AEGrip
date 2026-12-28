@@ -88,6 +88,8 @@ Error InstanceActions::create(ImageEffect& effect, const Binding& binding)
 	if (const Error status = effect.creationStatus()) {
 		effect.host().log().warning("The effect started with a problem: " + status.describe());
 	}
+	// `created` read the values of this command, and a render's differ from the panel's.
+	effect.params().noteValues();
 	return Error::none();
 }
 

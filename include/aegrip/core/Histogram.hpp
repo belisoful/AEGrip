@@ -5,8 +5,8 @@
 	@brief Histogram levels as a value: black and white points in and out, and gamma, per channel.
 
 	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripHistogram`, the value of FxPlug's
-	histogram parameter. OpenFX has no histogram parameter, so a histogram parameter lowers to a
-	Custom parameter holding base64 of `HistogramLevels::encode`.
+	histogram parameter. Adobe has no histogram parameter, so an arbitrary parameter holds the
+	bytes of `HistogramLevels::encode`.
 
 	A channel maps a value in three steps:
 

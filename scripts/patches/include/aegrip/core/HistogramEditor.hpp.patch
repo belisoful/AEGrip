@@ -1,0 +1,12 @@
+diff --git a/include/aegrip/core/HistogramEditor.hpp b/include/aegrip/core/HistogramEditor.hpp
+--- a/include/aegrip/core/HistogramEditor.hpp
++++ b/include/aegrip/core/HistogramEditor.hpp
+@@ -4,7 +4,7 @@
+ 	@file  HistogramEditor.hpp
+ 	@brief An editor for histogram levels: a graph per channel, with markers for its five levels.
+ 
+-	Introduced in AEGrip 0.1.0. FxPlug's hosts draw their own histogram control. OpenFX has none, so
++	Introduced in AEGrip 0.1.0. FxPlug's hosts draw their own histogram control. Adobe's have none, so
+ 	this editor shows a histogram parameter in the plug-in's window.
+ 
+ 	- The row at the top picks the channel.

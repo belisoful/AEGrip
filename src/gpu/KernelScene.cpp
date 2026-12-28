@@ -141,7 +141,8 @@ Error renderSceneKernel(const KernelSceneRequest& request)
 	const std::shared_ptr<ImageBuffer> sprites = spriteTexture(raster.sprites, raster.squeeze);
 	KernelImage spriteImage;
 	spriteImage.connected = true;
-	spriteImage.cpu = sprites->view();
+	// The backends count an image's rows from the top when the frame's rows descend. Row i of this table is row i.
+	spriteImage.cpu = request.rowsAscend ? sprites->view() : mirroredRows(sprites->view());
 	spriteImage.owner = sprites;
 	spriteImage.colorManaged = false;
 

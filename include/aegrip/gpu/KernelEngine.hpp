@@ -51,7 +51,7 @@ struct KernelImage {
 	ImageView cpu;
 	/*! What keeps a scratch image's pixels alive. Null for a host frame. A GPU backend holds
 	    the owner of every image it binds until its encoded work completes. Introduced in
-	    AEGrip 0.5.0. */
+	    AEGrip 0.1.0. */
 	std::shared_ptr<void> owner;
 	/*! False for a parameter's own data, such as a gradient ramp. The engine's colourspace
 	    conversion leaves it as authored, as it leaves color parameters. Introduced in AEGrip

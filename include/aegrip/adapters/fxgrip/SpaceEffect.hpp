@@ -46,6 +46,10 @@ public:
 	/*! Appends the particles of the frame, in world space. The default draws none. */
 	virtual Error buildParticles(const RenderContext& context, const SceneSnapshot& scene, std::vector<ParticleSprite>& out);
 
+	/*! Names the simulation of a frame: what its steps follow from beyond the time, such as a gravity slider.
+	    Another name drops the steps the effect keeps. The default puts every frame in one simulation. */
+	virtual std::string simulationSignature(const RenderSnapshot& snapshot) const;
+
 	/*! Whether the source is drawn as a plane. FxGrip's `rendersSourceLayerPlane`. */
 	bool rendersSourceLayerPlane() const noexcept { return drawsLayer_; }
 	void setRendersSourceLayerPlane(bool draws) noexcept { drawsLayer_ = draws; }

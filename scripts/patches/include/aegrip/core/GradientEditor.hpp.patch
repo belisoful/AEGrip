@@ -1,0 +1,14 @@
+diff --git a/include/aegrip/core/GradientEditor.hpp b/include/aegrip/core/GradientEditor.hpp
+--- a/include/aegrip/core/GradientEditor.hpp
++++ b/include/aegrip/core/GradientEditor.hpp
+@@ -4,8 +4,8 @@
+ 	@file  GradientEditor.hpp
+ 	@brief An editor for a gradient: the ramp, its stops and midpoints, and the selected stop's color.
+ 
+-	Introduced in AEGrip 0.1.0. FxPlug's hosts draw their own gradient control. OpenFX has none, so
+-	this editor shows a gradient parameter in the plug-in's window. The ramp is drawn from
++	Introduced in AEGrip 0.1.0. FxPlug's hosts draw their own gradient control. Adobe's have none, so
++	this editor shows a gradient parameter in its row or in the plug-in's window. The ramp is drawn from
+ 	`GradientData::colorAt`, which a render samples too.
+ 
+ 	- A click on a stop selects it, and a drag moves it. A click elsewhere on the ramp or in the strip

@@ -9,6 +9,7 @@
 */
 #pragma once
 
+#include <aegrip/ae/effect/ClipInfo.hpp>
 #include <aegrip/ae/effect/HostTime.hpp>
 #include <aegrip/ae/effect/InputFrames.hpp>
 #include <aegrip/ae/effect/Instance.hpp>
@@ -16,6 +17,7 @@
 #include <aegrip/ae/host/HostProfile.hpp>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -48,6 +50,8 @@ public:
 	virtual HostTime duration() const = 0;
 	/*! The width of a layer pixel over its height. */
 	virtual double pixelAspect() const { return 1; }
+	/*! The clip the effect is on. */
+	virtual std::optional<ClipInfo> clip() const { return std::nullopt; }
 	/*! Shows a text to the user after the command. A later text replaces it. */
 	virtual void showMessage(std::string text) = 0;
 	/*! Lends a frame of the effect's input at a layer time. */
@@ -95,6 +99,8 @@ public:
 	Point2D layerSize() const { return host_.layerSize(); }
 	/*! The width of a layer pixel over its height. */
 	double pixelAspect() const { return host_.pixelAspect(); }
+	/*! The clip of the sequence the effect is on. Nothing in a host without clips. */
+	std::optional<ClipInfo> clip() const { return host_.clip(); }
 	const ParamTable& table() const noexcept { return params_; }
 
 protected:

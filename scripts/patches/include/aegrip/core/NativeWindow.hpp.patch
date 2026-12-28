@@ -1,0 +1,13 @@
+diff --git a/include/aegrip/core/NativeWindow.hpp b/include/aegrip/core/NativeWindow.hpp
+--- a/include/aegrip/core/NativeWindow.hpp
++++ b/include/aegrip/core/NativeWindow.hpp
+@@ -4,8 +4,7 @@
+ 	@file  NativeWindow.hpp
+ 	@brief A window the plug-in opens inside the host's process.
+ 
+-	Introduced in AEGrip 0.1.0. OpenFX gives a plug-in no window and no inspector view, so a
+-	plug-in opens its own:
++	Introduced in AEGrip 0.1.0. Adobe's hosts give an effect no window, so it opens its own:
+ 
+ 	- macOS: a floating `NSPanel`, from the Mac platform module. It stays above the host's main
+ 	  window, and the host keeps the keyboard until a control in the panel needs it.

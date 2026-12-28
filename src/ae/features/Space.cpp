@@ -118,10 +118,9 @@ SceneSource Space::sourceOf(PreRender& pre) const
 	source.read = [this, &pre](const std::string& name, Time time, Value& out) {
 		const ParameterId id = ids_.find(name)->second;
 		const RenderInfo& info = pre.info();
-		const Time beside = time - info.time.frames(info.frameRate);
 		// The frame before and after, counted from the exact time of this one.
-		const HostTime at(info.time.value() * info.frameRate.num + static_cast<std::int64_t>(beside) * info.frameRate.den * info.time.scale(), info.time.scale() * info.frameRate.num);
-		out = beside == 0 ? pre.valueOf(id).value : pre.valueAt(id, at).value;
+		const std::int64_t beside = std::llround(time - info.time.frames(info.frameRate));
+		out = beside == 0 ? pre.valueOf(id).value : pre.valueAt(id, framesFrom(info.time, info.frameRate, beside)).value;
 		if (name.ends_with("Kind")) {
 			// Adobe counts the entries of a menu from 1.
 			out = Value(out.toInt() - 1);
@@ -172,6 +171,7 @@ Error Space::render(const RenderFrame& frame, std::optional<LayerRequest> source
 	space.drawsLayer = options_.drawsLayer;
 	space.window = frame.area().toRectI(info.layerHeight);
 	space.seconds = info.time.seconds();
+	space.simulation = options_.simulation ? options_.simulation(frame.snapshot()) : std::string();
 	space.threading = alpha.threading;
 	space.abort = alpha.abort;
 	const auto covers = [&](KernelImage& image, const PixelRect& whole) { (image.isGpu() ? image.gpu.desc : image.cpu.desc).regionOfDefinition = whole.toRectI(info.layerHeight); };

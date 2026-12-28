@@ -100,6 +100,11 @@ Error EffectDeclaration::paramChanged(ParamChange& change) const
 	return failed ? failed : effect_->paramChanged(change);
 }
 
+Error EffectDeclaration::controlWrites(ParameterId id, ParamWriter& params) const
+{
+	return eachFeature([&](const EffectFeature& feature) { return feature.controlWrites(id, params); });
+}
+
 Error EffectDeclaration::updateParamsUI(ParamAppearance& params, const Instance& instance) const
 {
 	const Error failed = effect_->updateParamsUI(params, instance);

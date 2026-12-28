@@ -476,13 +476,9 @@ void ParamSet::showControls() const
 		// The end of a topic follows its start.
 		const std::size_t parts = param.type == aegrip::ParamType::TopicStart ? 1 : param.ids.size();
 		for (std::size_t part = 0; part < parts; ++part) {
-			if (change.secret) {
-				note(panel.hide(param.ids[part], *change.secret));
-			}
-			// Adobe declares every parameter enabled.
-			if (change.enabled || !param.declared->enabled) {
-				note(panel.enable(param.ids[part], change.enabled.value_or(false)));
-			}
+			// Every row is written, because the panel can still show what an earlier object of this effect set.
+			note(panel.hide(param.ids[part], change.secret.value_or(param.declared->secret)));
+			note(panel.enable(param.ids[part], change.enabled.value_or(param.declared->enabled)));
 		}
 		if (change.label && parts == 1) {
 			note(panel.rename(param.ids[0], adapters::nativeName(*change.label)));

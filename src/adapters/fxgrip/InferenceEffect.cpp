@@ -2,6 +2,8 @@
 // Copyright © 2026 Belisoful
 #include <aegrip/adapters/fxgrip/InferenceEffect.hpp>
 
+#include <aegrip/ae/effect/Priority.hpp>
+
 #include <utility>
 
 AEGRIP_FXGRIP_NAMESPACE_BEGIN
@@ -16,6 +18,14 @@ ImageView sourcePixels(const RenderContext& context)
 }
 
 }  // namespace
+
+InferenceEffect::InferenceEffect()
+: atSnapshot_(bus().subscribe(EventId::BuildSnapshot, kPriorityLast, [this](Event& event) {
+	// The host keeps frames by their snapshot, so one it drew while the model loaded is drawn again.
+	static_cast<SnapshotEvent&>(event).builder.setExtra(std::string(InferencePass::kReadyKey), Bytes{static_cast<std::uint8_t>(inferenceBackend()->isReady() ? 1 : 0)});
+}))
+{
+}
 
 std::shared_ptr<InferenceBackend> InferenceEffect::inferenceBackend() const
 {

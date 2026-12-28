@@ -34,7 +34,19 @@ diff --git a/src/gpu/MetalKernelBackend.cpp b/src/gpu/MetalKernelBackend.cpp
  	if (Error e = context.newTexture(width, height, format, shaderWrite, out)) {
  		return e;
  	}
-@@ -93,6 +109,7 @@ Error MetalKernelBackend::makeScratch(const KernelImage& like, const RectI& boun
+@@ -60,6 +76,11 @@ bool MetalKernelBackend::available() const noexcept
+ 	return metal::MetalContext::available();
+ }
+ 
++void MetalKernelBackend::releaseDeviceState()
++{
++	metal::MetalContext::releaseAll();
++}
++
+ void MetalKernelBackend::registerWithEngine()
+ {
+ 	static std::once_flag once;
+@@ -93,6 +114,7 @@ Error MetalKernelBackend::makeScratch(const KernelImage& like, const RectI& boun
  	out.gpu.desc.regionOfDefinition = bounds;
  	out.gpu.desc.depth = BitDepth::Float;
  	out.gpu.desc.components = Components::RGBA;
@@ -42,7 +54,7 @@ diff --git a/src/gpu/MetalKernelBackend.cpp b/src/gpu/MetalKernelBackend.cpp
  	out.gpu.rowBytes = static_cast<std::ptrdiff_t>(rowBytes);
  	out.owner = std::make_shared<metal::MetalBuffer>(std::move(buffer));
  	return Error::none();
-@@ -100,7 +117,7 @@ Error MetalKernelBackend::makeScratch(const KernelImage& like, const RectI& boun
+@@ -100,7 +122,7 @@ Error MetalKernelBackend::makeScratch(const KernelImage& like, const RectI& boun
  
  Error MetalKernelBackend::uploadImage(const KernelImage& like, const ImageView& pixels, KernelImage& out)
  {
@@ -51,7 +63,16 @@ diff --git a/src/gpu/MetalKernelBackend.cpp b/src/gpu/MetalKernelBackend.cpp
  		return Error::make(ErrorCode::InvalidParameter, "A Metal upload needs a 32-bit float RGBA image");
  	}
  	if (Error e = makeScratch(like, pixels.desc.bounds, out)) {
-@@ -229,10 +246,13 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
+@@ -188,7 +210,7 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
+ 		if (image != nullptr && image->connected && image->isGpu() && image->gpu.handle != nullptr) {
+ 			GpuImage frame = image->gpu;
+ 			if (frame.needsIntermediateCopy) {
+-				// Q-RESOLVE-031: on the Fusion page the host's buffers are not read in place.
++				// Such a host's buffers are not read in place.
+ 				const std::size_t bytes = static_cast<std::size_t>(frame.rowBytes) * static_cast<std::size_t>(frame.desc.bounds.height());
+ 				metal::MetalBuffer scratch = context->scratch(bytes);
+ 				if (!scratch.valid()) {
+@@ -229,10 +251,13 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
  			return e;
  		}
  	} else {
@@ -66,7 +87,7 @@ diff --git a/src/gpu/MetalKernelBackend.cpp b/src/gpu/MetalKernelBackend.cpp
  		if (Error e = context->newTexture(static_cast<unsigned>(window.width()), static_cast<unsigned>(window.height()), format, true, target)) {
  			return e;
  		}
-@@ -263,12 +283,13 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
+@@ -263,12 +288,13 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
  	}
  	if (!direct) {
  		const std::size_t pixelBytes = metal::metalPixelBytes(target.format());

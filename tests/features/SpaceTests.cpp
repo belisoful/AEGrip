@@ -14,7 +14,10 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <thread>
 
@@ -212,6 +215,24 @@ TEST(CompositionScene, ALightKeepsItsPlaceItsDirectionAndItsCone)
 	EXPECT_EQ(sceneLight(light, {100, 50}, 100).kind, LightKind::Ambient);
 }
 
+TEST(CompositionScene, FramesBesideATimeAreExactInLongClips)
+{
+	// Premiere Pro's ticks at 29.97, up to a day.
+	constexpr std::int64_t kTicks = 254016000000;
+	const Rational rate{30000, 1001};
+	const std::int64_t perFrame = kTicks / 30000 * 1001;
+	for (const std::int64_t frame : {0, 1, 36300, 108000, 2592000}) {
+		const HostTime at(perFrame * frame, kTicks);
+		EXPECT_EQ(framesFrom(at, rate, 1), HostTime(perFrame * (frame + 1), kTicks)) << frame;
+		EXPECT_EQ(framesFrom(at, rate, -1), HostTime(perFrame * (frame - 1), kTicks)) << frame;
+		EXPECT_EQ(framesFrom(at, rate, 0), at) << frame;
+	}
+	EXPECT_EQ(framesFrom(HostTime(1, 24), {25, 1}, 1), HostTime(49, 600)) << "a scale that holds neither";
+	EXPECT_EQ(framesFrom(HostTime(5, 24), {0, 1}, 1), HostTime(5, 24));
+	const HostTime rounded = framesFrom(HostTime(7, 4'611'686'018'427'387'847), {30000, 1001}, 1);
+	EXPECT_NEAR(rounded.seconds(), 1001.0 / 30000, 1e-9) << "no common scale fits";
+}
+
 // ---- the stage --------------------------------------------------------------------------------------------
 
 TEST(SpaceStage, ALayerThatIsLargerThanTheFrameStaysInPlace)
@@ -272,8 +293,8 @@ TEST(SimulationBake, SavesStepsAndTheSignatureAndReadsThemBack)
 	EXPECT_FALSE(bake.loadedFromDocument());
 	EXPECT_FALSE(bake.unsaved(frames).has_value());
 	bake.store().invalidateIfSignatureChanged("g=9.8");
-	bake.store().setTransforms(0, body(0));
-	bake.store().setTransforms(3, body(3));
+	bake.store().setTransforms(0, body(0), "g=9.8");
+	bake.store().setTransforms(3, body(3), "g=9.8");
 	EXPECT_EQ(bake.steps(), (std::vector<long>{0, 3}));
 	const std::optional<Bytes> saved = bake.unsaved(frames);
 	ASSERT_TRUE(saved.has_value());
@@ -282,12 +303,80 @@ TEST(SimulationBake, SavesStepsAndTheSignatureAndReadsThemBack)
 	SimulationBake opened;
 	opened.load(frames, &*saved);
 	EXPECT_TRUE(opened.loadedFromDocument());
-	EXPECT_EQ(opened.store().transformsAt(3), body(3));
+	EXPECT_EQ(opened.store().transformsAt(3, "g=9.8"), body(3));
 	EXPECT_FALSE(opened.unsaved(frames).has_value());
 	opened.store().invalidateIfSignatureChanged("g=9.8");
 	EXPECT_EQ(opened.steps().size(), 2u);
 	opened.store().invalidateIfSignatureChanged("g=1.6");
 	EXPECT_TRUE(opened.steps().empty());
+}
+
+TEST(SimulationBake, AChangeLeavesTheSavedStepsOfADuplicate)
+{
+	const StoredFrames frames = storage();
+	// Enough bodies for a step to go to a file of its own.
+	const auto bodies = [](float y) {
+		BodyTransforms out;
+		for (int i = 0; i < 1000; ++i) {
+			out["body " + std::to_string(i)] = Float4x4::translation({0, y, 0});
+		}
+		return out;
+	};
+	SimulationBake first;
+	first.store().invalidateIfSignatureChanged("g=9.8");
+	for (int step = 0; step < 3; ++step) {
+		first.store().setTransforms(step, bodies(static_cast<float>(-step)), "g=9.8");
+	}
+	const Bytes saved = *first.unsaved(frames);
+	const auto hasStep = [&](SimulationBake& bake) { return bake.store().transformsAt(2, "g=9.8") == bodies(-2); };
+	SimulationBake original;
+	SimulationBake duplicate;
+	original.load(frames, &saved);
+	duplicate.load(frames, &saved);
+	ASSERT_TRUE(hasStep(original));
+	duplicate.store().invalidateIfSignatureChanged("g=1.6");
+	EXPECT_TRUE(hasStep(original));
+	duplicate.store().invalidate();
+	SimulationBake reopened;
+	reopened.load(frames, &saved);
+	EXPECT_TRUE(hasStep(reopened)) << "the project names the files";
+	EXPECT_TRUE(duplicate.unsaved(frames).has_value()) << "the removal is saved";
+}
+
+TEST(SimulationBake, StepsTheHostDidNotTakeAreGivenAgain)
+{
+	const StoredFrames frames = storage();
+	SimulationBake bake;
+	bake.store().setTransforms(3, body(3), "g=9.8");
+	ASSERT_TRUE(bake.unsaved(frames).has_value());
+	bake.notSaved();
+	const std::optional<Bytes> again = bake.unsaved(frames);
+	ASSERT_TRUE(again.has_value());
+	SimulationBake opened;
+	opened.load(frames, &*again);
+	EXPECT_EQ(opened.store().transformsAt(3, "g=9.8"), body(3));
+}
+
+TEST(StoredFrames, RemovesOnlyItsOldFiles)
+{
+	const StoredFrames frames = storage();
+	const auto stored = [&] {
+		FrameData data = frames.make();
+		data.set(1, Bytes(FrameData::kDefaultSpillThreshold + 1));
+		(void)StoredFrames::encode(data);
+		return data.spillFileFor(1);
+	};
+	const std::filesystem::path old = stored();
+	const std::filesystem::path recent = stored();
+	const std::filesystem::path other = old.parent_path() / "other.txt";
+	std::ofstream(other) << "kept";
+	for (const std::filesystem::path& each : {old, other}) {
+		std::filesystem::last_write_time(each, std::filesystem::file_time_type::clock::now() - std::chrono::hours(48));
+	}
+	frames.removeOlderThan(std::chrono::hours(24));
+	EXPECT_FALSE(std::filesystem::exists(old));
+	EXPECT_TRUE(std::filesystem::exists(recent));
+	EXPECT_TRUE(std::filesystem::exists(other));
 }
 
 TEST(SimulationBake, BytesThatDoNotReadStandForNone)
@@ -307,7 +396,7 @@ TEST(SimulationBake, SavesWhileRenderThreadsAddSteps)
 	for (int t = 0; t < 3; ++t) {
 		renders.emplace_back([&bake, t] {
 			for (long step = 0; step < 40; ++step) {
-				bake.store().setTransforms(step * 3 + t, body(static_cast<float>(step)));
+				bake.store().setTransforms(step * 3 + t, body(static_cast<float>(step)), "");
 			}
 		});
 	}

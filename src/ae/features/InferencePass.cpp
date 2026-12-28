@@ -3,6 +3,8 @@
 #include <aegrip/ae/features/InferencePass.hpp>
 
 #include <aegrip/ae/host/SystemServices.hpp>
+#include <aegrip/core/Codec.hpp>
+#include <aegrip/core/Digest.hpp>
 
 #include <cmath>
 #include <utility>
@@ -75,12 +77,20 @@ std::shared_ptr<InferenceDiskCache> InferencePass::diskTier(PathService& paths)
 	return disk_;
 }
 
+std::string InferencePass::exactText(const Value& value)
+{
+	Bytes bytes;
+	ByteWriter writer(bytes);
+	writeValue(writer, value);
+	return hexDigest(sha256(bytes));
+}
+
 std::string InferencePass::signature(const InferenceBackend& backend, Point2D renderScale, const std::map<std::string, Value>& parameters)
 {
 	std::string out = backend.identifier();
-	out += "|" + std::to_string(renderScale.x) + "x" + std::to_string(renderScale.y);
+	out += "|" + exactText(Value(renderScale.x)) + "x" + exactText(Value(renderScale.y));
 	for (const auto& [key, value] : parameters) {
-		out += "|" + key + "=" + value.toString();
+		out += "|" + key + "=" + exactText(value);
 	}
 	return out;
 }
@@ -90,7 +100,7 @@ std::string InferencePass::inputsSignature(const std::map<std::string, Inference
 	std::string out;
 	for (const auto& [key, item] : inputs) {
 		out += "|in:" + key + "=";
-		out += item.isImage() ? "#" + InferenceDiskCache::key({}, item.image->view()) : item.value.toString();
+		out += item.isImage() ? "#" + InferenceDiskCache::key({}, item.image->view()) : exactText(item.value);
 	}
 	return out;
 }
@@ -152,7 +162,7 @@ Error InferencePass::render(const Target& target, Run run, LogService& log, Path
 			key.desc = target.output.desc;
 			key.desc.bounds = target.frame();
 		}
-		diskKey = InferenceDiskCache::key(run.signature, key);
+		diskKey = InferenceDiskCache::key(run.source.valid() ? run.signature : run.signature + "|at=" + std::to_string(number), key);
 		if (const InferenceImage stored = disk->find(diskKey)) {
 			cache_.store(number, run.signature, stored, source);
 			return write(stored->view(), target);

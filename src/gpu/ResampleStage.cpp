@@ -58,9 +58,7 @@ int resampleGrid(const ResampleStage& stage, const RectI& window) noexcept
 
 bool resampleStageRunsOn(GpuApi api) noexcept
 {
-	const KernelBackend* backend = KernelEngine::shared().backend(api);
-	const KernelBuild* build = resampleBuild(api);
-	return backend != nullptr && backend->available() && build != nullptr && backend->accepts(*build->implementation);
+	return resampleBuild(api) != nullptr;
 }
 
 Error runResampleStage(const ResampleStage& stage)

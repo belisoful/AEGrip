@@ -1,0 +1,50 @@
+diff --git a/include/aegrip/adapters/fxgrip/Telemetry.hpp b/include/aegrip/adapters/fxgrip/Telemetry.hpp
+--- a/include/aegrip/adapters/fxgrip/Telemetry.hpp
++++ b/include/aegrip/adapters/fxgrip/Telemetry.hpp
+@@ -61,6 +61,18 @@ struct TelemetryEvent {
+ 	const Event& event;
+ };
+ 
++/*! When each event was last seen. The adapter makes an extension for each command, and they share one
++    latch. Safe on any thread. Introduced in AEGrip 0.1.0. */
++class TelemetryLatch {
++public:
++	/*! Notes an event at a time in seconds. Whether the last one with the key is at least `interval` ago. */
++	bool opens(const std::string& key, double now, double interval);
++
++private:
++	std::mutex mutex_;
++	std::map<std::string, double> lastSeen_;
++};
++
+ /*! The extension. Introduced in AEGrip 0.1.0. */
+ class TelemetryExtension final : public Extension {
+ public:
+@@ -107,6 +119,8 @@ public:
+ 	/*! The idle window, in seconds. Zero or less logs every accepted event. The default is 0.5. */
+ 	double latchInterval() const;
+ 	void setLatchInterval(double seconds);
++	/*! Shares a latch with other extensions. `owner` keeps the events of one applied effect apart. */
++	void shareLatch(std::shared_ptr<TelemetryLatch> latch, std::string owner);
+ 
+ 	/*! Runs an event through the rules and the latch, and sends it when both pass. Returns true
+ 	    when the event was sent. `handle` calls it for every event the bus posts. */
+@@ -116,8 +130,6 @@ public:
+ 	static bool matchesPattern(std::string_view pattern, std::string_view name) noexcept;
+ 
+ private:
+-	bool latchOpens(const std::string& key);
+-
+ 	std::string measurementId_;
+ 	std::shared_ptr<TelemetrySink> sink_;
+ 	Clock clock_;
+@@ -127,7 +139,8 @@ private:
+ 	std::vector<CaptureRule> rules_;
+ 	RuleId nextRule_{1};
+ 	double latchInterval_{0.5};
+-	std::map<std::string, double> lastSeen_;
++	std::shared_ptr<TelemetryLatch> latch_{std::make_shared<TelemetryLatch>()};
++	std::string owner_;
+ };
+ 
+ AEGRIP_FXGRIP_NAMESPACE_END

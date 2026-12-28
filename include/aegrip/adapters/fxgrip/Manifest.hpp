@@ -70,7 +70,7 @@ struct ParameterSpec {
 
 	Value defaultValue;
 	/*! `defaultValue` is a point in fractions of the project, as FxGrip states one. Introduced in
-	    AEGrip 0.5.0. */
+	    AEGrip 0.1.0. */
 	bool fractionalDefault{false};
 	Value resetValue;                      /*!< The value a reset restores; empty means the default. */
 	std::vector<double> minimum;           /*!< Per-dimension hard minimum; empty means unbounded. */
@@ -94,7 +94,7 @@ struct ParameterSpec {
 	std::string selector;                  /*!< The name of a button's click action, or of another parameter's change action. */
 	/*! An RGB parameter's alpha source: a Float or Percent parameter, read at the same time into the
 	    render snapshot's RGBA value. FxGrip's `FxGripRGBParameter.alphaParameter`. Introduced in
-	    AEGrip 0.5.0. */
+	    AEGrip 0.1.0. */
 	ParameterId alphaParameter{kParameterIdNone};
 	/*! An RGB parameter's alpha when no source is bound. FxGrip's `FxGripRGBParameter.alpha`.
 	    Introduced in AEGrip 0.1.0. */
@@ -148,7 +148,7 @@ struct ParameterSpec {
 	static ParameterSpec gradientParam(ParameterId id, std::string key, std::string label, std::string defaultText = {});
 	/*! A set of curves, one for each channel. The value is base64 of `CurveSet::encode`. Empty text
 	    reads as every channel neutral. A kernel binds it as a texture (`curveSetImage`). Introduced
-	    in AEGrip 0.5.0. */
+	    in AEGrip 0.1.0. */
 	static ParameterSpec curvesParam(ParameterId id, std::string key, std::string label, std::vector<CurveChannel> channels, std::string defaultText = {});
 	/*! Histogram levels. The value is base64 of `HistogramLevels::encode`. Empty text reads as
 	    levels that change nothing. Introduced in AEGrip 0.1.0. */

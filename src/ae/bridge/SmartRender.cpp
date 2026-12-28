@@ -7,6 +7,7 @@
 #include "Params.hpp"
 #include "SequenceData.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -18,6 +19,17 @@ namespace bridge {
 namespace {
 
 using SharedSnapshot = std::shared_ptr<const RenderSnapshot>;
+
+/*! The longest side of a frame on the GPU, in pixels. Metal and CUDA make no larger texture, and a layer
+    in After Effects can have 30000. */
+constexpr int kLongestGpuSide = 16384;
+
+/*! Whether every frame of a render fits the GPU. */
+bool fitsGpu(const RenderSnapshot& snapshot) noexcept
+{
+	const auto fits = [](const PixelRect& area) { return area.width() <= kLongestGpuSide && area.height() <= kLongestGpuSide; };
+	return fits(snapshot.result()) && std::all_of(snapshot.layers().begin(), snapshot.layers().end(), [&](const LayerCheckout& layer) { return fits(layer.extent.available); });
+}
 
 PixelRect fromHost(const PF_LRect& rect) noexcept
 {
@@ -65,11 +77,14 @@ public:
 	Result<PathData> readPath(const ParamSpec&, int index, HostTime time) override { return checkedOutPath(call_.in, index, time); }
 	Result<LayerExtent> checkOut(const LayerCheckout& request, int index) override
 	{
-		// The field and the reserved words come from the host's own request.
+		// The field, the reserved words, and a later effect's need for the color under zero alpha come from
+		// the host's own request.
 		PF_RenderRequest wanted = extra_.input->output_request;
 		wanted.rect = toHost(request.area);
 		wanted.channel_mask = PF_ChannelMask_ARGB;
-		wanted.preserve_rgb_of_zero_alpha = call_.declaration.descriptor().readsTransparentPixels ? TRUE : FALSE;
+		if (call_.declaration.descriptor().readsTransparentPixels) {
+			wanted.preserve_rgb_of_zero_alpha = TRUE;
+		}
 		const TimeArguments at = timeArguments(call_.in, request.time);
 		PF_CheckoutResult answer{};
 		if (Error error = hostError(extra_.cb->checkout_layer(call_.in.effect_ref, index, request.request.number, &wanted, at.time, at.step, at.scale, &answer), "checkout_layer")) {
@@ -205,7 +220,7 @@ Error smartPreRender(const RenderCall& call, PF_PreRenderExtra& extra)
 	output.max_result_rect = toHost(snapshot.value()->largestResult());
 	output.solid = FALSE;
 	// Without this flag the host asks again for a render on the CPU.
-	output.flags = gpu ? PF_RenderOutputFlag_GPU_RENDER_POSSIBLE : 0;
+	output.flags = gpu && fitsGpu(*snapshot.value()) ? PF_RenderOutputFlag_GPU_RENDER_POSSIBLE : 0;
 	output.pre_render_data = new SharedSnapshot(std::move(snapshot.value()));
 	output.delete_pre_render_data_func = &deleteSnapshot;
 	return Error::none();

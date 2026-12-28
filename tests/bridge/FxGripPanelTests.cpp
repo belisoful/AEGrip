@@ -288,3 +288,59 @@ TEST_F(FxGripPanel, ALiveImageIsOneFeedForEveryObjectOfAnAppliedEffect)
 	EXPECT_NE(feeds[0], feeds[2]);
 	EXPECT_EQ(feeds[0]->feed()->slotCount(), 2u) << "one for each label";
 }
+
+namespace {
+
+/*! Writes 8 to the gain wherever it is dragged. */
+class Grab final : public aegrip::OverlayPart {
+public:
+	explicit Grab(aegrip::OverlayParameters& values) : aegrip::OverlayPart(1), values_(values) {}
+	bool hitTest(const Point2D&, const aegrip::OverlayGeometry&) override { return true; }
+	bool drag(const Point2D&, const Point2D&, aegrip::OverlayModifiers, const aegrip::OverlayGeometry&) override { return values_.setNumber(kGain, 0, 8); }
+	void draw(aegrip::DrawKit&, bool, const aegrip::OverlayGeometry&) override {}
+private:
+	aegrip::OverlayParameters& values_;
+};
+
+}  // namespace
+
+TEST_F(FxGripPanel, AHandleDraggedInAnOldProjectKeepsTheUsersValue)
+{
+	const auto declare = [] {
+		script.manifest = empty();
+		script.manifest.parameters = {ParameterSpec::floatParam(kGain, "gain", "Gain", 1, 0, 10)};
+	};
+	declare();
+	Options options;
+	ASSERT_EQ(load(options), PF_Err_NONE) << plugin->message;
+	Project project;
+	{
+		AppliedEffect effect(*plugin, layer());
+		ASSERT_EQ(effect.change(index(kGain), [](PF_ParamDef& value) { value.u.fs_d.value = 4; }), PF_Err_NONE);
+		project = effect.project();
+	}
+	declare();
+	script.manifest.schemaVersion = 2;
+	script.manifest.properties["overlay"] = Value(true);
+	script.migrate = [](Effect& effect, unsigned, unsigned, Version) {
+		Value at;
+		EXPECT_FALSE(effect.services().parameters().getCurrent(kGain, at));
+		return effect.services().parameters().setCurrent(kGain, Value(at.toDouble() / 2));
+	};
+	script.overlay = [](aegrip::OverlayParameters& parameters) {
+		auto control = std::make_unique<aegrip::OverlayControl>(parameters);
+		control->addPart(std::make_unique<Grab>(parameters));
+		return control;
+	};
+	ASSERT_EQ(load(options), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer(), project);
+	Panel panel(effect);
+	panel.draw();
+	ASSERT_TRUE(panel.click(panel.fromLayer({20, 15})).drags);
+	panel.drag(panel.fromLayer({30, 5}));
+	panel.drag(panel.fromLayer({30, 5}), true);
+	ASSERT_EQ(def(effect, kGain).u.fs_d.value, 8);
+	const Rendered frame = effect.render();
+	ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
+	EXPECT_EQ(seen.back().number(kGain), 8) << "what the panel shows";
+}

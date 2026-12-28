@@ -6,7 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
+#include <vector>
 
 using namespace aegrip;
 
@@ -95,6 +97,43 @@ TEST(SceneKitEngine, TheDefaultCameraReproducesTheSourceLayer)
 	}
 }
 
+TEST(SceneKitEngine, EveryChannelOrderGivesTheSamePicture)
+{
+	std::unique_ptr<SceneEngine> engine = makeSceneKitEngine();
+	if (!hasDevice(*engine)) {
+		GTEST_SKIP() << "No Metal device";
+	}
+	const auto picture = [&engine](ChannelOrder order) {
+		ImageDesc desc;
+		desc.bounds = {0, 0, 16, 16};
+		desc.regionOfDefinition = desc.bounds;
+		desc.depth = BitDepth::Float;
+		desc.channelOrder = order;
+		ImageBuffer source(desc);
+		ImageBuffer out(desc);
+		constexpr std::array<float, 4> kColor{0.8f, 0.4f, 0.1f, 0.9f};
+		std::vector<float> channels;
+		for (int y = 0; y < 16; ++y) {
+			for (int x = 0; x < 16; ++x) {
+				for (std::size_t c = 0; c < 4; ++c) {
+					writeComponent(source.view().pixel(x, y), desc.depth, desc.componentOf(c), kColor[c]);
+				}
+			}
+		}
+		EXPECT_TRUE(engine->render({defaultScene(), source.view(), true, {{{0.3f, 0, 0.2f}, 0.4f, 0, {0.1f, 0.6f, 1, 1}}}, out.view()}).ok());
+		for (int x = 0; x < 16; ++x) {
+			for (std::size_t c = 0; c < 4; ++c) {
+				channels.push_back(readComponent(out.view().pixel(x, 8), desc.depth, desc.componentOf(c)));
+			}
+		}
+		return channels;
+	};
+	const std::vector<float> expected = picture(ChannelOrder::RGBA);
+	EXPECT_NEAR(expected[0], 0.8, 0.01) << "the layer's red at the left edge";
+	EXPECT_EQ(picture(ChannelOrder::ARGB), expected);
+	EXPECT_EQ(picture(ChannelOrder::BGRA), expected);
+}
+
 TEST(SceneKitEngine, MatchesTheReferenceForATurnedLayerAndParticles)
 {
 	std::unique_ptr<SceneEngine> engine = makeSceneKitEngine();
@@ -150,6 +189,18 @@ TEST(SceneKitEngine, TheContentHookReceivesTheSceneAndTheCamera)
 	blind.camera.focalLength = 0;
 	EXPECT_EQ(engine->render({blind, {}, true, {}, out.view()}).code(), ErrorCode::Value);
 	EXPECT_EQ(calls, 1);
+}
+
+TEST(SceneKitEngine, AFrameWiderThanATextureGivesAnError)
+{
+	const std::unique_ptr<SceneEngine> engine = makeSceneKitEngine();
+	if (!hasDevice(*engine)) {
+		GTEST_SKIP() << "No Metal device";
+	}
+	const ImageBuffer wide = makeImage(17000, 1);
+	const ImageBuffer small = makeImage(16, 9);
+	EXPECT_EQ(engine->render({defaultScene(), {}, true, {}, wide.view()}).code(), ErrorCode::Unsupported);
+	EXPECT_EQ(engine->render({defaultScene(), wide.view(), true, {}, small.view()}).code(), ErrorCode::Unsupported);
 }
 
 #else

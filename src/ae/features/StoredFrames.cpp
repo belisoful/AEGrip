@@ -49,6 +49,22 @@ FrameData StoredFrames::make() const
 	return data;
 }
 
+void StoredFrames::removeOlderThan(std::chrono::hours age) const
+{
+	namespace fs = std::filesystem;
+	const fs::path folder = make().spillDirectory();
+	const std::string extension = FrameData().spillFileFor(0).extension().string();
+	const auto oldest = fs::file_time_type::clock::now() - age;
+	std::error_code error;
+	for (fs::directory_iterator each(folder, error), end; !error && each != end; each.increment(error)) {
+		std::error_code unread;
+		const auto written = fs::last_write_time(each->path(), unread);
+		if (!unread && written < oldest && each->path().extension() == extension) {
+			fs::remove(each->path(), unread);
+		}
+	}
+}
+
 FrameData StoredFrames::copy(const FrameData& from) const
 {
 	FrameData data = make();

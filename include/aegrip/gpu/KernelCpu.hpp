@@ -47,7 +47,7 @@ struct EmbeddedKernel {
 	const unsigned char* cudaLayout;
 	std::size_t cudaLayoutLength;
 	/*! The OpenCL C an author wrote beside the Slang source, for the OpenCL backend. Introduced in
-	    AEGrip 0.5.0; the length is 0 when the kernel has none. */
+	    AEGrip 0.1.0; the length is 0 when the kernel has none. */
 	const unsigned char* openCLSource;
 	std::size_t openCLLength;
 };

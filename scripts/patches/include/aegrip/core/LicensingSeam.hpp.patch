@@ -1,0 +1,25 @@
+diff --git a/include/aegrip/core/LicensingSeam.hpp b/include/aegrip/core/LicensingSeam.hpp
+--- a/include/aegrip/core/LicensingSeam.hpp
++++ b/include/aegrip/core/LicensingSeam.hpp
+@@ -7,8 +7,7 @@
+ 
+ 	This is FxGrip's `FxGripLicensingProvider` and `FxGripLicenseEntitlement` in C++. It knows no
+ 	manifest, no extension, and no store, so a store provider includes only this and the other
+-	tools. Providers register by name. Introduced in AEGrip 0.1.0 as a header of its own; the
+-	types date from 0.4.0.
++	tools. Providers register by name. Introduced in AEGrip 0.1.0 as a header of its own.
+ */
+ #pragma once
+ 
+@@ -190,8 +189,9 @@ public:
+ 	static void addBuiltIns(void (*registerAll)());
+ };
+ 
+-/*! Parses an ISO 8601 date or date-time (`2026-10-11`, `2026-10-11T12:00:00Z`) into Unix
+-    seconds. Returns false for anything else. */
++/*! Parses an ISO 8601 date or date-time (`2026-10-11`, `2026-10-11T12:00:00Z`,
++    `2026-10-11T14:00:00+02:00`) into Unix seconds. A time without a zone is in UTC, and a fraction
++    of a second is dropped. Returns false for anything else. */
+ bool parseIso8601(std::string_view text, std::int64_t& out) noexcept;
+ /*! Renders Unix seconds as an ISO 8601 date-time in UTC. */
+ std::string formatIso8601(std::int64_t seconds);

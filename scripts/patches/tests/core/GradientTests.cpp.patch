@@ -1,7 +1,7 @@
 diff --git a/tests/core/GradientTests.cpp b/tests/core/GradientTests.cpp
 --- a/tests/core/GradientTests.cpp
 +++ b/tests/core/GradientTests.cpp
-@@ -2,7 +2,6 @@
+@@ -2,10 +2,11 @@
  // Copyright © 2026 Belisoful
  #include <aegrip/core/Gradient.hpp>
  
@@ -9,17 +9,26 @@ diff --git a/tests/core/GradientTests.cpp b/tests/core/GradientTests.cpp
  
  #include <gtest/gtest.h>
  
-@@ -86,13 +85,3 @@ TEST(Gradient, RoundTripsThroughTheCodecAndText)
- 	EXPECT_TRUE(decoded.empty());
++#include <vector>
++
+ using namespace aegrip;
+ 
+ namespace {
+@@ -87,12 +88,10 @@ TEST(Gradient, RoundTripsThroughTheCodecAndText)
  	EXPECT_FALSE(GradientData::fromText("not base64!", decoded).ok());
  }
--
+ 
 -TEST(Gradient, CustomInterpolationBlendsTwoGradients)
--{
++TEST(Gradient, StopsOfAnyCountComeBack)
+ {
 -	const std::string left = redToBlue().toText();
 -	const std::string right = GradientData::blackToWhite().toText();
 -	EXPECT_EQ(customValueKind(left), CustomValueKind::Gradient);
 -	GradientData mid;
 -	ASSERT_TRUE(GradientData::fromText(interpolateCustomText(left, right, 0.5), mid).ok());
 -	EXPECT_EQ(mid, redToBlue().interpolated(GradientData::blackToWhite(), 0.5));
--}
++	const GradientData gradient(std::vector<GradientStop>(5000));
++	GradientData back;
++	ASSERT_TRUE(GradientData::decode(gradient.encode(), back).ok());
++	EXPECT_EQ(back, gradient);
+ }

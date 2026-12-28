@@ -19,6 +19,11 @@ Error SpaceEffect::buildParticles(const RenderContext&, const SceneSnapshot&, st
 	return Error::none();
 }
 
+std::string SpaceEffect::simulationSignature(const RenderSnapshot&) const
+{
+	return {};
+}
+
 Error SpaceEffect::onRegionOfDefinition(const RegionArgs& args, const RenderSnapshot&, RectD& regionOfDefinition, bool& handled)
 {
 	regionOfDefinition = args.project;
@@ -48,6 +53,7 @@ Error SpaceEffect::render(RenderContext& context)
 	frame.window = context.renderWindow;
 	frame.drawsLayer = drawsLayer_;
 	frame.seconds = renderSeconds(context);
+	frame.simulation = simulationSignature(context.snapshot);
 	frame.threading = &context.services.threading();
 	frame.abort = [&context] { return context.abortRequested(); };
 	return stage()->render(std::move(frame), [&](const SceneSnapshot& scene, std::vector<ParticleSprite>& out) { return buildParticles(context, scene, out); }, &context.services.log());

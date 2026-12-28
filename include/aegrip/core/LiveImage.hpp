@@ -40,7 +40,7 @@ struct LiveFrame {
 };
 
 /*! The latest frame of each slot. Every function may run on any thread. Introduced in
-    AEGrip 0.5.0. */
+    AEGrip 0.1.0. */
 class LiveImageFeed {
 public:
 	static constexpr int kDefaultSnapshotSize = 640;

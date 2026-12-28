@@ -1,0 +1,22 @@
+diff --git a/include/aegrip/adapters/fxgrip/MetaExtension.hpp b/include/aegrip/adapters/fxgrip/MetaExtension.hpp
+--- a/include/aegrip/adapters/fxgrip/MetaExtension.hpp
++++ b/include/aegrip/adapters/fxgrip/MetaExtension.hpp
+@@ -28,6 +28,9 @@ class MetaExtension final : public Extension {
+ public:
+ 	/*! The persistence key the encoded manager is stored under. */
+ 	static constexpr std::string_view kPersistenceKey = "aegrip.meta";
++	/*! The key of what the manifest gave when the manager was stored. A tag or a value in it that the
++	    stored manager lacks was removed, and stays so. */
++	static constexpr std::string_view kSeedKey = "aegrip.meta.seed";
+ 	/*! The event priority target presets apply at. */
+ 	static constexpr int kPriorityTargetPresets = -10;
+ 
+@@ -53,6 +56,8 @@ private:
+ 	void save();
+ 
+ 	MetaManager manager_;
++	/*! The manifest's tags and meta, encoded. */
++	Bytes seed_;
+ 	bool loadedFromDocument_{false};
+ };
+ 

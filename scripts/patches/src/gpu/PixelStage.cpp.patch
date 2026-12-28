@@ -1,7 +1,53 @@
 diff --git a/src/gpu/PixelStage.cpp b/src/gpu/PixelStage.cpp
 --- a/src/gpu/PixelStage.cpp
 +++ b/src/gpu/PixelStage.cpp
-@@ -165,6 +165,7 @@ Error runPixelStage(const PixelStage& stage)
+@@ -82,7 +82,7 @@ Texel stagePixel(const PixelStage& stage, int x, int y) noexcept
+ 		for (std::size_t c = 0; c < 4; ++c) {
+ 			const float weight = amount * stage.channels[c];
+ 			// Exact at both ends, so an unmasked pixel keeps its value at every depth.
+-			color[c] = weight == 1.0f ? color[c] : before[c] + (color[c] - before[c]) * weight;
++			color[c] = weight == 0.0f ? before[c] : weight == 1.0f ? color[c] : before[c] + (color[c] - before[c]) * weight;
+ 		}
+ 		break;
+ 	}
+@@ -93,11 +93,12 @@ Texel stagePixel(const PixelStage& stage, int x, int y) noexcept
+ Error runOnCpu(const PixelStage& stage, const RectI& window)
+ {
+ 	const unsigned bands = stage.threading != nullptr ? std::max(1u, stage.threading->cpuCount() * 2) : 1;
+-	return processBands(
++	Error failure;
++	const Error error = processBands(
+ 	    window, bands,
+-	    [&stage](unsigned count, const std::function<void(unsigned)>& fn) {
++	    [&stage, &failure](unsigned count, const std::function<void(unsigned)>& fn) {
+ 		    if (stage.threading != nullptr) {
+-			    stage.threading->parallelFor(count, [&fn](unsigned index, unsigned) { fn(index); });
++			    failure = stage.threading->parallelFor(count, [&fn](unsigned index, unsigned) { fn(index); });
+ 			    return;
+ 		    }
+ 		    for (unsigned index = 0; index < count; ++index) {
+@@ -112,18 +113,14 @@ Error runOnCpu(const PixelStage& stage, const RectI& window)
+ 			    }
+ 		    }
+ 	    });
++	return error ? error : failure;
+ }
+ 
+ }  // namespace
+ 
+ bool pixelStageRunsOn(GpuApi api) noexcept
+ {
+-	if (api == GpuApi::None) {
+-		return true;
+-	}
+-	const KernelBackend* backend = KernelEngine::shared().backend(api);
+-	const KernelBuild* build = buildFor(api);
+-	return backend != nullptr && backend->available() && build != nullptr && backend->accepts(*build->implementation);
++	return api == GpuApi::None || buildFor(api) != nullptr;
+ }
+ 
+ Error runPixelStage(const PixelStage& stage)
+@@ -165,6 +162,7 @@ Error runPixelStage(const PixelStage& stage)
  	dispatch.constants = packKernelConstants(build->plan, values, 1.0);
  	dispatch.window = window;
  	dispatch.pixelScale = stage.pixelScale;

@@ -6,6 +6,7 @@
 #include <aegrip/core/Curve.hpp>
 #include <aegrip/core/Gradient.hpp>
 #include <aegrip/core/KernelGeometry.hpp>
+#include <aegrip/gpu/KernelColor.hpp>
 #include <aegrip/adapters/ofxgrip/Names.hpp>
 #include <aegrip/adapters/ofxgrip/FrameworkParams.hpp>
 #include <aegrip/adapters/ofxgrip/Visibility.hpp>
@@ -73,28 +74,6 @@ const KernelProgram* KernelPrograms::find(std::string_view name) const noexcept
 	return it == programs_.end() ? nullptr : &*it;
 }
 
-bool KernelPrograms::loadOn(GpuApi api, LogService* log) const
-{
-	const std::string name(toString(api));
-	const KernelBackend* backend = KernelEngine::shared().backend(api);
-	if (backend == nullptr || !backend->available()) {
-		if (log != nullptr) {
-			log->info("No " + name + " backend runs on this machine, so the effect declares no " + name + " render");
-		}
-		return false;
-	}
-	for (const KernelProgram& program : programs_) {
-		const KernelProgram::Build* build = program.build(api);
-		if (build != nullptr && build->implementation != nullptr && !backend->accepts(*build->implementation)) {
-			if (log != nullptr) {
-				log->warning("Kernel " + program.record.name + ": this machine does not load its " + name + " build, so the effect declares no " + name + " render");
-			}
-			return false;
-		}
-	}
-	return true;
-}
-
 void KernelPrograms::logFailures(LogService& log) const
 {
 	for (const KernelProgram& program : programs_) {
@@ -111,10 +90,10 @@ void KernelPrograms::logFailures(LogService& log) const
 
 bool kernelsConvertColorOn(GpuApi api, LogService* log)
 {
-	const bool converts = KernelEngine::shared().convertsColorOn(api);
+	const bool converts = kernelColorBuild(api) != nullptr;
 	if (!converts && log != nullptr) {
 		const std::string name(toString(api));
-		log->warning("No colourspace conversion runs on " + name + " on this machine, so the effect declares no " + name + " render");
+		log->warning("The plug-in holds no colourspace conversion for " + name + ", so the effect declares no " + name + " render");
 	}
 	return converts;
 }

@@ -76,6 +76,11 @@ bool MetalKernelBackend::available() const noexcept
 	return metal::MetalContext::available();
 }
 
+void MetalKernelBackend::releaseDeviceState()
+{
+	metal::MetalContext::releaseAll();
+}
+
 void MetalKernelBackend::registerWithEngine()
 {
 	static std::once_flag once;
@@ -205,7 +210,7 @@ Error MetalKernelBackend::dispatch(const KernelDispatch& d)
 		if (image != nullptr && image->connected && image->isGpu() && image->gpu.handle != nullptr) {
 			GpuImage frame = image->gpu;
 			if (frame.needsIntermediateCopy) {
-				// Q-RESOLVE-031: on the Fusion page the host's buffers are not read in place.
+				// Such a host's buffers are not read in place.
 				const std::size_t bytes = static_cast<std::size_t>(frame.rowBytes) * static_cast<std::size_t>(frame.desc.bounds.height());
 				metal::MetalBuffer scratch = context->scratch(bytes);
 				if (!scratch.valid()) {

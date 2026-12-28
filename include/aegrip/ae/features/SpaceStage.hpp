@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
@@ -44,6 +45,8 @@ struct SpaceFrame {
 	/*! Whether the source is drawn as a plane. */
 	bool drawsLayer{true};
 	double seconds{0};
+	/*! The signature of the engine's simulation (`SceneRenderRequest::simulation`). */
+	std::string simulation;
 	/*! The backend for a CPU frame. `None` is the CPU backend. */
 	GpuApi cpuAccelerator{GpuApi::None};
 	ThreadingService* threading{nullptr};

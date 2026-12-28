@@ -181,7 +181,15 @@ bool TelemetryExtension::capture(const TelemetryEvent& event)
 		key += '\x01';
 		key += std::to_string(event.parameter);
 	}
-	if (!latchOpens(key)) {
+	std::shared_ptr<TelemetryLatch> latch;
+	double interval = 0;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		latch = latch_;
+		interval = latchInterval_;
+		key = owner_ + '\x01' + key;
+	}
+	if (interval > 0.0 && !latch->opens(key, clock_(), interval)) {
 		return false;
 	}
 	const std::shared_ptr<TelemetrySink> sink = sink_ ? sink_ : TelemetrySinks::current();
@@ -196,15 +204,22 @@ bool TelemetryExtension::capture(const TelemetryEvent& event)
 	return true;
 }
 
-bool TelemetryExtension::latchOpens(const std::string& key)
+void TelemetryExtension::shareLatch(std::shared_ptr<TelemetryLatch> latch, std::string owner)
 {
 	std::lock_guard<std::mutex> lock(mutex_);
-	if (latchInterval_ <= 0.0) {
-		return true;
-	}
-	const double now = clock_();
+	latch_ = std::move(latch);
+	owner_ = std::move(owner);
+}
+
+bool TelemetryLatch::opens(const std::string& key, double now, double interval)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
 	const auto found = lastSeen_.find(key);
-	const bool idle = found == lastSeen_.end() || now - found->second >= latchInterval_;
+	const bool idle = found == lastSeen_.end() || now - found->second >= interval;
+	if (idle) {
+		// An entry past its window says no more than a missing one.
+		std::erase_if(lastSeen_, [now, interval](const auto& each) { return now - each.second >= interval; });
+	}
 	lastSeen_[key] = now;
 	return idle;
 }

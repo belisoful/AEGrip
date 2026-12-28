@@ -171,6 +171,8 @@ public:
 	void sequenceDestroyed(const Instance& instance) const;
 	void sequenceRenamed(const std::string& from, const Instance& instance) const;
 	Error paramChanged(ParamChange& change) const;
+	/*! Before a control's write. Only the features see it. */
+	Error controlWrites(ParameterId id, ParamWriter& params) const;
 	Error updateParamsUI(ParamAppearance& params, const Instance& instance) const;
 	Error preRender(PreRender& pre) const;
 	Error render(const RenderFrame& frame) const;

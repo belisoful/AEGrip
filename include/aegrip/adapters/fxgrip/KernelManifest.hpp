@@ -6,7 +6,7 @@
 	       its catalog's paths as capabilities.
 
 	The kernel tools (`KernelMetadata.hpp`, `KernelCatalog.hpp`) know no manifest. Introduced in
-	AEGrip 0.5.0.
+	AEGrip 0.1.0.
 */
 #pragma once
 

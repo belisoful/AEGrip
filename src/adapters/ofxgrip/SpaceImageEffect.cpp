@@ -48,6 +48,11 @@ Error SpaceImageEffect::particles(const RenderFrame&, const SceneSnapshot&, std:
 	return Error::none();
 }
 
+std::string SpaceImageEffect::simulationSignature(const RenderSnapshot&) const
+{
+	return {};
+}
+
 double SpaceImageEffect::seconds(const RenderSnapshot& snapshot) noexcept
 {
 	const RenderInfo& info = snapshot.info();
@@ -74,6 +79,7 @@ Error SpaceImageEffect::render(RenderFrame& frame)
 	space.target = stageOutput(frame);
 	space.window = frame.args.renderWindow;
 	space.seconds = seconds(frame.snapshot);
+	space.simulation = simulationSignature(frame.snapshot);
 	space.cpuAccelerator = accelerator_;
 	space.threading = &frame.threading();
 	space.abort = [&frame] { return frame.abortRequested(); };

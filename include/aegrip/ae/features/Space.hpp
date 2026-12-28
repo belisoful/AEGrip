@@ -31,6 +31,7 @@
 #include <aegrip/ae/features/SpaceStage.hpp>
 #include <aegrip/ae/features/Visibility.hpp>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -51,6 +52,9 @@ struct SpaceOptions {
 	SceneEngineMaker engine;
 	/*! Keeps the steps of the engine's simulation. The effect adds it itself. */
 	const PhysicsBake* bakes{nullptr};
+	/*! Names the simulation of a frame: what its steps follow from beyond the time, such as a gravity slider.
+	    Another name drops the kept steps. Without the function every frame belongs to one simulation. */
+	std::function<std::string(const RenderSnapshot& snapshot)> simulation;
 };
 
 /*! The feature. */

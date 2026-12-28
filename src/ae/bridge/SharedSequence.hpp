@@ -8,9 +8,10 @@
 	gets none. The host therefore keeps one pointer per effect for all of them and counts the copies that
 	refer to it. AEGrip puts the same bytes behind that pointer that a handle holds.
 
-	Each handle states whether it counts as a reference, so its command to free the data gives the
-	reference back once. A host without this memory, or a build without the Premiere Pro SDK, shares
-	nothing, and every function here then does nothing.
+	Each handle states whether it owns a part of the data, so its command to free the data gives that part
+	back once. A render reads the data under a short reference of the host's that owns nothing. A host
+	without this memory, or a build without the Premiere Pro SDK, shares nothing, and every function here
+	then does nothing.
 */
 #pragma once
 
@@ -44,15 +45,15 @@ public:
 	/*! The bytes as they are now, or null. */
 	SharedBytes read() const;
 	/*! Replaces the bytes for every copy. */
-	void publish(Bytes bytes) const;
+	void publish(SharedBytes bytes) const;
 
-	/*! Adds a reference to the data that another copy registered. Null, without a reference, when no
-	    copy did. */
+	/*! Adds an owner to the data that another copy registered. Null, without a new owner, when no copy
+	    did. */
 	SharedBytes join() const;
-	/*! Registers the data and adds a reference. The answer is the data every copy now has: another
-	    copy's when that one was first. */
-	SharedBytes offer(Bytes bytes) const;
-	/*! Gives a reference back. Returns whether it was the last one. */
+	/*! Registers the data and adds an owner. Null when these are the shared bytes now. Otherwise another
+	    copy was first, and the answer is its bytes, which stay. */
+	SharedBytes offer(SharedBytes bytes) const;
+	/*! Takes an owner away. Returns whether it was the last one. */
 	bool leave() const;
 
 private:

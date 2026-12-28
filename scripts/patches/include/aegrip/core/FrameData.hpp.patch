@@ -1,0 +1,33 @@
+diff --git a/include/aegrip/core/FrameData.hpp b/include/aegrip/core/FrameData.hpp
+--- a/include/aegrip/core/FrameData.hpp
++++ b/include/aegrip/core/FrameData.hpp
+@@ -33,15 +33,17 @@ AEGRIP_NAMESPACE_BEGIN
+ /*! The store. */
+ class FrameData {
+ public:
+-	/*! The codec version this build writes. */
+-	static constexpr std::uint16_t kCodecVersion = 1;
++	/*! The codec version this build writes and reads. OfxGrip writes version 1, which holds 32-bit frame
++	    numbers. */
++	static constexpr std::uint16_t kCodecVersion = 2;
+ 	/*! The default spill threshold in bytes. */
+ 	static constexpr std::size_t kDefaultSpillThreshold = 64 * 1024;
+ 	/*! A threshold that never spills. */
+ 	static constexpr std::size_t kNeverSpill = static_cast<std::size_t>(-1);
+ 
+ 	/*! Header entries: the frame duration in seconds for arbitrary rates, the instance UUID the
+-	    spill files are named by, and free entries an effect adds. */
++	    spill files are named by, and free entries an effect adds. The UUID holds up to 64 letters,
++	    digits, `-`, and `_`. A store with another one never spills, and `decode` refuses it. */
+ 	double frameDuration{1.0 / 24.0};
+ 	std::string instanceUuid;
+ 	std::map<std::string, Value> header;
+@@ -64,7 +66,7 @@ public:
+ 	const std::filesystem::path& spillDirectory() const noexcept { return spillDirectory_; }
+ 	void setSpillThreshold(std::size_t bytes) noexcept { spillThreshold_ = bytes; }
+ 	std::size_t spillThreshold() const noexcept { return spillThreshold_; }
+-	/*! The spill file for a frame. */
++	/*! The spill file for a frame, or an empty path when `instanceUuid` is not a file name. */
+ 	std::filesystem::path spillFileFor(long frame) const;
+ 	/*! Whether a record lives in a spill file. */
+ 	bool isSpilled(long frame) const noexcept;

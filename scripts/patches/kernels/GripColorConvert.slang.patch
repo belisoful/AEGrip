@@ -1,0 +1,49 @@
+diff --git a/kernels/GripColorConvert.slang b/kernels/GripColorConvert.slang
+--- a/kernels/GripColorConvert.slang
++++ b/kernels/GripColorConvert.slang
+@@ -17,6 +17,8 @@ import GripKernel;
+         { id: 4, type: "integer", name: "Decode", key: "decode" },
+         { id: 5, type: "integer", name: "Encode", key: "encode" },
+         { id: 6, type: "integer", name: "Premultiplied", key: "premultiplied" },
++        { id: 7, type: "integer", name: "Gamut", key: "gamut" },
++        { id: 8, type: "integer", name: "Blue First", key: "blueFirst" },
+     ],
+ }
+ */
+@@ -29,6 +31,8 @@ struct GripColorUniforms
+     int decode;
+     int encode;
+     int premultiplied;
++    int gamut;      // 1 where the matrix applies. The identity would mix an infinite channel into the others.
++    int blueFirst;  // 1 for a BGRA source, plus 2 for a BGRA destination.
+ };
+ 
+ ConstantBuffer<GripColorUniforms> uniforms;
+@@ -160,6 +164,10 @@ void gripColorConvert(uint3 tid : SV_DispatchThreadID)
+     }
+     float2 imagePixel = gripImagePixel(tile, tid.xy);
+     float4 color = source.SampleLevel(bilinear, gripTexCoord(tile, 0, imagePixel), 0);
++    if ((uniforms.blueFirst & 1) != 0)
++    {
++        color = color.bgra;
++    }
+     // A transfer curve applies to unpremultiplied components. The matrix alone commutes with
+     // the alpha product, so a matrix-only pass leaves the components as they are.
+     bool curved = uniforms.decode != 0 || uniforms.encode != 0;
+@@ -168,11 +176,14 @@ void gripColorConvert(uint3 tid : SV_DispatchThreadID)
+     GripCurve decode = gripDecodeCurve(uniforms.decode);
+     GripCurve encode = gripEncodeCurve(uniforms.encode);
+     rgb = float3(gripDecode(uniforms.decode, decode, rgb.r), gripDecode(uniforms.decode, decode, rgb.g), gripDecode(uniforms.decode, decode, rgb.b));
+-    rgb = float3(dot(uniforms.row0, rgb), dot(uniforms.row1, rgb), dot(uniforms.row2, rgb));
++    if (uniforms.gamut != 0)
++    {
++        rgb = float3(dot(uniforms.row0, rgb), dot(uniforms.row1, rgb), dot(uniforms.row2, rgb));
++    }
+     rgb = float3(gripEncode(uniforms.encode, encode, rgb.r), gripEncode(uniforms.encode, encode, rgb.g), gripEncode(uniforms.encode, encode, rgb.b));
+     if (unpremultiply)
+     {
+         rgb *= color.a;
+     }
+-    destination[tid.xy] = float4(rgb, color.a);
++    destination[tid.xy] = float4((uniforms.blueFirst & 2) != 0 ? rgb.bgr : rgb, color.a);
+ }

@@ -58,6 +58,9 @@ struct ControlAccess {
 	std::function<Instance&()> instance;
 	/*! Runs when the first change gives the sequence data an identifier of its own. */
 	std::function<void(const std::string& former)> renamed;
+	/*! Runs before the event's first write of each parameter. An error refuses the write. The instance state
+	    is the framework's, and a write of it does not count. */
+	std::function<Error(ParameterId id)> writes;
 	ControlPanel panel{ControlPanel::Composition};
 	double pixelAspect{1};   /*!< The width of a layer pixel over its height. */
 	bool writable{false};    /*!< A click, a drag, or a key. Adobe accepts a change in no other event. */

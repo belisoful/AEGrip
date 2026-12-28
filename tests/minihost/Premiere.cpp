@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <optional>
 
@@ -187,6 +188,7 @@ struct World {
 
 std::vector<PrPixelFormat> formats;
 bool matchesOtherLayers = false;
+bool nameMatters{false};  /*!< The plug-in stated that its pictures depend on the clip's name. */
 
 PF_Err addFormat(PF_ProgPtr reference, PrPixelFormat format)
 {
@@ -202,6 +204,7 @@ PF_Err clearFormats(PF_ProgPtr reference)
 	callOf(reference, "ClearSupportedPixelFormats");
 	formats.clear();
 	matchesOtherLayers = false;
+	nameMatters = false;
 	return PF_Err_NONE;
 }
 
@@ -224,6 +227,100 @@ PF_Err numberOf(PF_ProgPtr reference, A_long* out)
 	*out = call.scene == nullptr ? 0 : call.scene->number;
 	return call.scene == nullptr ? PF_Err_BAD_CALLBACK_PARAM : PF_Err_NONE;
 }
+
+// ---- the clip ---------------------------------------------------------------------------------------
+
+Clip theClip;
+
+#if defined(AEGRIP_HAS_PPRO_SDK)
+
+PF_Err dependOnName(PF_ProgPtr reference, A_Boolean depends)
+{
+	callOf(reference, "EffectDependsOnClipName");
+	nameMatters = depends != FALSE;
+	return PF_Err_NONE;
+}
+
+std::mutex stringsMutex;
+std::map<csSDK_int64, std::string> strings;
+csSDK_int64 lastString{0};
+
+PF_Err giveString(const std::string& text, PrSDKString* out)
+{
+	const std::lock_guard lock(stringsMutex);
+	strings[++lastString] = text;
+	out->opaque[0] = lastString;
+	return PF_Err_NONE;
+}
+
+prSuiteError disposeString(const PrSDKString* string)
+{
+	const std::lock_guard lock(stringsMutex);
+	// The host accepts an empty string here.
+	return string->opaque[0] == 0 || strings.erase(string->opaque[0]) == 1 ? suiteError_NoError : suiteError_StringNotFound;
+}
+
+prSuiteError copyString(const PrSDKString* string, prUTF8Char* out, csSDK_uint32* size)
+{
+	const std::lock_guard lock(stringsMutex);
+	const auto found = strings.find(string->opaque[0]);
+	if (found == strings.end()) {
+		return suiteError_InvalidParms;
+	}
+	const auto needed = static_cast<csSDK_uint32>(found->second.size() + 1);
+	const bool fits = out != nullptr && *size >= needed;
+	if (fits) {
+		std::memcpy(out, found->second.c_str(), needed);
+	}
+	*size = needed;
+	return fits ? suiteError_NoError : suiteError_StringBufferTooSmall;
+}
+
+prSuiteError ticksPerSecond(PrTime* out)
+{
+	*out = kTicks;
+	return suiteError_NoError;
+}
+
+/*! Answers a question about the clip with one of its members. */
+template <auto Member, typename Out>
+PF_Err clipValue(PF_ProgPtr reference, Out* out)
+{
+	callOf(reference, "a function for the clip");
+	*out = static_cast<Out>(theClip.*Member);
+	return PF_Err_NONE;
+}
+
+void addClip(SuiteTable& suites)
+{
+	suites[{kPFUtilitySuite, kPFUtilitySuiteVersion9}] = makeSuite<PF_UtilitySuite>([](auto& s) {
+		s.EffectDependsOnClipName = &dependOnName;
+		s.GetClipSpeed = &clipValue<&Clip::speed, double>;
+		s.GetClipStart = &clipValue<&Clip::start, A_long>;
+		s.GetClipDuration = &clipValue<&Clip::duration, A_long>;
+		s.GetTrackItemStart = &clipValue<&Clip::trackStart, A_long>;
+		s.GetSequenceTime = &clipValue<&Clip::sequenceTime, PrTime>;
+		s.GetMediaTimecode = [](PF_ProgPtr reference, A_long* frame, PF_TimeDisplay* display) {
+			*display = theClip.display;
+			return clipValue<&Clip::mediaFrame>(reference, frame);
+		};
+		s.GetMediaFrameRate = [](PF_ProgPtr reference, PrTime* ticks) { return theClip.synthetic ? PF_Err_BAD_CALLBACK_PARAM : clipValue<&Clip::ticksPerFrame>(reference, ticks); };
+		s.GetClipName = [](PF_ProgPtr reference, A_Boolean, PrSDKString* out) {
+			callOf(reference, "GetClipName");
+			return giveString(theClip.name, out);
+		};
+		s.GetFileName = [](PF_ProgPtr reference, PrSDKString* out) {
+			callOf(reference, "GetFileName");
+			return theClip.synthetic ? PF_Err_BAD_CALLBACK_PARAM : giveString(theClip.fileName, out);
+		};
+	});
+	suites[{kPrSDKStringSuite, kPrSDKStringSuiteVersion}] = makeSuite<PrSDKStringSuite>([](auto& s) {
+		s.DisposeString = &disposeString;
+		s.CopyToUTF8String = &copyString;
+	});
+}
+
+#endif
 
 // ---- shared data ------------------------------------------------------------------------------------
 
@@ -427,12 +524,6 @@ prSuiteError deviceInfo(csSDK_uint32 version, csSDK_uint32 device, PrGPUDeviceIn
 	return suiteError_NoError;
 }
 
-prSuiteError ticksPerSecond(PrTime* out)
-{
-	*out = kTicks;
-	return suiteError_NoError;
-}
-
 #endif
 
 }  // namespace
@@ -564,6 +655,8 @@ Options options(std::set<std::string> missingSuites)
 			s.RegisterOpaqueEffectData = &registerShared;
 			s.ReleaseOpaqueEffectData = &releaseShared;
 		});
+		suites[{kPrSDKTimeSuite, kPrSDKTimeSuiteVersion}] = makeSuite<PrSDKTimeSuite>([](auto& s) { s.GetTicksPerSecond = &ticksPerSecond; });
+		addClip(suites);
 #endif
 #if defined(AEGRIP_HAS_PPRO_SDK) && defined(AEGRIP_HAS_METAL)
 		GpuInstance::addSuites(suites);
@@ -572,6 +665,26 @@ Options options(std::set<std::string> missingSuites)
 	}();
 	// Premiere Pro states an API version of its own.
 	return {kAppID_Premiere, {13, 4}, std::move(missingSuites), &table};
+}
+
+void setClip(Clip clip)
+{
+	theClip = std::move(clip);
+}
+
+bool dependsOnClipName()
+{
+	return nameMatters;
+}
+
+std::size_t liveStrings()
+{
+#if defined(AEGRIP_HAS_PPRO_SDK)
+	const std::lock_guard lock(stringsMutex);
+	return strings.size();
+#else
+	return 0;
+#endif
 }
 
 std::size_t sharedData()
@@ -718,7 +831,6 @@ void GpuInstance::addSuites(SuiteTable& suites)
 		s.GetRowBytes = &frameRowBytes;
 		s.GetPixelFormat = &frameFormat;
 	});
-	suites[{kPrSDKTimeSuite, kPrSDKTimeSuiteVersion}] = makeSuite<PrSDKTimeSuite>([](auto& s) { s.GetTicksPerSecond = &ticksPerSecond; });
 	suites[{kPrSDKMemoryManagerSuite, kPrSDKMemoryManagerSuiteVersion}] = makeSuite<PrSDKMemoryManagerSuite>([](auto& s) {
 		s.GetPtrSize = &sizeOf;
 		s.PrDisposePtr = &disposeMemory;
@@ -811,6 +923,8 @@ Rendered GpuInstance::render(const GpuSettings& settings) const
 	request.inRenderWidth = static_cast<csSDK_uint32>(divided(picture.width, settings.downsample));
 	request.inRenderHeight = static_cast<csSDK_uint32>(divided(picture.height, settings.downsample));
 	request.inRenderPARNum = request.inRenderPARDen = 1;
+	request.inRenderFieldType = settings.fieldOrder;
+	request.inRenderField = settings.field;
 	request.inRenderTicksPerFrame = settings.ticksPerFrame != 0 ? settings.ticksPerFrame : kTicks / 24;
 
 	const PrPixelFormat format = settings.half ? PrPixelFormat_GPU_BGRA_4444_16f : PrPixelFormat_GPU_BGRA_4444_32f;

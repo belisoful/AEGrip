@@ -5,7 +5,7 @@
 	@brief The one window of an effect instance.
 
 	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripWindow` without its effect. Final Cut Pro and
-	Motion create the window for FxGrip. An OpenFX host creates none, so this opens a `NativeWindow`. A
+	Motion create the window for FxGrip. Adobe's hosts create none, so this opens a `NativeWindow`. A
 	native effect adds an `EffectWindow`, and an effect of the FxGrip adapter loads a `WindowExtension`.
 
 	- An instance has at most one window. Presenting again brings the open one to the front.

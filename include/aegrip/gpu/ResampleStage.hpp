@@ -51,7 +51,8 @@ int resampleGrid(const ResampleStage& stage, const RectI& window) noexcept;
 /*! Runs a stage on the kernel engine's backend for the destination's API. */
 Error runResampleStage(const ResampleStage& stage);
 
-/*! Whether `runResampleStage` serves the API on this machine. `None` is the CPU. */
+/*! Whether the plug-in holds the stage for the API. `None` is the CPU. The answer is the same on every
+    machine, and a stage on a machine without the API returns an error. */
 bool resampleStageRunsOn(GpuApi api) noexcept;
 
 AEGRIP_NAMESPACE_END

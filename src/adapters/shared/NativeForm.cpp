@@ -51,15 +51,6 @@ Point2D pointToNative(Point2D point, const PointSpace& space) noexcept
 	return {point.x * space.downsample.x, space.layerSize.y - point.y * space.downsample.y};
 }
 
-std::string popupLabel(std::string label)
-{
-	std::replace(label.begin(), label.end(), '|', '/');
-	if (label.rfind("(-", 0) == 0) {
-		label.insert(0, " ");
-	}
-	return label;
-}
-
 PixelRect pixelsOf(const RectD& region, Point2D scale, int layerHeight)
 {
 	if (region.empty()) {

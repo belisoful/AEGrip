@@ -15,7 +15,7 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Capability::Coun
 	"ParameterWrites", "OutputLargerThanLayer", "Point3DParameter",
 	"ButtonParameter", "CustomUI", "CustomUIOnStandardParameters",
 	"ParameterEnabledState", "UserInterface", "CompositionScene",
-	"SharedEffectData",
+	"SharedEffectData", "ClipInfo",
 };
 
 /*! The identifier's four characters, with a dot for one that does not print. */
@@ -57,7 +57,7 @@ HostProfile HostProfile::forHost(std::uint32_t applicationId, ApiVersion api)
 		// What Premiere Pro lacks here follows its reported quirks, so a refusal is the safe answer
 		// until a live run says otherwise.
 		profile.app_ = HostApp::PremierePro;
-		offer({Capability::PixelFormatSuite, Capability::GpuFilter, Capability::UserInterface, Capability::SharedEffectData});
+		offer({Capability::PixelFormatSuite, Capability::GpuFilter, Capability::UserInterface, Capability::SharedEffectData, Capability::ClipInfo});
 	}
 	return profile;
 }

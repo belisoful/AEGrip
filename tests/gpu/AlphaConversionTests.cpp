@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 #include <memory>
 
 using namespace aegrip;
@@ -135,4 +136,58 @@ TEST(AlphaConversion, AnAbortStopsAConversion)
 {
 	KernelImage out;
 	EXPECT_EQ(premultipliedImage(frameOf(BitDepth::Float, ChannelOrder::ARGB, true), {false, nullptr, [] { return true; }}, out).code(), ErrorCode::Cancelled);
+}
+
+TEST(AlphaConversion, ATinyAlphaKeepsItsColorFinite)
+{
+	// Its reciprocal does not fit a float.
+	constexpr float kAlpha = 2.2e-39f;
+	const KernelImage image = makeImage({0, 0, 1, 1}, BitDepth::Float, ChannelOrder::RGBA, Premultiplication::Premultiplied);
+	put(image, 0, 0, {kAlpha, 0, kAlpha / 2, kAlpha});
+	const KernelImage back = makeImage({0, 0, 1, 1}, BitDepth::Float, ChannelOrder::RGBA, Premultiplication::Unpremultiplied);
+	ASSERT_TRUE(writePremultiplied(image, back, {0, 0, 1, 1}, {}).ok());
+	const Color color = colorAt(back, 0, 0);
+	EXPECT_NEAR(color[0], 1.0f, 1e-3f);
+	EXPECT_EQ(color[1], 0.0f);
+	EXPECT_NEAR(color[2], 0.5f, 1e-3f);
+}
+
+TEST(AlphaConversion, APartFarFromTheOriginIsCopiedExactly)
+{
+	const RectI bounds{3000, 1500, 3037, 1504};
+	const KernelImage from = makeImage(bounds, BitDepth::Float, ChannelOrder::RGBA, Premultiplication::Unpremultiplied);
+	const KernelImage to = makeImage(bounds, BitDepth::Float, ChannelOrder::RGBA, Premultiplication::Unpremultiplied);
+	for (int y = bounds.y1; y < bounds.y2; ++y) {
+		for (int x = bounds.x1; x < bounds.x2; ++x) {
+			const float stripe = x % 2 == 0 ? 1.0f : 0.0f;
+			put(from, x, y, {stripe, stripe, stripe, 1});
+		}
+	}
+	put(from, 3020, 1502, {std::numeric_limits<float>::infinity(), 1, 1, 1});
+	ASSERT_TRUE(copyFrame(from, to, bounds, {}).ok());
+	for (int y = bounds.y1; y < bounds.y2; ++y) {
+		for (int x = bounds.x1; x < bounds.x2; ++x) {
+			ASSERT_EQ(colorAt(to, x, y), colorAt(from, x, y)) << x << "," << y;
+		}
+	}
+}
+
+TEST(AlphaConversion, TheHostsFailedLoopFailsTheConversion)
+{
+	/*! Runs the first band, as a host does whose loop stops at an error. */
+	class Failing final : public ThreadingService {
+	public:
+		unsigned cpuCount() override { return 4; }
+		Error parallelFor(unsigned count, const std::function<void(unsigned, unsigned)>& work) override
+		{
+			work(0, count);
+			return Error::make(ErrorCode::HostCall, "The loop failed");
+		}
+		bool isSpawnedThread() override { return false; }
+	};
+	Failing threads;
+	const RectI bounds{0, 0, 64, 256};
+	const KernelImage from = makeImage(bounds, BitDepth::Float, ChannelOrder::RGBA, Premultiplication::Unpremultiplied);
+	const KernelImage to = makeImage(bounds, BitDepth::Float, ChannelOrder::RGBA, Premultiplication::Unpremultiplied);
+	EXPECT_EQ(copyFrame(from, to, bounds, {false, &threads, {}}).code(), ErrorCode::HostCall);
 }

@@ -99,42 +99,27 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  }
  
  Error KernelBackend::makeScratch(const KernelImage&, const RectI&, KernelImage&)
-@@ -107,10 +168,26 @@ bool KernelEngine::convertsColorOn(GpuApi api) const noexcept
+@@ -107,10 +168,11 @@ bool KernelEngine::convertsColorOn(GpuApi api) const noexcept
  
  namespace {
  
 -bool isColorImage(const KernelImage& image) noexcept
-+/*! A conversion that also takes a BGRA source or gives a BGRA result. Every channel has the same
-+    transfer curve, so swapping red and blue is a matrix on either side of the conversion's own. */
-+ColorConversion inOrder(const ColorConversion& conversion, const KernelImage& source, const KernelImage& destination) noexcept
++/*! A GPU frame as the backend binds it, with its components taken in turn. */
++KernelImage inTurn(KernelImage image) noexcept
  {
 -	const Components components = image.desc().components;
 -	return image.connected && image.colorManaged && (components == Components::RGBA || components == Components::RGB);
-+	const ColorMatrix swap{{0, 0, 1, 0, 1, 0, 1, 0, 0}};
-+	ColorConversion out = conversion.isIdentity() ? ColorConversion{} : conversion;
-+	if (isReordered(source)) {
-+		out.matrix = out.matrix * swap;
-+	}
-+	if (isReordered(destination)) {
-+		out.matrix = swap * out.matrix;
-+	}
-+	return out;
-+}
-+
-+/*! A GPU frame as the backend binds it, with its components taken in turn. */
-+KernelImage inTurn(KernelImage image) noexcept
-+{
 +	image.gpu.desc.channelOrder = ChannelOrder::RGBA;
 +	return image;
  }
  
  /*! One conversion pass on the frames' own backend: `source` into `destination` over `window`. */
-@@ -121,13 +198,14 @@ Error convertColor(KernelBackend& frames, const KernelColorBuild& build, const K
+@@ -121,13 +183,14 @@ Error convertColor(KernelBackend& frames, const KernelColorBuild& build, const K
  	pass.implementation = build.implementation;
  	pass.plan = &build.plan;
  	pass.cacheKey = kColorConvertKernelName;
 -	const KernelValueMap values = colorConvertValues(conversion, source.desc().premultiplication == Premultiplication::Premultiplied);
-+	const KernelValueMap values = colorConvertValues(inOrder(conversion, source, destination), source.desc().premultiplication == Premultiplication::Premultiplied);
++	const KernelValueMap values = colorConvertValues(conversion.isIdentity() ? ColorConversion{} : conversion, source.desc().premultiplication == Premultiplication::Premultiplied, isReordered(source), isReordered(destination));
  	pass.uniforms = packKernelUniforms(build.layout, build.plan, values, 1.0);
  	pass.constants = packKernelConstants(build.plan, values, 1.0);
  	pass.window = window;
@@ -147,7 +132,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  	pass.threading = around.threading;
  	pass.abort = around.abort;
  	return frames.dispatch(pass);
-@@ -154,38 +232,26 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
+@@ -154,38 +217,26 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
  	converted.window = window;
  	// The kernel can write a scratch image that covers the window alone.
  	converted.imageBounds = kernelImageBounds(dispatch);
@@ -202,7 +187,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  		return target.dispatch(converted);
  	}
  	KernelImage result;
-@@ -196,7 +262,7 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
+@@ -196,7 +247,7 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
  	if (Error e = target.dispatch(converted)) {
  		return e;
  	}
@@ -211,7 +196,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  }
  
  const KernelImage* kernelImageFor(const KernelDispatch& dispatch, const KernelBindingPlan::Texture& texture) noexcept
-@@ -226,7 +292,7 @@ RectI kernelImageBounds(const KernelDispatch& dispatch) noexcept
+@@ -226,7 +277,7 @@ RectI kernelImageBounds(const KernelDispatch& dispatch) noexcept
  
  GripTile makeKernelTile(const KernelDispatch& dispatch, const RectI& window, const std::vector<std::optional<RectI>>& bounds) noexcept
  {

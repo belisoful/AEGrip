@@ -191,6 +191,41 @@ TEST_F(InferenceFrames, TheDiskKeepsAnOutputForTheNextProcess)
 	EXPECT_EQ(model->runs, 2);
 }
 
+TEST_F(InferenceFrames, TheDiskKeepsFramesWithoutASourceApart)
+{
+	std::filesystem::remove_all(paths.cacheDirectory());
+	pass.setDiskCacheLimit(1 << 20);
+	const auto generate = [&](Time time) {
+		output = picture({0, 0, 8, 4}, -100);
+		InferencePass::Run run{model, "signature", {}, {}, "image", [time](InferenceRequest& request) {
+			request.inputs["image"] = InferenceItem(InferenceImage(std::make_shared<ImageBuffer>(picture({0, 0, 8, 4}, static_cast<float>(time)))));
+			return Error::none();
+		}};
+		return pass.render({time, output.view(), {0, 0, 8, 4}, {0, 0, 8, 4}, {}}, std::move(run), systemLog(), paths);
+	};
+	ASSERT_TRUE(generate(5).ok());
+	ASSERT_TRUE(generate(6).ok());
+	EXPECT_EQ(red(output, 0, 0), 6);
+	pass.cache().clear();
+	ASSERT_TRUE(generate(5).ok());
+	EXPECT_EQ(red(output, 0, 0), 5);
+	EXPECT_EQ(model->runs, 2) << "the disk has both";
+}
+
+TEST(InferencePass, ASignatureTellsEveryTwoValuesApart)
+{
+	const Model model;
+	const auto of = [&](Value value) { return InferencePass::signature(model, {1, 1}, {{"seed", std::move(value)}}); };
+	const auto inputsOf = [](Value value) { return InferencePass::inputsSignature({{"seed", InferenceItem(std::move(value))}}); };
+	const std::vector<std::pair<Value, Value>> pairs{{Value(1234561.0), Value(1234562.0)}, {Value(0.1), Value(0.1000000001)}, {Value(Bytes{1, 2, 3}), Value(Bytes{9, 2, 3})}, {Value(1), Value(1.0)}};
+	for (const auto& [a, b] : pairs) {
+		EXPECT_NE(of(a), of(b)) << a.toString();
+		EXPECT_NE(inputsOf(a), inputsOf(b)) << a.toString();
+		EXPECT_EQ(of(a), of(a));
+	}
+	EXPECT_NE(InferencePass::signature(model, {1.0 / 3, 1}, {}), InferencePass::signature(model, {0.3333333, 1}, {}));
+}
+
 TEST_F(InferenceFrames, AStoppedRenderLeavesItsRunToTheCache)
 {
 	std::promise<void> open;

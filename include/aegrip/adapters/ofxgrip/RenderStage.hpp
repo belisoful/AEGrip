@@ -34,7 +34,7 @@ Error runRenderStage(RenderFrame& frame, ResampleStage stage);
 /*! Makes the output transparent over the render window. */
 Error clearOutput(RenderFrame& frame);
 
-/*! Whether `runRenderStage` serves the API on this machine. */
+/*! Whether the plug-in holds the stages for the API, whatever machine it runs on. */
 bool renderStageRunsOn(GpuApi api) noexcept;
 
 /*! An image the size of `like`, on its device, for a stage to write.

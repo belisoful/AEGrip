@@ -43,6 +43,10 @@ struct Script {
 	SceneEngineMaker engine;
 	bool draws{true};
 	bool gpu{false};
+	/*! Gives particles other colors than their neighbors, which tells which of two is on top. */
+	bool manyColors{false};
+	/*! Names the simulation of every frame. */
+	std::string simulation;
 };
 Script script;
 std::mutex seenMutex;
@@ -65,6 +69,10 @@ Error fountain(aegrip::ParticleEmitter& emitter, const SceneSnapshot& scene, dou
 		setup.configuration.color = {1, 0.2f, 0.1f, 1};
 		setup.configuration.seed = 3;
 		emitter.appendSpritesAt(setup, seconds, Float4x4::translation({0, -0.3f, 0.3f}), out);
+		for (std::size_t i = 0; script.manyColors && i < out.size(); ++i) {
+			out[i].color.x = i % 2 == 0 ? 1.0f : 0.0f;
+			out[i].color.z = i % 3 == 0 ? 1.0f : 0.0f;
+		}
 	}
 	return Error::none();
 }
@@ -81,7 +89,7 @@ public:
 		descriptor.depth = aegrip::DeepestDepth::Float;
 		descriptor.rendersOnGpu = script.gpu;
 		const aegrip::PhysicsBake& bakes = descriptor.add<aegrip::PhysicsBake>(std::make_shared<aegrip::SystemPaths>("org.belisoful.aegrip.tests"));
-		space_ = &descriptor.add<aegrip::Space>(aegrip::SpaceOptions{.firstId = kFirstId, .lightCount = 1, .engine = script.engine, .bakes = &bakes});
+		space_ = &descriptor.add<aegrip::Space>(aegrip::SpaceOptions{.firstId = kFirstId, .lightCount = 1, .engine = script.engine, .bakes = &bakes, .simulation = [](const aegrip::RenderSnapshot&) { return script.simulation; }});
 	}
 	void declareParams(aegrip::ParamDeclarations& params) override { space_->declare(params); }
 	Error preRender(aegrip::PreRender& pre) const override { return space_->request(pre, kSource); }
@@ -97,6 +105,7 @@ private:
 
 class FxSpace final : public aegrip::fxgrip::SpaceEffect {
 public:
+	std::string simulationSignature(const aegrip::fxgrip::RenderSnapshot&) const override { return script.simulation; }
 	Error buildParticles(const aegrip::fxgrip::RenderContext& context, const SceneSnapshot& scene, std::vector<ParticleSprite>& out) override { return fountain(emitter(), scene, renderSeconds(context), out); }
 };
 
@@ -110,6 +119,7 @@ protected:
 	}
 	void declare(aegrip::ofxgrip::ContextDescriptor& context) override { context.add<aegrip::ofxgrip::PhysicsBake>(); }
 	Error particles(const aegrip::ofxgrip::RenderFrame& frame, const SceneSnapshot& scene, std::vector<ParticleSprite>& out) override { return fountain(stage().emitter(), scene, seconds(frame.snapshot), out); }
+	std::string simulationSignature(const aegrip::ofxgrip::RenderSnapshot&) const override { return script.simulation; }
 	std::unique_ptr<SceneEngine> makeEngine() const override { return script.engine ? script.engine() : nullptr; }
 	bool hasEngine() const override { return static_cast<bool>(script.engine); }
 };
@@ -149,11 +159,12 @@ public:
 	Error render(const aegrip::SceneRenderRequest& request) override
 	{
 		const auto step = std::lround(request.time * 24);
-		if (store_->transformsAt(step)) {
+		store_->invalidateIfSignatureChanged(request.simulation);
+		if (store_->transformsAt(step, request.simulation)) {
 			++replayed;
 		} else {
 			++simulated;
-			store_->setTransforms(step, {{"box", Float4x4::translation({0, static_cast<float>(-step), 0})}});
+			store_->setTransforms(step, {{"box", Float4x4::translation({0, static_cast<float>(-step), 0})}}, request.simulation);
 		}
 		request.destination.clear();
 		return Error::none();
@@ -419,6 +430,7 @@ TEST_P(SpaceEffects, ALightShowsTheControlsItsKindUses)
 TEST_P(SpaceEffects, AGpuFrameMatchesTheCpus)
 {
 	script.gpu = true;
+	script.manyColors = true;
 	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
 	EXPECT_TRUE(has(plugin->flags2, PF_OutFlag2_SUPPORTS_GPU_RENDER_F32));
 	if (!plugin->setUpGpu()) {
@@ -492,4 +504,34 @@ TEST_P(SpaceEffects, TheStepsOfASimulationReachTheProjectWithTheNextChange)
 	EXPECT_EQ(Falling::replayed, 2);
 	ASSERT_EQ(later.render(at(7)).error, PF_Err_NONE);
 	EXPECT_EQ(Falling::simulated, 3);
+}
+
+TEST_P(SpaceEffects, ANewSimulationSignatureSimulatesAgain)
+{
+	script.engine = [] { return std::make_unique<Falling>(); };
+	script.simulation = "gravity 9.8";
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.render(at(5)).error, PF_Err_NONE);
+	ASSERT_EQ(effect.render(at(5)).error, PF_Err_NONE);
+	EXPECT_EQ(Falling::simulated, 1);
+	EXPECT_EQ(Falling::replayed, 1);
+	script.simulation = "gravity 1.6";
+	ASSERT_EQ(effect.render(at(5)).error, PF_Err_NONE);
+	EXPECT_EQ(Falling::simulated, 2);
+}
+
+TEST_P(SpaceEffects, TheCamerasBesideAFrameAreOneFrameAway)
+{
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	// A tenth of a unit per frame.
+	effect.state.animated[named("Position X")] = [](double seconds, PF_ParamDef& def) { def.u.fs_d.value = seconds * 24000 / 1001 / 10; };
+	for (const int frame : {0, 1, 31, 63, 127}) {
+		ASSERT_EQ(effect.render(at(frame)).error, PF_Err_NONE);
+		ASSERT_TRUE(seen.previousCamera && seen.nextCamera) << frame;
+		const float now = seen.camera.cameraToWorld.columns[3].x;
+		EXPECT_NEAR(seen.nextCamera->columns[3].x - now, 0.1, 1e-3) << frame;
+		EXPECT_NEAR(now - seen.previousCamera->columns[3].x, 0.1, 1e-3) << frame;
+	}
 }

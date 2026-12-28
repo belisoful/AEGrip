@@ -282,6 +282,39 @@ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manif
 
 // ---- PresetManager ------------------------------------------------------------------------------
 
+namespace {
+
+/*! What the numbers of a preset file count, by the framework that wrote it. */
+struct PresetUnits {
+	std::string_view framework;
+	Point2D layerSize;
+	double pixelAspect{1};
+
+	/*! A value of a file in the manifest's terms: places in full-size pixels, angles in degrees. */
+	Value toModel(const ParameterSpec& spec, const Value& value) const
+	{
+		// FxPlug hands a plug-in fractions of the image and radians, and FxGrip and FxFactory store those.
+		const bool fxPlug = framework == "FxGrip" || framework == "FxFactory";
+		if (fxPlug && spec.type == ParameterType::Angle && (value.is<double>() || value.is<int>())) {
+			return Value(value.toDouble() * 57.295779513082320877);
+		}
+		// OpenFX counts square pixels.
+		const Point2D scale = fxPlug ? layerSize : Point2D{framework == "OfxGrip" && pixelAspect > 0 ? 1 / pixelAspect : 1, 1};
+		if (spec.type != ParameterType::Point && spec.type != ParameterType::Point3D) {
+			return value;
+		}
+		if (const Point2D* point = value.tryAs<Point2D>()) {
+			return Value(Point2D{point->x * scale.x, point->y * scale.y});
+		}
+		if (const Point3D* point = value.tryAs<Point3D>()) {
+			return Value(Point3D{point->x * scale.x, point->y * scale.y, point->z * scale.y});
+		}
+		return value;
+	}
+};
+
+}  // namespace
+
 PresetManager::PresetManager(EffectHost& host, MetaManager* meta) : host_(host), meta_(meta) {}
 
 Preset PresetManager::capture(std::string_view name, std::string_view tag, const PresetCaptureOptions& options) const
@@ -396,10 +429,12 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
 		}
 		return spec;
 	};
+	TimeService& layer = host_.services().time();
+	const PresetUnits units{preset.framework, layer.projectSize(), layer.projectPixelAspect()};
 	auto convert = [&](const ParameterSpec& spec, const Value& value, Value& out) {
-		Value source = value;
+		Value source = units.toModel(spec, value);
 		if (options.remap) {
-			if (std::optional<Value> remapped = options.remap(spec, value)) {
+			if (std::optional<Value> remapped = options.remap(spec, source)) {
 				source = std::move(*remapped);
 			}
 		}
@@ -668,9 +703,29 @@ void PresetsExtension::restoreSelections()
 	}
 }
 
+void PresetsExtension::showSelections()
+{
+	ParameterService& params = host()->services().parameters();
+	for (ParameterId control : controls_) {
+		const std::string name = selectedName(control);
+		Value shown;
+		if (name.empty() || !params.getCurrent(control, shown).ok()) {
+			continue;
+		}
+		// The project stores a row, and the menu can have other rows since then. A row it lacks reads as the first.
+		if (shown.toInt(0) != lastIndex_[control] || rowOfSelection(entries(control), name) < 0) {
+			params.setCurrent(control, Value(lastIndex_[control]));
+		}
+	}
+}
+
 void PresetsExtension::onChange(const ChangeEvent& change)
 {
-	if (change.reason == ChangeReason::PluginEdited || std::find(controls_.begin(), controls_.end(), change.parameter) == controls_.end()) {
+	if (change.reason == ChangeReason::PluginEdited) {
+		return;
+	}
+	if (std::find(controls_.begin(), controls_.end(), change.parameter) == controls_.end()) {
+		showSelections();
 		return;
 	}
 	Value current;

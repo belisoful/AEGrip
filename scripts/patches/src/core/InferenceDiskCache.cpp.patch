@@ -1,0 +1,56 @@
+diff --git a/src/core/InferenceDiskCache.cpp b/src/core/InferenceDiskCache.cpp
+--- a/src/core/InferenceDiskCache.cpp
++++ b/src/core/InferenceDiskCache.cpp
+@@ -22,8 +22,9 @@ AEGRIP_NAMESPACE_BEGIN
+ namespace {
+ 
+ constexpr std::string_view kMagic = "OGIC";
+-constexpr std::uint16_t kCodecVersion = 1;
+-constexpr std::size_t kHeaderBytes = 80;
++// OfxGrip writes version 1, which has no channel order.
++constexpr std::uint16_t kCodecVersion = 2;
++constexpr std::size_t kHeaderBytes = 81;
+ constexpr std::string_view kExtension = ".ogic";
+ constexpr std::string_view kTemporaryExtension = ".tmp";
+ constexpr int kMaxSide = 1 << 16;
+@@ -84,6 +85,7 @@ Bytes encodeHeader(const ImageDesc& desc, std::uint64_t payload)
+ 	out.u8(static_cast<std::uint8_t>(desc.components));
+ 	out.u8(static_cast<std::uint8_t>(desc.premultiplication));
+ 	out.u8(static_cast<std::uint8_t>(desc.field));
++	out.u8(static_cast<std::uint8_t>(desc.channelOrder));
+ 	out.f64(desc.pixelAspect);
+ 	out.f64(desc.renderScale.x);
+ 	out.f64(desc.renderScale.y);
+@@ -113,19 +115,21 @@ bool decodeHeader(std::span<const std::uint8_t> header, ImageDesc& desc, std::ui
+ 	std::uint8_t components = 0;
+ 	std::uint8_t premultiplication = 0;
+ 	std::uint8_t field = 0;
++	std::uint8_t order = 0;
+ 	std::uint32_t rowBytes = 0;
+ 	std::uint32_t low = 0;
+ 	std::uint32_t high = 0;
+-	if (!in.u8(depth) || !in.u8(components) || !in.u8(premultiplication) || !in.u8(field) || !in.f64(desc.pixelAspect) || !in.f64(desc.renderScale.x) || !in.f64(desc.renderScale.y) || !in.u32(rowBytes) || !in.u32(low) || !in.u32(high)) {
++	if (!in.u8(depth) || !in.u8(components) || !in.u8(premultiplication) || !in.u8(field) || !in.u8(order) || !in.f64(desc.pixelAspect) || !in.f64(desc.renderScale.x) || !in.f64(desc.renderScale.y) || !in.u32(rowBytes) || !in.u32(low) || !in.u32(high)) {
+ 		return false;
+ 	}
+-	if (depth == 0 || depth > static_cast<std::uint8_t>(BitDepth::Float) || components == 0 || components > static_cast<std::uint8_t>(Components::XY) || premultiplication > static_cast<std::uint8_t>(Premultiplication::Unpremultiplied) || field > static_cast<std::uint8_t>(Field::Doubled)) {
++	if (bytesPerComponent(static_cast<BitDepth>(depth)) == 0 || componentCount(static_cast<Components>(components)) == 0 || premultiplication > static_cast<std::uint8_t>(Premultiplication::Unpremultiplied) || field > static_cast<std::uint8_t>(Field::Doubled) || order > static_cast<std::uint8_t>(ChannelOrder::BGRA)) {
+ 		return false;
+ 	}
+ 	desc.depth = static_cast<BitDepth>(depth);
+ 	desc.components = static_cast<Components>(components);
+ 	desc.premultiplication = static_cast<Premultiplication>(premultiplication);
+ 	desc.field = static_cast<Field>(field);
++	desc.channelOrder = static_cast<ChannelOrder>(order);
+ 	const std::int64_t width = static_cast<std::int64_t>(desc.bounds.x2) - desc.bounds.x1;
+ 	const std::int64_t height = static_cast<std::int64_t>(desc.bounds.y2) - desc.bounds.y1;
+ 	if (width <= 0 || height <= 0 || width > kMaxSide || height > kMaxSide) {
+@@ -232,7 +236,7 @@ std::string InferenceDiskCache::key(std::string_view signature, const ImageView&
+ 	text += signature;
+ 	text += '\n';
+ 	const ImageDesc& desc = source.desc;
+-	for (int value : {desc.bounds.x1, desc.bounds.y1, desc.bounds.x2, desc.bounds.y2, static_cast<int>(desc.depth), static_cast<int>(desc.components), static_cast<int>(desc.premultiplication)}) {
++	for (int value : {desc.bounds.x1, desc.bounds.y1, desc.bounds.x2, desc.bounds.y2, static_cast<int>(desc.depth), static_cast<int>(desc.components), static_cast<int>(desc.premultiplication), static_cast<int>(desc.channelOrder)}) {
+ 		text += std::to_string(value);
+ 		text += ' ';
+ 	}

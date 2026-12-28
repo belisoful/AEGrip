@@ -32,7 +32,7 @@ struct ViewMouse {
 };
 
 /*! One row of a view's contextual menu. A row without a title is a separator. Introduced in
-    AEGrip 0.5.0. */
+    AEGrip 0.1.0. */
 struct ViewMenuItem {
 	std::string title;
 	bool enabled{true};
@@ -57,7 +57,7 @@ public:
 	/*! The mouse moved with no button down. */
 	virtual void mouseMoved(const ViewMouse& mouse) { (void)mouse; }
 	virtual void mouseExited() {}
-	/*! Handles a key, as an OpenFX key symbol. False leaves the key to the window. */
+	/*! Handles a key, by its symbol in `Overlay.hpp`. False leaves the key to the window. */
 	virtual bool keyDown(int keySymbol, OverlayModifiers modifiers) { (void)keySymbol; (void)modifiers; return false; }
 	/*! The contextual menu at a position. No rows show no menu. */
 	virtual std::vector<ViewMenuItem> menu(const Point2D& position) { (void)position; return {}; }
@@ -82,7 +82,7 @@ private:
 	WindowSize size_;
 };
 
-/*! A platform view that shows a content, for `WindowExtension::setContentView`. The view keeps the
+/*! A platform view that shows a content, for `InstanceWindow::setContentView`. The view keeps the
     content alive. Null off the main thread, without a content, and where the platform has no view.
     On macOS the view's class compiles into each bundle that `aegrip_add_plugin` builds, and a
     binary built another way gets null. Introduced in AEGrip 0.1.0. */

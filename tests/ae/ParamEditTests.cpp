@@ -48,6 +48,18 @@ TEST(ParamEdit, AParameterTheHostLacksGivesItsDefault)
 	EXPECT_TRUE(host.reads.empty());
 }
 
+TEST(ParamEdit, APopupPlaceWithoutAnEntryReadsAsTheDefaultEntry)
+{
+	const Declared sample = declare();
+	TableHost host(afterEffects());
+	ParamWriter writer(sample.declaration->params(), host);
+	for (const int place : {-1, 0, 100}) {
+		host.values[sample.effect->mode.id] = {Value(place), nullptr};
+		EXPECT_EQ(writer.entry(sample.effect->mode), "hard") << place;
+		EXPECT_FALSE(writer.set(sample.effect->mode, place).ok()) << "a write still names the mistake";
+	}
+}
+
 TEST(ParamEdit, AHostFailureAndAnUnknownHandleThrow)
 {
 	const Declared sample = declare();

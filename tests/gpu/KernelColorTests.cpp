@@ -147,7 +147,7 @@ TEST(KernelColor, TheConversionKernelHasABuildPerBackend)
 	ASSERT_NE(cpu, nullptr);
 	EXPECT_NE(cpu->implementation->cpuEntry, nullptr);
 	EXPECT_EQ(cpu->layout.form(), KernelBindingForm::Block);
-	EXPECT_EQ(cpu->plan.members.size(), 6u);
+	EXPECT_EQ(cpu->plan.members.size(), 8u);
 	const KernelColorBuild* metal = kernelColorBuild(GpuApi::Metal);
 	ASSERT_NE(metal, nullptr);
 	EXPECT_EQ(metal->layout.form(), KernelBindingForm::Slots);
@@ -160,13 +160,18 @@ TEST(KernelColor, TheValuesCarryTheMatrixRowsAndTheTransfers)
 {
 	ColorConversion conversion = colorConversion(ColorSpace{ColorPrimaries::Rec709, ColorTransfer::Pq}, ColorSpace{ColorPrimaries::AcesAp1, ColorTransfer::Hlg});
 	const KernelValueMap values = colorConvertValues(conversion, true);
-	ASSERT_EQ(values.size(), 6u);
+	ASSERT_EQ(values.size(), 8u);
 	EXPECT_EQ(values.at(1).as<RGB>(), (RGB{conversion.matrix.at(0, 0), conversion.matrix.at(0, 1), conversion.matrix.at(0, 2)}));
 	EXPECT_EQ(values.at(3).as<RGB>(), (RGB{conversion.matrix.at(2, 0), conversion.matrix.at(2, 1), conversion.matrix.at(2, 2)}));
 	EXPECT_EQ(values.at(4).toInt(), static_cast<int>(ColorTransfer::Pq));
 	EXPECT_EQ(values.at(5).toInt(), static_cast<int>(ColorTransfer::Hlg));
 	EXPECT_EQ(values.at(6).toInt(), 1);
 	EXPECT_EQ(colorConvertValues(conversion, false).at(6).toInt(), 0);
+	EXPECT_EQ(values.at(7).toInt(), 1);
+	EXPECT_EQ(colorConvertValues({}, true).at(7).toInt(), 0) << "no matrix";
+	EXPECT_EQ(values.at(8).toInt(), 0);
+	EXPECT_EQ(colorConvertValues({}, true, true, false).at(8).toInt(), 1);
+	EXPECT_EQ(colorConvertValues({}, true, false, true).at(8).toInt(), 2);
 }
 
 TEST(KernelColor, TheCpuKernelMatchesTheColorGamutMath)

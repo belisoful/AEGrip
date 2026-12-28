@@ -45,11 +45,19 @@ LicenseStatus Licensing::Shared::current() const
 	return closed && licenseStatusUnlocks(raw) ? LicenseStatus::Expired : raw;
 }
 
+bool Licensing::Shared::lapses() const
+{
+	return raw == LicenseStatus::Trial || raw == LicenseStatus::OfflineGrace || (licenseStatusUnlocks(raw) && entitlement && entitlement->expiresAt != 0);
+}
+
 Licensing::Licensing(LicensingSpec spec, LicensedProduct product, std::shared_ptr<PathService> paths, std::shared_ptr<LicensingProvider> provider, std::filesystem::path plugin)
 : MenuFeature(kParameterIdLicensingMenu, "Licensing"), spec_(std::move(spec)), product_(std::move(product)), paths_(std::move(paths)), provider_(std::move(provider)), plugin_(std::move(plugin)), shared_(std::make_shared<Shared>())
 {
 	if (provider_ == nullptr) {
 		provider_ = LicensingProviders::create(spec_.provider, spec_.settings);
+	}
+	if (auto* file = dynamic_cast<FileLicensingProvider*>(provider_.get()); file != nullptr && paths_ != nullptr) {
+		file->setReveal([paths = paths_](const std::filesystem::path& folder) { return paths->reveal(folder); });
 	}
 	if (provider_ == nullptr) {
 		systemLog().warning("No licensing provider is registered under " + spec_.provider);
@@ -58,9 +66,9 @@ Licensing::Licensing(LicensingSpec spec, LicensedProduct product, std::shared_pt
 		product_.id = spec_.productId;
 	}
 	if (Version covered; spec_.licensedVersion == "*") {
-		licensedMajor_ = product_.version.major;
+		shared_->licensedMajor = product_.version.major;
 	} else if (Version::parse(spec_.licensedVersion, covered)) {
-		licensedMajor_ = covered.major;
+		shared_->licensedMajor = covered.major;
 	}
 	if (Version stated; Version::parse(spec_.productVersion, stated)) {
 		product_.version = stated;
@@ -77,23 +85,37 @@ Licensing::~Licensing()
 
 void Licensing::start() const
 {
+	if (provider_ == nullptr) {
+		return;
+	}
+	bool first = false;
 	{
 		const std::lock_guard lock(starting_);
-		if (started_ || provider_ == nullptr) {
-			return;
-		}
-		started_ = true;
-		if (paths_ != nullptr) {
+		first = !std::exchange(started_, true);
+		if (first && paths_ != nullptr) {
 			supplyFolder(provider_.get(), *paths_);
 		}
 	}
-	refresh();
+	// Each thread asks for itself until there is an answer. To wait for another thread's question could wait
+	// for the main thread, which the provider may need.
+	if (needsAnswer()) {
+		refresh();
+	}
+	if (!first) {
+		return;
+	}
 	// The provider can report at once and on any thread, so the handler holds what it needs.
 	provider_->startObserving(product_.id, [shared = shared_, provider = std::weak_ptr<LicensingProvider>(provider_), id = product_.id](LicenseStatus status) {
 		if (const std::shared_ptr<LicensingProvider> live = provider.lock()) {
 			apply(*shared, *live, id, status);
 		}
 	});
+}
+
+bool Licensing::needsAnswer() const
+{
+	const std::lock_guard lock(shared_->mutex);
+	return !shared_->asked || (shared_->lapses() && std::chrono::steady_clock::now() - *shared_->asked >= recheck);
 }
 
 void Licensing::stop() const
@@ -108,18 +130,28 @@ void Licensing::stop() const
 	provider_->stopObserving(product_.id);
 }
 
-void Licensing::apply(Shared& shared, LicensingProvider& provider, const std::string& productId, LicenseStatus raw)
+void Licensing::apply(Shared& shared, LicensingProvider& provider, const std::string& productId, LicenseStatus raw, std::optional<unsigned> reportsBefore)
 {
+	// A license for an earlier version does not unlock this one, whoever reports it.
+	if (shared.licensedMajor != 0 && licenseStatusUnlocks(raw) && provider.has(LicensingCapability::VersionGating)) {
+		raw = provider.statusForVersion(productId, shared.licensedMajor);
+	}
 	const std::optional<LicenseEntitlement> entitlement = provider.has(LicensingCapability::Entitlement) ? provider.entitlement(productId) : std::nullopt;
 	const bool upgrade = provider.has(LicensingCapability::VersionGating) && provider.upgradeAvailable(productId);
 	LicenseStatus before = LicenseStatus::Unknown;
 	LicenseStatus after = LicenseStatus::Unknown;
 	{
 		const std::lock_guard lock(shared.mutex);
+		// A report that came while the question ran is newer than its answer.
+		if (reportsBefore && *reportsBefore != shared.reports) {
+			return;
+		}
+		shared.reports += reportsBefore ? 0 : 1;
 		before = shared.current();
 		shared.raw = raw;
 		shared.entitlement = entitlement;
 		shared.upgrade = upgrade;
+		shared.asked = std::chrono::steady_clock::now();
 		after = shared.current();
 	}
 	if (before != after) {
@@ -130,8 +162,12 @@ void Licensing::apply(Shared& shared, LicensingProvider& provider, const std::st
 void Licensing::refresh() const
 {
 	if (provider_ != nullptr) {
-		const bool gates = licensedMajor_ != 0 && provider_->has(LicensingCapability::VersionGating);
-		apply(*shared_, *provider_, product_.id, gates ? provider_->statusForVersion(product_.id, licensedMajor_) : provider_->status(product_.id));
+		unsigned reports = 0;
+		{
+			const std::lock_guard lock(shared_->mutex);
+			reports = shared_->reports;
+		}
+		apply(*shared_, *provider_, product_.id, provider_->status(product_.id), reports);
 	}
 }
 
@@ -167,6 +203,14 @@ std::vector<std::string> Licensing::configurationProblems() const
 Error Licensing::sequenceCreated(Instance&) const
 {
 	start();
+	bool lapses = false;
+	{
+		const std::lock_guard lock(shared_->mutex);
+		lapses = shared_->lapses();
+	}
+	if (lapses) {
+		refresh();
+	}
 	return Error::none();
 }
 

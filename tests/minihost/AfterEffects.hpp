@@ -65,6 +65,7 @@ struct RenderSettings {
 	int cancelAfter{-1};    /*!< The abort call answers "cancel" after this many calls. */
 	bool flatSequence{false};  /*!< The render copy of the sequence data was not set up again. */
 	bool sequenceSuite{true};  /*!< Without it, the data is in the arguments. */
+	bool wantsTransparentColor{false};  /*!< A later effect needs the color under zero alpha. */
 };
 
 /*! A layer request of the pre-render. */

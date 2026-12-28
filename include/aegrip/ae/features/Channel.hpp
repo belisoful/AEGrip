@@ -116,7 +116,8 @@ private:
 	void write(Link& link) const;
 	std::vector<ChannelMessage> waiting(const Link& link) const;
 	void startThread() const;
-	void stopThread() const;
+	/*! `ifIdle` keeps the thread while an effect has a link. */
+	void stopThread(bool ifIdle = false) const;
 	void run(const bool& stopping) const;
 
 	ChannelIdentity identity_;

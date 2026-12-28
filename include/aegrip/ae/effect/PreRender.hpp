@@ -9,6 +9,7 @@
 */
 #pragma once
 
+#include <aegrip/ae/effect/ClipInfo.hpp>
 #include <aegrip/ae/effect/Composition.hpp>
 #include <aegrip/ae/effect/EffectDescriptor.hpp>
 #include <aegrip/ae/effect/RenderSnapshot.hpp>
@@ -53,6 +54,8 @@ public:
 		(void)time;
 		return {};
 	}
+	/*! The clip the effect is on. */
+	virtual std::optional<ClipInfo> clip() { return std::nullopt; }
 	/*! Adds bytes to the host's cache key of the frame. */
 	virtual Error mixDependency(std::span<const std::uint8_t> bytes) = 0;
 };
@@ -107,6 +110,9 @@ public:
 	std::optional<CompositionCamera> camera(HostTime time);
 	/*! The lights that are on in the composition at a time. The descriptor states `readsLights`. */
 	std::vector<CompositionLight> lights(HostTime time);
+	/*! The clip of the sequence the effect is on, at the frame's time. Nothing in a host without clips. The
+	    descriptor states `readsClip`. */
+	std::optional<ClipInfo> clip();
 
 	/*! Requests the layer the effect is on, at the frame's time or another one. */
 	LayerExtent request(LayerRequest name, const PixelRect& area) { return checkOut(name, kParameterIdRoot, area, info().time); }

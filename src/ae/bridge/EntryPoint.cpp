@@ -129,6 +129,7 @@ struct EffectModule::State {
 	HostProfile profile;
 	AEGP_PluginID plugin{0};
 	bridge::PanelControls panels;
+	bridge::FlattenedSequences flattened;
 
 	/*! Two of the host's entry points can be the first call, and only one makes the effect. */
 	std::mutex making;
@@ -140,8 +141,13 @@ struct EffectModule::State {
 	Error globalSetup(const raw::EntryArguments& call);
 	Error globalSetdown();
 	Error sequence(Command command, const raw::EntryArguments& call);
-	/*! Sets up the data of a new effect, of a stored one, or of a copy of one that runs. */
-	Error setUpSequence(Command command, const raw::EntryArguments& call, const bridge::SharedSequence& shared);
+	/*! Sets up the data of a new effect, of a stored one, or of one whose data was flattened. */
+	Error setUpSequence(const raw::EntryArguments& call);
+	/*! The same where the copies of an effect share their data. */
+	Error setUpSharedSequence(Command command, const raw::EntryArguments& call, const bridge::SharedSequence& shared);
+	void storeSetUp(const raw::EntryArguments& call, const Instance& instance, bridge::Identity identity, const bridge::Holding& holding) const;
+	void flattenSequence(const raw::EntryArguments& call, const bridge::SharedSequence& shared);
+	Error setDownSequence(const raw::EntryArguments& call, const bridge::SharedSequence& shared);
 	Instance instanceOf(const PF_InData& in) const;
 	/*! Runs a hook that may change the sequence data, and stores the change. */
 	template <typename Hook>
@@ -348,6 +354,7 @@ Error EffectModule::State::globalSetup(const raw::EntryArguments& call)
 Error EffectModule::State::globalSetdown()
 {
 	panels.clear();
+	flattened.clear();
 	declaration->tearDown();
 	KernelEngine::shared().releaseDeviceState();
 	const std::lock_guard lock(making);
@@ -360,82 +367,194 @@ Instance EffectModule::State::instanceOf(const PF_InData& in) const
 	return bridge::decodeSequence(in, bridge::SharedSequence(in, profile), declaration->descriptor().sequenceType);
 }
 
-Error EffectModule::State::setUpSequence(Command command, const raw::EntryArguments& call, const bridge::SharedSequence& shared)
+void EffectModule::State::storeSetUp(const raw::EntryArguments& call, const Instance& instance, bridge::Identity identity, const bridge::Holding& holding) const
+{
+	const Bytes bytes = bridge::encodeSequence(instance, identity, holding);
+	if (call.command == PF_Cmd_SEQUENCE_SETUP) {
+		// The arguments hold no data yet.
+		call.out->sequence_data = bridge::newHandle(*call.in, bytes.data(), bytes.size());
+	} else {
+		bridge::storeSequence(*call.in, *call.out, bytes);
+	}
+}
+
+Error EffectModule::State::setUpSequence(const raw::EntryArguments& call)
 {
 	const PF_InData& in = *call.in;
-	const EffectDeclaration& effect = *declaration;
-	const std::shared_ptr<const FlatType>& type = declaration->descriptor().sequenceType;
-	const auto store = [&](const Instance& instance, bridge::Identity identity, std::optional<bridge::EffectNumber> reference) {
-		const Bytes bytes = bridge::encodeSequence(instance, identity, reference);
-		if (command == Command::SequenceSetup) {
-			// The arguments hold no data yet.
-			call.out->sequence_data = bridge::newHandle(in, bytes.data(), bytes.size());
-		} else {
-			bridge::storeSequence(in, *call.out, bytes);
-		}
-	};
-	// A copy for a render thread takes the data of the effect it copies. The effect's hooks ran there.
-	if (const bridge::SharedBytes live = shared.join()) {
-		store(bridge::decodeSequence(*live, type), bridge::Identity::Kept, shared.number());
+	const bool isNew = call.command == PF_Cmd_SEQUENCE_SETUP || in.sequence_data == nullptr;
+	const bridge::StoredSequence stored = isNew ? bridge::StoredSequence{} : bridge::storedSequence(in);
+	if (stored.holding.isLive) {
+		// The host can also send data that is set up already.
+		call.out->sequence_data = in.sequence_data;
 		return Error::none();
 	}
-	const bool isNew = command == Command::SequenceSetup || in.sequence_data == nullptr;
-	Instance instance = isNew ? Instance::create(type) : bridge::decodeSequence(in, shared, type);
-	if (Error error = isNew ? effect.sequenceCreated(instance) : effect.sequenceRestored(instance)) {
-		return error;
+	const std::shared_ptr<const FlatType>& type = declaration->descriptor().sequenceType;
+	Instance instance = isNew ? Instance::create(type) : bridge::decodeSequence(in, type);
+	const bool livesOn = !isNew && flattened.takeLife(stored.flat);
+	if (!livesOn) {
+		if (Error error = isNew ? declaration->sequenceCreated(instance) : declaration->sequenceRestored(instance)) {
+			return error;
+		}
 	}
-	// Restored data can be a duplicate of another effect's.
-	const bridge::Identity identity = isNew ? bridge::Identity::Kept : bridge::Identity::Shared;
-	if (const bridge::SharedBytes now = shared.offer(bridge::encodeSequence(instance, identity))) {
-		store(bridge::decodeSequence(*now, type), bridge::Identity::Kept, shared.number());
-	} else {
-		store(instance, identity, std::nullopt);
+	try {
+		// Restored data can be a duplicate of another effect's.
+		storeSetUp(call, instance, isNew ? bridge::Identity::Kept : bridge::Identity::Shared, {.reference = {}, .isLive = true, .isCopy = false});
+	} catch (...) {
+		if (livesOn) {
+			flattened.keepLife(stored.flat);
+		} else {
+			declaration->sequenceDestroyed(instance);
+		}
+		throw;
 	}
 	return Error::none();
+}
+
+Error EffectModule::State::setUpSharedSequence(Command command, const raw::EntryArguments& call, const bridge::SharedSequence& shared)
+{
+	const PF_InData& in = *call.in;
+	const bridge::EffectNumber number = shared.number().value();
+	const std::shared_ptr<const FlatType>& type = declaration->descriptor().sequenceType;
+	const bool isNew = command == Command::SequenceSetup;
+	const bridge::StoredSequence stored = isNew || in.sequence_data == nullptr ? bridge::StoredSequence{} : bridge::storedSequence(in);
+
+	// Without data this is a copy for a render thread. It takes the data of the effect it copies, whose
+	// hooks ran there. A copy that comes first registers nothing, so the effect's own data still does.
+	const bool isCopy = !isNew && (in.sequence_data == nullptr || stored.holding.isCopy);
+	const bool isHeld = stored.holding.reference == number;
+	if (isCopy && isHeld) {
+		call.out->sequence_data = in.sequence_data;
+		return Error::none();
+	}
+	const bool wasFlattened = !isNew && !isCopy && !isHeld && flattened.takeReference(number);
+	const bool hasOwned = isHeld || wasFlattened;
+	const bridge::SharedBytes live = hasOwned ? shared.read() : shared.join();
+	bool owns = hasOwned || live != nullptr;
+	std::optional<Instance> own;
+	std::optional<Instance> former;
+	bool startedLife = false;
+	const auto giveBack = [&] {
+		if (wasFlattened) {
+			flattened.keepReference(number);
+		} else if (owns && !isHeld) {
+			shared.leave();
+		}
+		if (startedLife) {
+			declaration->sequenceDestroyed(*own);
+		}
+	};
+	try {
+		if (isCopy || (isNew && live != nullptr)) {
+			storeSetUp(call, live != nullptr ? bridge::decodeSequence(*live, type) : Instance::create(type), bridge::Identity::Kept,
+			           {.reference = owns ? std::optional(number) : std::nullopt, .isLive = false, .isCopy = isCopy});
+			return Error::none();
+		}
+		Instance& instance = own.emplace(isNew ? Instance::create(type) : bridge::decodeSequence(in, type));
+		// Restored data can be a duplicate of another effect's.
+		const bridge::Identity identity = isNew || isHeld ? bridge::Identity::Kept : bridge::Identity::Shared;
+		if (live != nullptr) {
+			former.emplace(bridge::decodeSequence(*live, type));
+		}
+		// The host can bring other data back, as of an earlier state. That data then takes the life over.
+		if (!former || former->flatten() != stored.flat) {
+			if (Error error = isNew ? declaration->sequenceCreated(instance) : declaration->sequenceRestored(instance)) {
+				giveBack();
+				return error;
+			}
+			startedLife = true;
+		}
+		const auto bytes = std::make_shared<const Bytes>(bridge::encodeSequence(instance, identity));
+		if (!owns) {
+			if (const bridge::SharedBytes others = shared.offer(bytes)) {
+				former.emplace(bridge::decodeSequence(*others, type));
+			}
+			owns = true;
+		}
+		storeSetUp(call, instance, identity, {.reference = number, .isLive = false, .isCopy = false});
+		// The data of the host counts for every copy.
+		shared.publish(bytes);
+	} catch (...) {
+		giveBack();
+		throw;
+	}
+	if (startedLife && former) {
+		declaration->sequenceDestroyed(*former);
+	}
+	return Error::none();
+}
+
+void EffectModule::State::flattenSequence(const raw::EntryArguments& call, const bridge::SharedSequence& shared)
+{
+	const PF_InData& in = *call.in;
+	const bridge::Holding holding = bridge::storedSequence(in).holding;
+	const Bytes bytes = bridge::encodeSequence(bridge::decodeSequence(in, shared, declaration->descriptor().sequenceType), bridge::Identity::Shared);
+	// The effect lives on, and its copies still render. The next setup or setdown takes this over.
+	Bytes flat = holding.isLive ? bridge::storedSequence(bytes).flat : Bytes{};
+	bridge::storeSequence(in, *call.out, bytes);
+	if (holding.reference && holding.reference == shared.number()) {
+		flattened.keepReference(*holding.reference);
+	} else if (holding.isLive) {
+		flattened.keepLife(std::move(flat));
+	}
+}
+
+Error EffectModule::State::setDownSequence(const raw::EntryArguments& call, const bridge::SharedSequence& shared)
+{
+	const PF_InData& in = *call.in;
+	call.out->sequence_data = nullptr;
+	if (in.sequence_data == nullptr) {
+		return Error::none();
+	}
+	// The host has no further use for the data, so it all goes back whatever the author's code does.
+	bridge::StoredSequence stored;
+	std::optional<Instance> instance;
+	Error failure;
+	try {
+		stored = bridge::storedSequence(in);
+		instance.emplace(bridge::decodeSequence(in, shared, declaration->descriptor().sequenceType));
+	} catch (...) {
+		failure = caught();
+	}
+	bridge::disposeHandle(in, in.sequence_data);
+	const std::optional<bridge::EffectNumber> number = shared.number();
+	bool isLast = false;
+	if (number) {
+		const bool owns = stored.holding.reference == number || (!stored.holding.isCopy && flattened.takeReference(number));
+		// The effect lives on in its other copies.
+		isLast = owns && shared.leave();
+	} else {
+		isLast = stored.holding.isLive || flattened.takeLife(stored.flat);
+	}
+	if (isLast && instance) {
+		declaration->sequenceDestroyed(*instance);
+	}
+	return failure;
 }
 
 Error EffectModule::State::sequence(Command command, const raw::EntryArguments& call)
 {
 	const PF_InData& in = *call.in;
-	const std::shared_ptr<const FlatType>& type = declaration->descriptor().sequenceType;
 	const bridge::SharedSequence shared(in, profile);
 	switch (command) {
 	case Command::SequenceSetup:
 	case Command::SequenceResetup:
-		return setUpSequence(command, call, shared);
+		return shared.number() ? setUpSharedSequence(command, call, shared) : setUpSequence(call);
 	case Command::SequenceFlatten:
 		if (in.sequence_data != nullptr) {
-			const std::optional<bridge::EffectNumber> reference = bridge::referenceIn(in);
-			bridge::storeSequence(in, *call.out, bridge::encodeSequence(bridge::decodeSequence(in, shared, type), bridge::Identity::Shared));
-			// The setup that follows takes a new reference.
-			if (reference && reference == shared.number()) {
-				shared.leave();
-			}
+			flattenSequence(call, shared);
 		}
 		return Error::none();
 	case Command::GetFlattenedSequenceData: {
 		// After Effects crashes when this place keeps an old pointer (Q-AE-004).
 		call.out->sequence_data = nullptr;
 		if (in.sequence_data != nullptr) {
-			const Bytes bytes = bridge::encodeSequence(bridge::decodeSequence(in, shared, type), bridge::Identity::Shared);
+			const Bytes bytes = bridge::encodeSequence(bridge::decodeSequence(in, shared, declaration->descriptor().sequenceType), bridge::Identity::Shared);
 			call.out->sequence_data = bridge::newHandle(in, bytes.data(), bytes.size());
 		}
 		return Error::none();
 	}
 	default:
-		if (in.sequence_data != nullptr) {
-			const Instance instance = bridge::decodeSequence(in, shared, type);
-			const std::optional<bridge::EffectNumber> reference = bridge::referenceIn(in);
-			bridge::disposeHandle(in, in.sequence_data);
-			call.out->sequence_data = nullptr;
-			const bool refers = reference && reference == shared.number();
-			// The effect lives on in its other copies.
-			if (refers ? shared.leave() : shared.read() == nullptr) {
-				declaration->sequenceDestroyed(instance);
-			}
-		}
-		call.out->sequence_data = nullptr;
-		return Error::none();
+		return setDownSequence(call, shared);
 	}
 }
 
@@ -471,8 +590,10 @@ Error EffectModule::State::editSequence(const raw::EntryArguments& call, const H
 
 void EffectModule::State::storeEdited(const raw::EntryArguments& call, const bridge::SharedSequence& shared, const Instance& instance) const
 {
-	if (bridge::storeSequence(*call.in, *call.out, bridge::encodeSequence(instance, bridge::Identity::Kept, bridge::referenceIn(*call.in)))) {
-		shared.publish(bridge::encodeSequence(instance));
+	const bridge::Holding holding = call.in->sequence_data == nullptr ? bridge::Holding{} : bridge::storedSequence(*call.in).holding;
+	auto bytes = std::make_shared<const Bytes>(bridge::encodeSequence(instance));
+	if (bridge::storeSequence(*call.in, *call.out, bridge::encodeSequence(instance, bridge::Identity::Kept, holding))) {
+		shared.publish(std::move(bytes));
 		// After Effects copies the data to its render threads for this flag only.
 		call.out->out_flags |= PF_OutFlag_FORCE_RERENDER;
 	}

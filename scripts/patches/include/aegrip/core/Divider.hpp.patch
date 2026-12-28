@@ -1,0 +1,21 @@
+diff --git a/include/aegrip/core/Divider.hpp b/include/aegrip/core/Divider.hpp
+--- a/include/aegrip/core/Divider.hpp
++++ b/include/aegrip/core/Divider.hpp
+@@ -11,7 +11,7 @@
+ 	- `margintop` → the space above the line, in points.
+ 	- `marginbottom` → the space below the line, in points.
+ 
+-	OpenFX has no divider control, so a divider lowers to a disabled label whose line of box
++	Adobe has no divider control, so a divider lowers to a disabled label whose line of box
+ 	characters is `width` of the full line. The native window draws the full layout.
+ */
+ #pragma once
+@@ -49,7 +49,7 @@ struct DividerLayout {
+ 	/*! Splits a total height between the margins, the odd point going below the line. A height
+ 	    at or below the line's leaves no margin. */
+ 	void setHeight(int total) noexcept;
+-	/*! The label an OpenFX host shows: `width` of `fullLength` box characters, at least one. */
++	/*! The label the host shows: `width` of `fullLength` box characters, at least one. */
+ 	std::string labelLine(std::size_t fullLength = kFullLabelLength) const;
+ 	/*! Writes the layout into a parameter's meta under the configuration keys. */
+ 	void writeMeta(std::map<std::string, Value>& meta) const;

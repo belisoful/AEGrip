@@ -1,0 +1,20 @@
+diff --git a/src/core/StoreKitTransaction.cpp b/src/core/StoreKitTransaction.cpp
+--- a/src/core/StoreKitTransaction.cpp
++++ b/src/core/StoreKitTransaction.cpp
+@@ -2,6 +2,7 @@
+ // Copyright © 2026 Belisoful
+ #include <aegrip/core/StoreKitTransaction.hpp>
+ 
++#include <aegrip/core/Number.hpp>
+ #include <aegrip/core/Plist.hpp>
+ 
+ #include <nlohmann/json.hpp>
+@@ -95,7 +96,7 @@ std::int64_t timeField(const Json& object, const char* key)
+ 	if (found == object.end() || !found->is_number()) {
+ 		return 0;
+ 	}
+-	return static_cast<std::int64_t>(found->get<double>() / 1000.0);
++	return integerFrom<std::int64_t>(found->get<double>() / 1000.0);
+ }
+ 
+ Error formatError(std::string developerMessage)

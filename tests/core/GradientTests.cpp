@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 using namespace aegrip;
 
 namespace {
@@ -84,4 +86,12 @@ TEST(Gradient, RoundTripsThroughTheCodecAndText)
 	EXPECT_FALSE(GradientData::decode(truncated, decoded).ok());
 	EXPECT_TRUE(decoded.empty());
 	EXPECT_FALSE(GradientData::fromText("not base64!", decoded).ok());
+}
+
+TEST(Gradient, StopsOfAnyCountComeBack)
+{
+	const GradientData gradient(std::vector<GradientStop>(5000));
+	GradientData back;
+	ASSERT_TRUE(GradientData::decode(gradient.encode(), back).ok());
+	EXPECT_EQ(back, gradient);
 }

@@ -13,8 +13,7 @@
 	- With `smoothing` above zero, a frame's box and rotation average the samples within
 	  `smoothing` frames on each side.
 	- Coordinates are normalized to the frame with a lower-left origin.
-	- OpenFX has no tracker parameter. The parameter lowers to a Custom parameter holding base64
-	  of `encode`.
+	- Adobe has no tracker parameter. An arbitrary parameter holds the bytes of `encode`.
 */
 #pragma once
 

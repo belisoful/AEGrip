@@ -194,61 +194,54 @@ void _gripAlphaConvert(void* _S9, void* entryPointParams_0, void* globalParams_1
     }
 
 
-    float _S16 = color_0.w;
-
-#line 42
-    float inverse_0;
-
-#line 42
-    if(_S16 > 0.0f)
-    {
-
-#line 42
-        inverse_0 = 1.0f / _S16;
-
-#line 42
-    }
-    else
-    {
-
-#line 42
-        inverse_0 = 1.0f;
-
-#line 42
-    }
-
-#line 42
-    float factor_0;
     if(((&kernelContext_4)->globalParams_0->uniforms_0->mode_0) == int(1))
     {
 
-#line 43
-        factor_0 = _S16;
+#line 42
+        rgb_0 = rgb_0 * (Vector<float, 3> )color_0.w;
 
-#line 43
+#line 42
     }
     else
     {
 
-#line 43
+#line 42
+        bool _S16;
+
+
+
         if(((&kernelContext_4)->globalParams_0->uniforms_0->mode_0) == int(2))
         {
+
+#line 46
+            _S16 = (color_0.w) > 0.0f;
+
+#line 46
         }
         else
         {
 
-#line 43
-            inverse_0 = 1.0f;
+#line 46
+            _S16 = false;
 
-#line 43
+#line 46
         }
 
-#line 43
-        factor_0 = inverse_0;
+#line 46
+        if(_S16)
+        {
 
-#line 43
+#line 46
+            rgb_0 = rgb_0 / (Vector<float, 3> )color_0.w;
+
+#line 46
+        }
+
+#line 42
     }
-    (&kernelContext_4)->globalParams_0->destination_0[_S12] = Vector<float, 4> ((rgb_0 * (Vector<float, 3> )factor_0).x, (rgb_0 * (Vector<float, 3> )factor_0).y, (rgb_0 * (Vector<float, 3> )factor_0).z, _S16);
+
+#line 51
+    (&kernelContext_4)->globalParams_0->destination_0[_S12] = Vector<float, 4> (rgb_0.x, rgb_0.y, rgb_0.z, color_0.w);
     return;
 }
 

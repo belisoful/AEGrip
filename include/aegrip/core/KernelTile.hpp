@@ -40,7 +40,7 @@ struct GripTile {
 	std::uint32_t reserved{0};               /*!< Flags: `kGripTileRowsAscend`. */
 	GripTileMap textures[kGripTextureMapLimit];
 	/*! The full destination image, in the space and order of `destinationBounds`. A kernel built
-	    before AEGrip 0.5.0 declares the members above alone. Introduced in AEGrip 0.1.0. */
+	    from an older module declares the members above alone. Introduced in AEGrip 0.1.0. */
 	float imageBounds[4]{0, 0, 0, 0};
 };
 static_assert(sizeof(GripTile) == 560, "GripTile must match the Slang module's layout");

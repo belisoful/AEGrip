@@ -81,6 +81,15 @@ public:
 		(void)change;
 		return Error::none();
 	}
+	/*! A control in a row or over the layer is about to write a parameter. The host reports no change for
+	    it. It runs at the first write of each parameter in an event, and an error refuses the write. Main
+	    thread. */
+	virtual Error controlWrites(ParameterId id, ParamWriter& params) const
+	{
+		(void)id;
+		(void)params;
+		return Error::none();
+	}
 	/*! The host is about to show the parameters. The descriptor states `updatesParameterUI`. Main
 	    thread. */
 	virtual Error updateParamsUI(ParamAppearance& params, const Instance& instance) const

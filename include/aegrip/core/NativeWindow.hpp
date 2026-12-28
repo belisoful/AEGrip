@@ -4,8 +4,7 @@
 	@file  NativeWindow.hpp
 	@brief A window the plug-in opens inside the host's process.
 
-	Introduced in AEGrip 0.1.0. OpenFX gives a plug-in no window and no inspector view, so a
-	plug-in opens its own:
+	Introduced in AEGrip 0.1.0. Adobe's hosts give an effect no window, so it opens its own:
 
 	- macOS: a floating `NSPanel`, from the Mac platform module. It stays above the host's main
 	  window, and the host keeps the keyboard until a control in the panel needs it.
@@ -36,7 +35,7 @@ using NativeView = std::shared_ptr<void>;
 
 /*! Wraps a platform view. On macOS the result retains the `NSView`, and the release happens on
     the main thread. Elsewhere the result does not own the view. Null gives null. Introduced in
-    AEGrip 0.5.0. */
+    AEGrip 0.1.0. */
 NativeView retainNativeView(void* view);
 
 /*! Width and height in points. Introduced in AEGrip 0.1.0. */
@@ -89,7 +88,7 @@ void setNativeWindowFactory(NativeWindowFactory factory) noexcept;
 
 /*! Makes a window that is not on screen yet. Null for an empty size, off the main thread, and
     where the platform has no window or the process has no user interface. Introduced in
-    AEGrip 0.5.0. */
+    AEGrip 0.1.0. */
 std::unique_ptr<NativeWindow> makeNativeWindow(const WindowRequest& request, std::function<void()> closed);
 
 /*! Whether the caller is on the thread windows belong to. Always true where the platform has no

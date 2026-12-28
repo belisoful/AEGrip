@@ -56,6 +56,7 @@ enum class Capability : std::uint8_t {
 	UserInterface,             /*!< False in a render engine. */
 	CompositionScene,          /*!< An effect reads the camera and the lights of its composition. */
 	SharedEffectData,          /*!< The copies of one effect share memory while the host runs. */
+	ClipInfo,                  /*!< An effect reads the clip it is on and the sequence's time. */
 	Count,
 };
 

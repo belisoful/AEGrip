@@ -10,21 +10,23 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  #include <aegrip/gpu/MetalBackend.hpp>
  
  #include <algorithm>
-@@ -26,7 +28,7 @@ struct SnapshotParams {
+@@ -26,7 +28,8 @@ struct SnapshotParams {
  	std::uint32_t samples;
  	std::uint32_t components;
  	std::uint32_t alpha;  /*!< 0 opaque, 1 premultiplied, 2 unpremultiplied. */
 -	std::uint32_t pad;
 +	std::uint32_t rowsAscend;
++	std::uint32_t order[4];  /*!< Where red, green, blue, and alpha are in a pixel. */
  	std::uint64_t rowBytes;
  };
  
-@@ -40,13 +42,16 @@ struct SnapshotParams {
+@@ -40,13 +43,17 @@ struct SnapshotParams {
      uint samples;
      uint components;
      uint alpha;
 -    uint pad;
 +    uint rowsAscend;
++    uint order[4];
      ulong rowBytes;
  };
  
@@ -37,7 +39,7 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  template <> inline float toUnit<half>(half v) { return v > 0.0h ? min(float(v), 1.0f) : 0.0f; }
  template <> inline float toUnit<float>(float v) { return v > 0.0f ? min(v, 1.0f) : 0.0f; }
  
-@@ -64,7 +69,8 @@ inline void snapshotPixel(device const uchar* source, device uchar4* out, consta
+@@ -64,17 +71,18 @@ inline void snapshotPixel(device const uchar* source, device uchar4* out, consta
      }
      float4 sum = 0.0f;
      for (uint j = 0; j < p.samples; ++j) {
@@ -46,8 +48,21 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
 +        device const uchar* row = source + (p.rowsAscend != 0 ? y : p.sourceHeight - 1ul - y) * p.rowBytes;
          for (uint i = 0; i < p.samples; ++i) {
              device const T* s = (device const T*)row + sampleAt(gid.x, i, p.samples, p.sourceWidth, p.width) * p.components;
-             const float first = toUnit<T>(s[0]);
-@@ -87,6 +93,7 @@ inline void snapshotPixel(device const uchar* source, device uchar4* out, consta
+-            const float first = toUnit<T>(s[0]);
++            const float first = toUnit<T>(s[p.order[0]]);
+             if (p.components == 1) {
+                 sum += float4(first, first, first, 1.0f);
+                 continue;
+             }
+-            float4 color = float4(first, toUnit<T>(s[1]), toUnit<T>(s[2]), 1.0f);
++            float4 color = float4(first, toUnit<T>(s[p.order[1]]), toUnit<T>(s[p.order[2]]), 1.0f);
+             if (p.components == 4 && p.alpha != 0) {
+-                color.a = toUnit<T>(s[3]);
++                color.a = toUnit<T>(s[p.order[3]]);
+                 if (p.alpha == 2) {
+                     color.rgb *= color.a;
+                 }
+@@ -87,6 +95,7 @@ inline void snapshotPixel(device const uchar* source, device uchar4* out, consta
  
  kernel void snapshot_byte(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<uchar>(source, out, p, gid); }
  kernel void snapshot_short(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<ushort>(source, out, p, gid); }
@@ -55,7 +70,7 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  kernel void snapshot_half(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<half>(source, out, p, gid); }
  kernel void snapshot_float(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<float>(source, out, p, gid); }
  )MSL";
-@@ -96,6 +103,7 @@ const char* kernelNameFor(BitDepth depth) noexcept
+@@ -96,6 +105,7 @@ const char* kernelNameFor(BitDepth depth) noexcept
  	switch (depth) {
  	case BitDepth::UInt8: return "snapshot_byte";
  	case BitDepth::UInt16: return "snapshot_short";
@@ -63,7 +78,7 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  	case BitDepth::Half: return "snapshot_half";
  	case BitDepth::Float: return "snapshot_float";
  	case BitDepth::None: break;
-@@ -132,7 +140,7 @@ struct MetalLivePublisher::Impl {
+@@ -132,7 +142,7 @@ struct MetalLivePublisher::Impl {
  	bool stopping{false};
  	std::thread worker;
  
@@ -72,7 +87,7 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  	{
  		const char* kernel = kernelNameFor(image.desc.depth);
  		const std::shared_ptr<MetalContext> backend = MetalContext::forQueue(image.queue);
-@@ -152,6 +160,7 @@ struct MetalLivePublisher::Impl {
+@@ -152,6 +162,7 @@ struct MetalLivePublisher::Impl {
  			return Error::make(ErrorCode::Memory, "No Metal buffer is available for a live image");
  		}
  		SnapshotParams params{};
@@ -80,7 +95,17 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  		params.sourceWidth = static_cast<std::uint32_t>(image.desc.bounds.width());
  		params.sourceHeight = static_cast<std::uint32_t>(image.desc.bounds.height());
  		params.width = static_cast<std::uint32_t>(out.bounds.width());
-@@ -235,7 +244,7 @@ MetalLivePublisher::~MetalLivePublisher()
+@@ -159,6 +170,9 @@ struct MetalLivePublisher::Impl {
+ 		params.samples = static_cast<std::uint32_t>(LiveImageFeed::samplesPerAxis(image.desc, out.bounds));
+ 		params.components = static_cast<std::uint32_t>(componentCount(image.desc.components));
+ 		params.alpha = alphaMode(image.desc.premultiplication);
++		for (std::size_t c = 0; c < 4; ++c) {
++			params.order[c] = static_cast<std::uint32_t>(image.desc.componentOf(c));
++		}
+ 		params.rowBytes = static_cast<std::uint64_t>(image.rowBytes);
+ 		MetalDispatch dispatch;
+ 		dispatch.pipeline = pipeline;
+@@ -235,7 +249,7 @@ MetalLivePublisher::~MetalLivePublisher()
  	}
  }
  
@@ -89,7 +114,7 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  {
  	const bool usable = image.api == GpuApi::Metal && image.handle != nullptr && !image.desc.bounds.empty() && image.desc.components != Components::None
  	                    && image.rowBytes >= static_cast<std::ptrdiff_t>(image.desc.minimumRowBytes());
-@@ -250,7 +259,7 @@ bool MetalLivePublisher::publish(std::size_t slot, const GpuImage& image)
+@@ -250,7 +264,7 @@ bool MetalLivePublisher::publish(std::size_t slot, const GpuImage& image)
  		impl_->underWay[slot] = true;
  	}
  	Impl::Copy copy;
@@ -98,7 +123,7 @@ diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
  	{
  		const std::lock_guard<std::mutex> lock(impl_->mutex);
  		if (failed) {
-@@ -272,6 +281,16 @@ void MetalLivePublisher::waitIdle()
+@@ -272,6 +286,16 @@ void MetalLivePublisher::waitIdle()
  	impl_->changed.wait(lock, [this] { return std::none_of(impl_->underWay.begin(), impl_->underWay.end(), [](bool busy) { return busy; }); });
  }
  

@@ -8,15 +8,15 @@
 	Introduced in AEGrip 0.1.0. This is FxGrip's `FxGripOSCPart` family and
 	`FxGripOnScreenControl` without a host API: the core owns the geometry, the hit test, the
 	drag state machine, and the parameter binding, and emits its drawing through a `DrawKit`
-	(`Research/Comparison.md` §3.8). The OpenFX adapter renders the kit with the draw suite or
-	with OpenGL and supplies the canvas transform; the mini host records it for tests.
+	(`Research/Comparison.md` §3.8). The bridge renders the kit with Drawbot
+	and supplies the canvas transform; the mini host records it for tests.
 
 	Conventions the parts share:
 
 	- The canvas is the host's canonical coordinate space, y up. Pen positions and drawing use
 	  it. A handle's size and hit radius are in screen pixels and scale by the pixel scale, so
 	  grab targets keep their size at every zoom.
-	- Position parameters hold canonical coordinates (OpenFX `XYAbsolute`); the object space of
+	- Position parameters hold canonical coordinates; the object space of
 	  a shape is that space.
 	- Sizes (a circle's radius, a box's width) are canonical units; angles default to radians,
 	  and `radiansPerUnit` adapts a parameter stored in degrees.
@@ -121,7 +121,7 @@ struct OverlayModifiers {
 	/*! Command on macOS, Control elsewhere: a click that deletes. Introduced in AEGrip 0.1.0. */
 	constexpr bool isDeleteClick(bool macConvention = kOverlayMacConvention) const noexcept { return has(macConvention ? OverlayModifier::Command : OverlayModifier::Control); }
 	/*! Control on macOS: a click that opens the contextual menu. Never elsewhere. Introduced in
-	    AEGrip 0.5.0. */
+	    AEGrip 0.1.0. */
 	constexpr bool isContextMenu(bool macConvention = kOverlayMacConvention) const noexcept { return macConvention && has(OverlayModifier::Control); }
 	constexpr OverlayModifiers& set(OverlayModifier m, bool on = true) noexcept
 	{
@@ -627,7 +627,7 @@ std::vector<std::unique_ptr<OverlayPart>> boxParts(std::uint8_t options, int fir
     rotation handle when `angle` names a parameter. Introduced in AEGrip 0.1.0. */
 std::vector<std::unique_ptr<OverlayPart>> trackerRegionParts(int firstPartId, ParameterId lowerLeft, ParameterId upperRight, ParameterId angle = kParameterIdNone);
 /*! Adds a tracker region's parts to a control, numbered after its highest part. Introduced in
-    AEGrip 0.5.0. */
+    AEGrip 0.1.0. */
 void addTrackerRegionParts(OverlayControl& control, ParameterId lowerLeft, ParameterId upperRight, ParameterId angle = kParameterIdNone);
 
 /*! Snaps an angle to 45° increments when Shift is held. */

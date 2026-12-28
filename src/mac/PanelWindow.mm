@@ -67,7 +67,7 @@ public:
 		                                        defer:YES];
 		panel_.title = panelTitle(request.title);
 		panel_.releasedWhenClosed = NO;
-		// A plain window falls behind Resolve's main window (Docs/Parity.md section 5).
+		// A plain window falls behind a host's main window.
 		panel_.floatingPanel = YES;
 		panel_.hidesOnDeactivate = NO;
 		// The host's keyboard shortcuts keep working until a view that needs the keyboard is clicked.

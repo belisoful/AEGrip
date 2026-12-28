@@ -50,6 +50,7 @@ set(AEGRIP_LAYER_TOOLS
   core/MacClassNames
   core/MediaView
   core/NativeWindow
+  core/Number
   core/ObjectTracker
   core/ObjectTrackerData
   core/Overlay

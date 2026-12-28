@@ -42,7 +42,41 @@ diff --git a/src/gpu/CpuKernelBackend.cpp b/src/gpu/CpuKernelBackend.cpp
  		return Float4{texel[0], texel[1], texel[2], texel[3]};
  	}
  
-@@ -110,16 +109,16 @@ private:
+@@ -86,13 +85,20 @@ private:
+ 	    kernel that samples a pixel's center computes the coordinate in single precision, and
+ 	    the product lands a few units in the last place off the integer. A position within
+ 	    that error of an integer is the integer, so a center sample reads one texel exactly.
+-	    The window is `extent * 2^-21` texels: under a thousandth of a texel for an HD frame,
+-	    and no wider than the 1/256 texel a GPU sampler resolves up to 8192 pixels. */
+-	static float texelPosition(float coordinate, float extent) noexcept
++	    The error grows with the pixel's distance from the layer's origin, `reach`. The window is
++	    `reach * 2^-21` texels: under a thousandth of a texel for an HD frame, and no wider than
++	    the 1/256 texel a GPU sampler resolves up to 8192 pixels. */
++	static float texelPosition(float coordinate, float extent, float reach) noexcept
+ 	{
+ 		const float position = coordinate * extent - 0.5f;
+ 		const float nearest = std::round(position);
+-		return std::fabs(position - nearest) <= extent * 0x1p-21f ? nearest : position;
++		return std::fabs(position - nearest) <= reach * 0x1p-21f ? nearest : position;
++	}
++
++	/*! The largest number on an axis that the kernel's arithmetic holds. */
++	static float reach(int first, int last) noexcept
++	{
++		return std::max({std::fabs(static_cast<float>(first)), std::fabs(static_cast<float>(last)), static_cast<float>(last - first)});
+ 	}
+ 
+ 	Float4 sample(float u, float v) const noexcept
+@@ -104,22 +110,23 @@ private:
+ 		const float width = static_cast<float>(b.width());
+ 		const float height = static_cast<float>(b.height());
+ 		// Texel centers sit at half-integers; clamp-to-edge holds the edge texel outside.
+-		const float fx = std::clamp(texelPosition(u, width), 0.0f, width - 1.0f);
+-		const float fy = std::clamp(texelPosition(v, height), 0.0f, height - 1.0f);
++		// `fmax` puts a coordinate that is no number on the edge.
++		const float fx = std::fmin(std::fmax(texelPosition(u, width, reach(b.x1, b.x2)), 0.0f), width - 1.0f);
++		const float fy = std::fmin(std::fmax(texelPosition(v, height, reach(b.y1, b.y2)), 0.0f), height - 1.0f);
+ 		const int x0 = static_cast<int>(std::floor(fx));
  		const int y0 = static_cast<int>(std::floor(fy));
  		const float tx = fx - static_cast<float>(x0);
  		const float ty = fy - static_cast<float>(y0);
@@ -63,7 +97,7 @@ diff --git a/src/gpu/CpuKernelBackend.cpp b/src/gpu/CpuKernelBackend.cpp
  		Float4 out;
  		for (int i = 0; i < 4; ++i) {
  			const float top = a[static_cast<size_t>(i)] + (c[static_cast<size_t>(i)] - a[static_cast<size_t>(i)]) * tx;
-@@ -130,6 +129,7 @@ private:
+@@ -130,6 +137,7 @@ private:
  	}
  
  	const ImageView* view_;
@@ -71,7 +105,7 @@ diff --git a/src/gpu/CpuKernelBackend.cpp b/src/gpu/CpuKernelBackend.cpp
  };
  
  /*! The destination: a float tile the kernel writes through `refAt`. */
-@@ -200,6 +200,7 @@ Error CpuKernelBackend::makeScratch(const KernelImage& like, const RectI& bounds
+@@ -200,6 +208,7 @@ Error CpuKernelBackend::makeScratch(const KernelImage& like, const RectI& bounds
  	desc.regionOfDefinition = bounds;
  	desc.depth = BitDepth::Float;
  	desc.components = Components::RGBA;
@@ -79,7 +113,7 @@ diff --git a/src/gpu/CpuKernelBackend.cpp b/src/gpu/CpuKernelBackend.cpp
  	auto buffer = std::make_shared<ImageBuffer>(desc);
  	out = KernelImage{};
  	out.connected = true;
-@@ -237,7 +238,7 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
+@@ -237,7 +246,7 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
  		if (image != nullptr && image->connected && image->isGpu()) {
  			return Error::make(ErrorCode::InvalidParameter, "The CPU backend reads CPU sources").with("texture", bound.name);
  		}
@@ -88,8 +122,30 @@ diff --git a/src/gpu/CpuKernelBackend.cpp b/src/gpu/CpuKernelBackend.cpp
  		if (view != nullptr && bound.mapIndex < bounds.size()) {
  			bounds[bound.mapIndex] = view->desc.bounds;
  		}
-@@ -315,8 +316,9 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
+@@ -297,6 +306,7 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
+ 		VaryingInput input{{0, firstRow, 0}, {groupsX, endRow, 1}};
+ 		entry(&input, nullptr, globals.data());
+ 	};
++	Error failure;
+ 	unsigned bands = 1;
+ 	if (d.threading != nullptr) {
+ 		bands = std::max(1u, std::min(groupsY, d.threading->cpuCount() * 2));
+@@ -305,7 +315,7 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
+ 		runBand(0, groupsY);
+ 	} else {
+ 		const unsigned rowsPerBand = (groupsY + bands - 1) / bands;
+-		d.threading->parallelFor(bands, [&](unsigned index, unsigned) {
++		failure = d.threading->parallelFor(bands, [&](unsigned index, unsigned) {
+ 			const unsigned first = index * rowsPerBand;
+ 			runBand(first, std::min(groupsY, first + rowsPerBand));
+ 		});
+@@ -313,10 +323,14 @@ Error CpuKernelBackend::dispatch(const KernelDispatch& d)
+ 	if (aborted) {
+ 		return Error::cancelled();
  	}
++	if (failure) {
++		return failure;
++	}
  	// The float tile converts into the destination's depth.
  	for (int y = window.y1; y < window.y2; ++y) {
 +		const unsigned row = static_cast<unsigned>(d.rowsAscend ? y - window.y1 : window.y2 - 1 - y);

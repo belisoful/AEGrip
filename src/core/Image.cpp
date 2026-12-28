@@ -145,6 +145,9 @@ std::uint16_t floatToHalf(float f) noexcept
 	const std::uint16_t sign = static_cast<std::uint16_t>((bits >> 16) & 0x8000);
 	std::int32_t exponent = static_cast<std::int32_t>((bits >> 23) & 0xFF) - 127 + 15;
 	std::uint32_t mantissa = bits & 0x7FFFFF;
+	if (exponent == 0xFF - 127 + 15 && mantissa != 0) {
+		return static_cast<std::uint16_t>(sign | 0x7E00);
+	}
 	if (exponent >= 0x1F) {
 		return static_cast<std::uint16_t>(sign | 0x7C00);
 	}
@@ -200,32 +203,22 @@ float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t compo
 	return 0.0f;
 }
 
-namespace {
-
-/*! A value inside 0 through 1. A NaN gives 0, as it does on a GPU. */
-constexpr float unit(float value) noexcept
-{
-	return value > 0.0f ? std::min(value, 1.0f) : 0.0f;
-}
-
-}  // namespace
-
 void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component, float value) noexcept
 {
 	switch (depth) {
 	case BitDepth::UInt8: {
-		const float clamped = unit(value);
+		const float clamped = clampedToUnit(value);
 		pixel[component] = static_cast<std::uint8_t>(std::lround(clamped * 255.0f));
 		break;
 	}
 	case BitDepth::UInt16: {
-		const float clamped = unit(value);
+		const float clamped = clampedToUnit(value);
 		const std::uint16_t v = static_cast<std::uint16_t>(std::lround(clamped * 65535.0f));
 		std::memcpy(pixel + component * 2, &v, 2);
 		break;
 	}
 	case BitDepth::UInt15: {
-		const float clamped = unit(value);
+		const float clamped = clampedToUnit(value);
 		const std::uint16_t v = static_cast<std::uint16_t>(std::lround(clamped * 32768.0f));
 		std::memcpy(pixel + component * 2, &v, 2);
 		break;

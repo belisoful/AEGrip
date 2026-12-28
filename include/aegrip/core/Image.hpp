@@ -108,12 +108,19 @@ struct GpuImage {
 
 /*! Converts an IEEE 754 half to a float. */
 float halfToFloat(std::uint16_t h) noexcept;
-/*! Converts a float to an IEEE 754 half, rounding to nearest even. */
+/*! Converts a float to an IEEE 754 half, rounding to nearest even. A NaN stays one. */
 std::uint16_t floatToHalf(float f) noexcept;
+
+/*! A value inside 0 to 1. A NaN gives 0, as it does on a GPU, so one bad pixel stays one pixel in a sum
+    and has a defined result when it is rounded. Introduced in AEGrip 0.1.0. */
+constexpr float clampedToUnit(float value) noexcept
+{
+	return value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f;
+}
 
 /*! Reads one component as a float in [0, 1] for integer depths. */
 float readComponent(const std::uint8_t* pixel, BitDepth depth, std::size_t component) noexcept;
-/*! Writes one component from a float, clamping and rounding for integer depths. */
+/*! Writes one component from a float. An integer depth takes `clampedToUnit` of it, rounded. */
 void writeComponent(std::uint8_t* pixel, BitDepth depth, std::size_t component, float value) noexcept;
 
 /*! A number that differs for images that differ in their pixels or their description, up to the

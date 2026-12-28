@@ -63,7 +63,7 @@ ParamValue ParamReader::readAt(ParameterId id, HostTime time) const
 ParamValue ParamReader::accepted(const ParamSpec& wanted, ParamValue value) const
 {
 	if (wanted.type != ParamType::Arbitrary) {
-		Result<Value> plain = wanted.accept(value.value);
+		Result<Value> plain = wanted.acceptStored(value.value);
 		if (!plain.ok()) {
 			throw AEGripException(plain.error());
 		}

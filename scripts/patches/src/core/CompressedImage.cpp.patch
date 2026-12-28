@@ -1,0 +1,51 @@
+diff --git a/src/core/CompressedImage.cpp b/src/core/CompressedImage.cpp
+--- a/src/core/CompressedImage.cpp
++++ b/src/core/CompressedImage.cpp
+@@ -5,6 +5,7 @@
+ #include <aegrip/core/Codec.hpp>
+ 
+ #include <algorithm>
++#include <array>
+ #include <cstring>
+ 
+ AEGRIP_NAMESPACE_BEGIN
+@@ -72,6 +73,20 @@ void writePixel(std::uint8_t* pixel, BitDepth depth, Components target, Componen
+ 	}
+ }
+ 
++/*! Moves the channels of packed RGBA pixels from the image's order to red, green, blue, alpha. */
++void orderAsRgba(Bytes& packed, const ImageDesc& desc) noexcept
++{
++	const std::size_t unit = bytesPerComponent(desc.depth);
++	const std::size_t pixelBytes = desc.pixelBytes();
++	std::array<std::uint8_t, 16> pixel{};
++	for (std::size_t at = 0; at + pixelBytes <= packed.size(); at += pixelBytes) {
++		std::memcpy(pixel.data(), packed.data() + at, pixelBytes);
++		for (std::size_t c = 0; c < 4; ++c) {
++			std::memcpy(packed.data() + at + c * unit, pixel.data() + desc.componentOf(c) * unit, unit);
++		}
++	}
++}
++
+ }  // namespace
+ 
+ CompressedImage CompressedImage::fromPacked(Bytes packed, const ImageGeometry& geometry, Compression compression, float quality)
+@@ -119,6 +134,9 @@ std::optional<CompressedImage> CompressedImage::make(const ImageView& view, Comp
+ 	for (int y = 0; y < geometry.height; ++y) {
+ 		std::memcpy(packed.data() + static_cast<std::size_t>(y) * packedRow, view.data + static_cast<std::ptrdiff_t>(y) * view.rowBytes, packedRow);
+ 	}
++	if (view.desc.componentOf(0) != 0 || view.desc.componentOf(2) != 2) {
++		orderAsRgba(packed, view.desc);
++	}
+ 	return fromPacked(std::move(packed), geometry, compression, quality);
+ }
+ 
+@@ -213,7 +231,7 @@ std::optional<CompressedImage> CompressedImage::decode(std::span<const std::uint
+ 	}
+ 	geometry.depth = static_cast<BitDepth>(depth);
+ 	geometry.components = static_cast<Components>(components);
+-	if (depth > static_cast<std::uint8_t>(BitDepth::Float) || components > static_cast<std::uint8_t>(Components::XY) || compression > static_cast<std::uint8_t>(Compression::AVIF) || !geometry.valid()) {
++	if (compression > static_cast<std::uint8_t>(Compression::AVIF) || !geometry.valid()) {
+ 		return std::nullopt;
+ 	}
+ 	const auto codec = static_cast<Compression>(compression);

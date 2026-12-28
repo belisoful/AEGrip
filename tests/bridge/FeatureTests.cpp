@@ -139,6 +139,37 @@ TEST_F(Bridge, AGpuFrameCarriesTheSameWatermark)
 	}
 }
 
+TEST_F(Bridge, AFrameOrAnInputTooLargeForTheGpuRendersOnTheCpu)
+{
+	static const FrameKernel kernel(AEGRIP_KERNEL(GripInspect));
+	script.describe = [](EffectDescriptor& descriptor) { descriptor.rendersOnGpu = true; };
+	int inputWidth = 0;
+	script.pre = [&inputWidth](const Everything&, PreRender& pre) {
+		pre.request(Everything::kSource, {0, 0, inputWidth, 2});
+		pre.resultFrom(Everything::kSource);
+		return Error::none();
+	};
+	script.render = [](const Everything&, const RenderFrame& frame) { return kernel.run(frame, {{"radius", 8.0}, {"gain", 1.0}, {"center", Point2D{0, 0}}, {"invert", false}, {"count", 1}, {"level", 0.5}, {"small", 1}, {"byte", 2}, {"MODE", 8}, {"TAPS", 1}, {"FILL", 0.5}}); };
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	if (!plugin->setUpGpu()) {
+		GTEST_SKIP() << "No Metal device";
+	}
+	const auto isOnGpu = [&](int input, int result) {
+		inputWidth = input;
+		AppliedEffect effect(*plugin, {20000, 2, &ramp});
+		RenderSettings settings;
+		settings.gpu = true;
+		settings.requested = PixelRect{0, 0, result, 2};
+		const Rendered frame = effect.render(settings);
+		EXPECT_EQ(frame.error, PF_Err_NONE) << frame.message;
+		EXPECT_EQ(frame.width, std::min(input, result));
+		return frame.gpu;
+	};
+	EXPECT_TRUE(isOnGpu(16384, 16384));
+	EXPECT_FALSE(isOnGpu(16385, 16385));
+	EXPECT_FALSE(isOnGpu(16385, 10)) << "the input alone is too wide";
+}
+
 TEST_F(Bridge, AMaskReachesTheRenderInItsPixels)
 {
 	std::vector<PathData> read;

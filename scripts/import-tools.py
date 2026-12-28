@@ -39,8 +39,8 @@ ADAPTER_RENAMES = (
     ("#pragma once\n\n", "#pragma once\n\n#include <aegrip/adapters/ofxgrip/Namespace.hpp>\n\n"),
 )
 SUFFIXES = (".hpp", ".cpp", ".mm")
-# The version a tool arrives in. The gap may hold a line break inside a comment.
-INTRODUCED = re.compile(r"(Introduced in OfxGrip)(\s+)\d+\.\d+\.\d+")
+# A version of OfxGrip becomes the one a tool arrives in. The gap may hold a line break inside a comment.
+VERSION = re.compile(r"(\bOfxGrip)(\s+)\d+\.\d+\.\d+")
 
 
 class ImportProblem(Exception):
@@ -52,7 +52,7 @@ def digest(data):
 
 
 def rename(text, renames=RENAMES):
-    text = INTRODUCED.sub(r"\g<1>\g<2>0.1.0", text)
+    text = VERSION.sub(r"\g<1>\g<2>0.1.0", text)
     for old, new in renames:
         text = text.replace(old, new)
     return text

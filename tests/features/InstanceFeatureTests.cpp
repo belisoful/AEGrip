@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <stdexcept>
 #include <thread>
 
 using namespace sample;
@@ -229,6 +230,9 @@ protected:
 			[&](EffectDescriptor& descriptor) {
 				channel = &descriptor.add<Channel>(ChannelIdentity{"UUID", "com.example.plain", "Plain", "1.2.3"}, mailbox, settings, [this](const ChannelMessage& message, ParamChange& change) {
 					taken.push_back(message.name);
+					if (message.name == "Broken") {
+						throw std::runtime_error("a receiver's failure");
+					}
 					return message.name == "Bad" ? Error::make(ErrorCode::Value, "Not for this effect") : change.set(amount, 5.0);
 				});
 			},
@@ -300,6 +304,22 @@ TEST_F(ChannelFeature, AMessageWaitsForTheUsersNextChange)
 	EXPECT_EQ(std::count(taken.begin(), taken.end(), "To another"), 0);
 	EXPECT_EQ(host.values[1].value.toDouble(), 5.0);
 	EXPECT_EQ(channel->pendingCount(instance.id()), 0u);
+	ASSERT_FALSE(change(*effect, host, 1, instance));
+	EXPECT_EQ(taken.size(), 3u);
+}
+
+TEST_F(ChannelFeature, AMessageWhoseReceiverThrowsIsTakenOnce)
+{
+	make();
+	Instance instance = Instance::create(nullptr);
+	ASSERT_FALSE(effect->sequenceCreated(instance));
+	ASSERT_FALSE(send("Broken", instance.id()));
+	ASSERT_FALSE(send("Broken"));
+	ASSERT_FALSE(send("Next"));
+	TableHost host(afterEffects());
+	ASSERT_FALSE(change(*effect, host, 1, instance));
+	EXPECT_EQ(taken.size(), 3u);
+	EXPECT_EQ(host.values[1].value.toDouble(), 5.0);
 	ASSERT_FALSE(change(*effect, host, 1, instance));
 	EXPECT_EQ(taken.size(), 3u);
 }

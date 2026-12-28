@@ -1,0 +1,13 @@
+diff --git a/include/aegrip/core/InferenceDiskCache.hpp b/include/aegrip/core/InferenceDiskCache.hpp
+--- a/include/aegrip/core/InferenceDiskCache.hpp
++++ b/include/aegrip/core/InferenceDiskCache.hpp
+@@ -48,7 +48,8 @@ public:
+ 	InferenceDiskCache& operator=(const InferenceDiskCache&) = delete;
+ 
+ 	/*! The key of the output a signature gives for a source image: 64 hexadecimal digits. The
+-	    source's bounds, depth, layout, premultiplication, and every pixel take part. */
++	    source's bounds, depth, layout, channel order, premultiplication, and every pixel take
++	    part. */
+ 	static std::string key(std::string_view signature, const ImageView& source);
+ 
+ 	/*! The image stored under a key, or null. A file that is missing, cut short, or written by

@@ -9,20 +9,6 @@ diff --git a/include/aegrip/adapters/ofxgrip/RenderSnapshot.hpp b/include/aegrip
  #include <vector>
  
  AEGRIP_OFXGRIP_NAMESPACE_BEGIN
-@@ -52,11 +53,11 @@ struct RenderInfo {
- 	std::string resolvePage;           /*!< `Edit`, `Color`, or `Fusion` on Resolve; else empty. */
- 	Time effectDuration{0};            /*!< The effect's duration in frames. Introduced in AEGrip 0.1.0. */
- 	/*! The timing of each input clip of the context and of the output clip, in that order. Introduced in
--	    AEGrip 0.5.0. */
-+	    AEGrip 0.1.0. */
- 	std::vector<ClipTiming> clips;
- 	/*! How far a transition has run at `time`, from 0 (all of `SourceFrom`) to 1 (all of
- 	    `SourceTo`). The host controls it. Set in the Transition context only. Introduced in
--	    AEGrip 0.5.0. */
-+	    AEGrip 0.1.0. */
- 	std::optional<double> transition;
- 	/*! The time of the `Source` frame a retimer shows at `time`. A fractional time lies between
- 	    two frames. The host controls it. Set in the Retimer context only. Introduced in AEGrip
 @@ -133,6 +134,9 @@ private:
      `BuildSnapshot` so extensions add their blobs, then calls `build`. */
  class RenderSnapshotBuilder {
