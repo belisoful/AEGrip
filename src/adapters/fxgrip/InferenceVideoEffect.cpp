@@ -3,6 +3,7 @@
 #include <aegrip/adapters/fxgrip/InferenceVideoEffect.hpp>
 
 #include <aegrip/ae/effect/Priority.hpp>
+#include <aegrip/core/PathText.hpp>
 
 #include <mutex>
 #include <utility>
@@ -121,7 +122,7 @@ void InferenceVideoEffect::onGenerationStateChanged(InferenceVideoState) {}
 
 Error InferenceVideoEffect::renderFromClip(RenderContext&, const std::filesystem::path& clip)
 {
-	return Error::make(ErrorCode::Unsupported, "The effect reads no frame from its generated clip").with("clip", clip.string());
+	return Error::make(ErrorCode::Unsupported, "The effect reads no frame from its generated clip").with("clip", pathText(clip));
 }
 
 Error InferenceVideoEffect::renderWithoutClip(RenderContext& context)

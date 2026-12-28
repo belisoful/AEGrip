@@ -1,7 +1,28 @@
 diff --git a/src/inference/InferKitBackend.cpp b/src/inference/InferKitBackend.cpp
 --- a/src/inference/InferKitBackend.cpp
 +++ b/src/inference/InferKitBackend.cpp
-@@ -121,7 +121,7 @@ std::vector<float> topDownFloat(const ImageBuffer& image)
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+ #include <aegrip/inference/InferKitBackend.hpp>
++#include <aegrip/core/PathText.hpp>
+ 
+ #include <nlohmann/json.hpp>
+ 
+@@ -70,10 +71,10 @@ struct Functions {
+ 	}
+ };
+ 
+-void* openLibrary(const std::string& path) noexcept
++void* openLibrary(const std::string& path)
+ {
+ #if defined(_WIN32)
+-	return static_cast<void*>(::LoadLibraryA(path.c_str()));
++	return static_cast<void*>(::LoadLibraryW(pathFromText(path).c_str()));
+ #else
+ 	return ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+ #endif
+@@ -121,7 +122,7 @@ std::vector<float> topDownFloat(const ImageBuffer& image)
  			switch (view.desc.components) {
  			case Components::RGBA:
  				for (std::size_t c = 0; c < 4; ++c) {
@@ -10,7 +31,7 @@ diff --git a/src/inference/InferKitBackend.cpp b/src/inference/InferKitBackend.c
  				}
  				break;
  			case Components::RGB:
-@@ -174,7 +174,10 @@ Error imageFrom(const Json& entry, const NfkBuffer& buffer, InferenceImage& out)
+@@ -174,7 +175,10 @@ Error imageFrom(const Json& entry, const NfkBuffer& buffer, InferenceImage& out)
  		return Error::make(ErrorCode::Unsupported, "InferKit returned a pixel format AEGrip does not read").with("format", std::to_string(format));
  	}
  	const std::uint64_t needed = static_cast<std::uint64_t>(width) * sourcePixelBytes;
@@ -22,7 +43,7 @@ diff --git a/src/inference/InferKitBackend.cpp b/src/inference/InferKitBackend.c
  		return Error::make(ErrorCode::Codec, "InferKit returned a pixel buffer shorter than its geometry");
  	}
  	auto image = std::make_shared<ImageBuffer>(desc);
-@@ -331,39 +334,43 @@ Error InferKitBackend::run(const InferenceRequest& request, InferenceResult& res
+@@ -331,39 +335,43 @@ Error InferKitBackend::run(const InferenceRequest& request, InferenceResult& res
  	if (!document.is_object() || !document.contains("outputs") || !document["outputs"].is_object()) {
  		return Error::make(ErrorCode::Codec, "InferKit returned a result with no outputs").with("model", impl_->catalogIdentifier);
  	}

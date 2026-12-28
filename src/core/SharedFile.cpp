@@ -3,6 +3,7 @@
 #include <aegrip/core/SharedFile.hpp>
 
 #include <aegrip/core/Uuid.hpp>
+#include <aegrip/core/PathText.hpp>
 
 #include <cstring>
 #include <fstream>
@@ -105,7 +106,7 @@ Error replaceFile(const std::filesystem::path& source, const std::filesystem::pa
 		}
 		Sleep(1);
 	}
-	return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", target.string()).with("reason", std::system_category().message(static_cast<int>(error)));
+	return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", pathText(target)).with("reason", std::system_category().message(static_cast<int>(error)));
 }
 
 #else
@@ -127,7 +128,7 @@ Error replaceFile(const std::filesystem::path& source, const std::filesystem::pa
 	std::error_code ec;
 	std::filesystem::rename(source, target, ec);
 	if (ec) {
-		return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", target.string()).with("reason", ec.message());
+		return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", pathText(target)).with("reason", ec.message());
 	}
 	return Error::none();
 }
@@ -146,7 +147,7 @@ Error writeSharedFile(const std::filesystem::path& target, std::span<const std::
 		out.close();
 		if (!out) {
 			std::filesystem::remove(temporary, ignored);
-			return Error::make(ErrorCode::Failed, "The file cannot be written").with("path", target.string());
+			return Error::make(ErrorCode::Failed, "The file cannot be written").with("path", pathText(target));
 		}
 	}
 	if (Error e = replaceFile(temporary, target)) {

@@ -1,11 +1,12 @@
 diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
 --- a/src/core/LicensingProviders.cpp
 +++ b/src/core/LicensingProviders.cpp
-@@ -3,12 +3,14 @@
+@@ -3,12 +3,15 @@
  #include <aegrip/core/LicensingProviders.hpp>
  
  #include <aegrip/core/Digest.hpp>
 +#include <aegrip/core/Number.hpp>
++#include <aegrip/core/PathText.hpp>
 +#include <aegrip/core/SharedFile.hpp>
  
  #include <nlohmann/json.hpp>
@@ -18,7 +19,7 @@ diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
  
  AEGRIP_NAMESPACE_BEGIN
  
-@@ -42,13 +44,20 @@ std::int64_t fixedClock(const LicensingSettings& settings)
+@@ -42,13 +45,20 @@ std::int64_t fixedClock(const LicensingSettings& settings)
  
  std::string readFile(const std::filesystem::path& path)
  {
@@ -45,16 +46,18 @@ diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
  }
  
  }  // namespace
-@@ -172,7 +181,7 @@ void StaticLicensingProvider::setEntitlement(std::optional<LicenseEntitlement> e
+@@ -171,8 +181,8 @@ void StaticLicensingProvider::setEntitlement(std::optional<LicenseEntitlement> e
+ 
  TrialLicensingProvider::TrialLicensingProvider(const LicensingSettings& settings)
  {
- 	directory_ = setting(settings, "directory");
+-	directory_ = setting(settings, "directory");
 -	days_ = std::max(1, static_cast<int>(settings.count("days") != 0 ? settings.at("days").toDouble(14) : 14));
++	directory_ = pathFromText(setting(settings, "directory"));
 +	days_ = std::max(1, integerFrom<int>(settings.count("days") != 0 ? settings.at("days").toDouble(14) : 14));
  	fixedNow_ = fixedClock(settings);
  }
  
-@@ -198,20 +207,19 @@ std::int64_t TrialLicensingProvider::firstRun(std::string_view productId)
+@@ -198,20 +208,19 @@ std::int64_t TrialLicensingProvider::firstRun(std::string_view productId)
  			Json j = Json::parse(text, nullptr, false, true);
  			if (j.is_object() && j.contains("firstRun")) {
  				if (j["firstRun"].is_number()) {
@@ -80,7 +83,16 @@ diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
  		}
  	} else {
  		start = now();
-@@ -270,31 +278,49 @@ std::filesystem::path FileLicensingProvider::licensePath(std::string_view produc
+@@ -252,7 +261,7 @@ std::optional<LicenseEntitlement> TrialLicensingProvider::entitlement(std::strin
+ 
+ FileLicensingProvider::FileLicensingProvider(const LicensingSettings& settings)
+ {
+-	directory_ = setting(settings, "directory");
++	directory_ = pathFromText(setting(settings, "directory"));
+ 	secret_ = setting(settings, "secret");
+ 	machineId_ = setting(settings, "machineId");
+ 	fixedNow_ = fixedClock(settings);
+@@ -270,31 +279,49 @@ std::filesystem::path FileLicensingProvider::licensePath(std::string_view produc
  
  std::string FileLicensingProvider::canonicalText(const LicenseEntitlement& e, unsigned licensedMajor)
  {
@@ -142,7 +154,7 @@ diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
  {
  	Record record;
  	record.entitlement.productId = std::string(productId);
-@@ -304,7 +330,6 @@ FileLicensingProvider::Record FileLicensingProvider::read(std::string_view produ
+@@ -304,7 +331,6 @@ FileLicensingProvider::Record FileLicensingProvider::read(std::string_view produ
  		record.entitlement.status = LicenseStatus::Revoked;
  		return record;
  	};
@@ -150,7 +162,7 @@ diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
  	if (text.empty()) {
  		record.status = LicenseStatus::Unlicensed;
  		record.entitlement.status = LicenseStatus::Unlicensed;
-@@ -312,10 +337,16 @@ FileLicensingProvider::Record FileLicensingProvider::read(std::string_view produ
+@@ -312,10 +338,16 @@ FileLicensingProvider::Record FileLicensingProvider::read(std::string_view produ
  	}
  	Json j = Json::parse(text, nullptr, false, true);
  	LicenseEntitlement e;
@@ -169,7 +181,7 @@ diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
  	Sha256Digest signature{};
  	Sha256Digest expected{};
  	parseHexDigest(hexDigest(hmacSha256(secret_, canonicalText(e, record.licensedMajor))), expected);
-@@ -371,7 +402,7 @@ void FileLicensingProvider::stopObserving(std::string_view productId)
+@@ -371,7 +403,7 @@ void FileLicensingProvider::stopObserving(std::string_view productId)
  
  std::uint32_t FileLicensingProvider::capabilities() const
  {
@@ -178,7 +190,7 @@ diff --git a/src/core/LicensingProviders.cpp b/src/core/LicensingProviders.cpp
  }
  
  std::optional<LicenseEntitlement> FileLicensingProvider::entitlement(std::string_view productId)
-@@ -383,22 +414,41 @@ std::optional<LicenseEntitlement> FileLicensingProvider::entitlement(std::string
+@@ -383,22 +415,41 @@ std::optional<LicenseEntitlement> FileLicensingProvider::entitlement(std::string
  	return record.entitlement;
  }
  

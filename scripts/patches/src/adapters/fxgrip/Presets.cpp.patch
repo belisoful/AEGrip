@@ -1,7 +1,15 @@
 diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
 --- a/src/adapters/fxgrip/Presets.cpp
 +++ b/src/adapters/fxgrip/Presets.cpp
-@@ -159,7 +159,7 @@ std::filesystem::path bundleDirectoryFor(const std::filesystem::path& reported)
+@@ -3,6 +3,7 @@
+ #include <aegrip/adapters/fxgrip/Presets.hpp>
+ 
+ #include <aegrip/adapters/fxgrip/MetaExtension.hpp>
++#include <aegrip/core/PathText.hpp>
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -159,7 +160,7 @@ std::filesystem::path bundleDirectoryFor(const std::filesystem::path& reported)
  		return {};
  	}
  	for (std::filesystem::path p = reported; !p.empty() && p != p.root_path(); p = p.parent_path()) {
@@ -10,7 +18,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  			return p;
  		}
  		if (p.parent_path() == p) {
-@@ -238,6 +238,29 @@ std::vector<ChoiceOption> presetMenuOptions(const std::vector<PresetMenuEntry>&
+@@ -238,6 +239,29 @@ std::vector<ChoiceOption> presetMenuOptions(const std::vector<PresetMenuEntry>&
  	return out;
  }
  
@@ -40,7 +48,16 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manifest, const std::filesystem::path& bundlePath, const std::filesystem::path& userSupportDirectory, std::string_view tag)
  {
  	std::vector<Preset> plugin;
-@@ -259,6 +282,39 @@ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manif
+@@ -247,7 +271,7 @@ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manif
+ 		}
+ 	}
+ 	if (!bundlePath.empty() && !tag.empty()) {
+-		const std::vector<Preset> bundled = presetsInDirectory(bundleDirectoryFor(bundlePath) / "Contents" / "Resources" / "Presets" / std::string(tag), tag, PresetSource::Bundle);
++		const std::vector<Preset> bundled = presetsInDirectory(bundleDirectoryFor(bundlePath) / "Contents" / "Resources" / "Presets" / pathFromText(tag), tag, PresetSource::Bundle);
+ 		plugin.insert(plugin.end(), bundled.begin(), bundled.end());
+ 	}
+ 	std::vector<Preset> user;
+@@ -259,6 +283,39 @@ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manif
  
  // ---- PresetManager ------------------------------------------------------------------------------
  
@@ -80,7 +97,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  PresetManager::PresetManager(EffectHost& host, MetaManager* meta) : host_(host), meta_(meta) {}
  
  Preset PresetManager::capture(std::string_view name, std::string_view tag, const PresetCaptureOptions& options) const
-@@ -373,10 +429,12 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
+@@ -373,10 +430,12 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
  		}
  		return spec;
  	};
@@ -95,7 +112,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  				source = std::move(*remapped);
  			}
  		}
-@@ -404,11 +462,15 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
+@@ -404,11 +463,15 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
  			if (writes.empty()) {
  				continue;
  			}
@@ -113,7 +130,34 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  			for (const auto& [at, value] : writes) {
  				note(params.set(id, at, value));
  			}
-@@ -537,12 +599,6 @@ Error PresetManager::saveUserPreset(Preset& preset) const
+@@ -465,7 +528,7 @@ std::filesystem::path PresetManager::bundlePresetDirectory(std::string_view tag)
+ 	if (bundle.empty() || tag.empty()) {
+ 		return {};
+ 	}
+-	return bundle / "Contents" / "Resources" / "Presets" / std::string(tag);
++	return bundle / "Contents" / "Resources" / "Presets" / pathFromText(tag);
+ }
+ 
+ std::filesystem::path PresetManager::userPresetDirectory(std::string_view tag) const
+@@ -473,7 +536,7 @@ std::filesystem::path PresetManager::userPresetDirectory(std::string_view tag) c
+ 	if (tag.empty()) {
+ 		return {};
+ 	}
+-	return host_.services().paths().userSupportDirectory() / "Presets" / std::string(tag);
++	return host_.services().paths().userSupportDirectory() / "Presets" / pathFromText(tag);
+ }
+ 
+ std::vector<Preset> PresetManager::bundlePresets(std::string_view tag) const
+@@ -528,7 +591,7 @@ Error PresetManager::saveUserPreset(Preset& preset) const
+ 	if (dir.empty()) {
+ 		return Error::make(ErrorCode::Value, "A user preset needs a tag").with("preset", preset.name);
+ 	}
+-	const std::filesystem::path file = dir / Preset::fileNameFor(preset.name);
++	const std::filesystem::path file = dir / pathFromText(Preset::fileNameFor(preset.name));
+ 	if (Error e = preset.save(file)) {
+ 		return e;
+ 	}
+@@ -537,12 +600,6 @@ Error PresetManager::saveUserPreset(Preset& preset) const
  	return Error::none();
  }
  
@@ -126,7 +170,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  namespace {
  
  /*! The row of a recorded selection name, or -1. */
-@@ -594,52 +650,9 @@ bool PresetsExtension::load(EffectHost& host, int index)
+@@ -594,52 +651,9 @@ bool PresetsExtension::load(EffectHost& host, int index)
  		lastIndex_[id] = 0;
  	}
  	manager_ = std::make_unique<PresetManager>(host, meta_);
@@ -179,7 +223,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  void PresetsExtension::handle(Event& event)
  {
  	switch (event.id) {
-@@ -648,10 +661,6 @@ void PresetsExtension::handle(Event& event)
+@@ -648,10 +662,6 @@ void PresetsExtension::handle(Event& event)
  		break;
  	case EventId::InstanceChanged:
  		onChange(static_cast<const ChangeEvent&>(event));
@@ -190,7 +234,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  		break;
  	default:
  		break;
-@@ -660,8 +669,8 @@ void PresetsExtension::handle(Event& event)
+@@ -660,8 +670,8 @@ void PresetsExtension::handle(Event& event)
  
  std::vector<PresetMenuEntry> PresetsExtension::entries(ParameterId control) const
  {
@@ -201,7 +245,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  }
  
  std::string PresetsExtension::tagOf(ParameterId control) const
-@@ -687,36 +696,36 @@ void PresetsExtension::record(ParameterId control, std::string_view name)
+@@ -687,36 +697,36 @@ void PresetsExtension::record(ParameterId control, std::string_view name)
  }
  
  void PresetsExtension::restoreSelections()
@@ -256,7 +300,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  		return;
  	}
  	Value current;
-@@ -730,7 +739,7 @@ void PresetsExtension::select(ParameterId control, int index)
+@@ -730,7 +740,7 @@ void PresetsExtension::select(ParameterId control, int index)
  {
  	HostServices& services = host()->services();
  	ParameterService& params = services.parameters();
@@ -265,7 +309,7 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  	auto restore = [&]() {
  		const int previous = lastIndex_[control];
  		if (previous != index) {
-@@ -764,7 +773,6 @@ void PresetsExtension::select(ParameterId control, int index)
+@@ -764,7 +774,6 @@ void PresetsExtension::select(ParameterId control, int index)
  		if (!preset) {
  			services.log().warning("The preset " + entry.name + " is no longer available");
  			restore();
@@ -273,7 +317,16 @@ diff --git a/src/adapters/fxgrip/Presets.cpp b/src/adapters/fxgrip/Presets.cpp
  			return;
  		}
  		Preset copy = *preset;
-@@ -791,14 +799,8 @@ void PresetsExtension::select(ParameterId control, int index)
+@@ -781,7 +790,7 @@ void PresetsExtension::select(ParameterId control, int index)
+ 		std::error_code ec;
+ 		std::filesystem::create_directories(dir, ec);
+ 		if (!services.paths().reveal(dir)) {
+-			services.feedback().message(MessageKind::Message, "aegrip.presets.reveal", "User presets live in " + dir.string());
++			services.feedback().message(MessageKind::Message, "aegrip.presets.reveal", "User presets live in " + pathText(dir));
+ 		}
+ 		restore();
+ 		return;
+@@ -791,14 +800,8 @@ void PresetsExtension::select(ParameterId control, int index)
  		preset.createdBy = control;
  		if (Error e = manager_->saveUserPreset(preset)) {
  			services.feedback().message(MessageKind::Error, "aegrip.presets.save", "The preset could not be saved: " + e.message());

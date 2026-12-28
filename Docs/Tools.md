@@ -25,6 +25,9 @@ the kernel contract, the compiled kernels, and the vendored headers under `exter
 `tests/gpu/KernelEngineTests.cpp` and `KernelColorTests.cpp` are AEGrip's own files. They hold the CPU and
 Metal cases of OfxGrip's tests of the same names.
 
+The Windows views, the tool window, and the window thread are the units under `win/`. `src/win/Dialogs.cpp` is
+AEGrip's own.
+
 `src/core/Services.cpp` is not taken. It holds only the names of OpenFX's action phases.
 
 The parts of the FxGrip adapter that name no host are units of the same list: the manifest, its JSON form, the
@@ -58,6 +61,7 @@ The sessions that own those repositories make the change there.
 | `FrameExtras`: a picture, a text, and a live image on any frame, without an effect type | `gpu/FrameExtras` | — | Open. OfxGrip has the functions in its render layer |
 | The events of `OverlayControl` are virtual, so a control can stand in for another one | Patch of `Overlay` | — | Done, `fe74469` |
 | `PerInstance`: an object for each applied effect, found by its identifier | `ae/features/PerInstance` | — | Not needed. OfxGrip has an object per instance |
+| `PathText`: a path as UTF-8 text and back. On Windows `path.string()` uses the system's code page, which changes or refuses other characters | `core/PathText`, with patches of `Preset`, `Presets`, `InferenceDiskCache`, `InstanceChannel`, `LicensingProviders`, `SharedFile`, `StoreKitLicensing`, `StringTable`, `FxFactoryLicensing`, `InferKitBackend` | — | Open |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
 
 ### Found by the code audit of step 10

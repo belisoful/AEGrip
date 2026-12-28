@@ -70,6 +70,34 @@
       "cacheVariables": {
         "AEGRIP_COVERAGE": "ON"
       }
+    },
+    {
+      "name": "windows",
+      "inherits": "base",
+      "displayName": "Debug (Windows x64, inside a Visual Studio x64 developer prompt)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-release",
+      "inherits": "windows",
+      "displayName": "Release (Windows x64)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "windows-arm64",
+      "inherits": "windows",
+      "displayName": "Debug (Windows on ARM, inside an x64_arm64 developer prompt, after the preset windows)",
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "Windows",
+        "CMAKE_SYSTEM_PROCESSOR": "ARM64",
+        "AEGRIP_PIPL_DIR": "${sourceDir}/build/windows/pipl"
+      }
     }
   ],
   "buildPresets": [
@@ -96,6 +124,18 @@
     {
       "name": "coverage",
       "configurePreset": "coverage"
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows"
+    },
+    {
+      "name": "windows-release",
+      "configurePreset": "windows-release"
+    },
+    {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64"
     }
   ],
   "testPresets": [
@@ -142,6 +182,20 @@
       },
       "environment": {
         "LLVM_PROFILE_FILE": "${sourceDir}/build/coverage/profiles/%4m.profraw"
+      }
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-release",
+      "configurePreset": "windows-release",
+      "output": {
+        "outputOnFailure": true
       }
     }
   ]

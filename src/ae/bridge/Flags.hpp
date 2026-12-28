@@ -29,6 +29,10 @@ A_u_long packedVersion(const EffectVersion& version) noexcept;
 /*! The source of an effect's PiPL resource, in the language of Apple's `Rez` and Adobe's template. */
 std::string piplSource(const EffectDeclaration& declaration, std::string_view entryName);
 
+/*! The bytes of the same resource for Windows. The build puts them into the plug-in as a file. The resource
+    compiler changes bytes from 0x80 on in a string literal (Q-ADOBE-ANY-003). One file serves x64 and ARM. */
+std::string windowsPipl(const EffectDeclaration& declaration, std::string_view entryName);
+
 /*! The reserved word of the resource and of the registration. Adobe's samples state it. */
 inline constexpr A_long kReservedInfo = 8;
 

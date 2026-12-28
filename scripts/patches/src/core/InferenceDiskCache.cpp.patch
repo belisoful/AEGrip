@@ -1,7 +1,15 @@
 diff --git a/src/core/InferenceDiskCache.cpp b/src/core/InferenceDiskCache.cpp
 --- a/src/core/InferenceDiskCache.cpp
 +++ b/src/core/InferenceDiskCache.cpp
-@@ -22,8 +22,9 @@ AEGRIP_NAMESPACE_BEGIN
+@@ -4,6 +4,7 @@
+ 
+ #include <aegrip/core/Codec.hpp>
+ #include <aegrip/core/Digest.hpp>
++#include <aegrip/core/PathText.hpp>
+ #include <aegrip/core/SharedFile.hpp>
+ 
+ #include <algorithm>
+@@ -22,8 +23,9 @@ AEGRIP_NAMESPACE_BEGIN
  namespace {
  
  constexpr std::string_view kMagic = "OGIC";
@@ -13,7 +21,24 @@ diff --git a/src/core/InferenceDiskCache.cpp b/src/core/InferenceDiskCache.cpp
  constexpr std::string_view kExtension = ".ogic";
  constexpr std::string_view kTemporaryExtension = ".tmp";
  constexpr int kMaxSide = 1 << 16;
-@@ -84,6 +85,7 @@ Bytes encodeHeader(const ImageDesc& desc, std::uint64_t payload)
+@@ -40,13 +42,13 @@ bool isKey(std::string_view text) noexcept
+ 
+ bool isStoredFile(const std::filesystem::path& path)
+ {
+-	return path.extension().string() == kExtension && isKey(path.stem().string());
++	return pathText(path.extension()) == kExtension && isKey(pathText(path.stem()));
+ }
+ 
+ bool isTemporaryFile(const std::filesystem::path& path)
+ {
+-	const std::string name = path.filename().string();
+-	return path.extension().string() == kTemporaryExtension && name.size() > 64 && isKey(std::string_view(name).substr(0, 64));
++	const std::string name = pathText(path.filename());
++	return pathText(path.extension()) == kTemporaryExtension && name.size() > 64 && isKey(std::string_view(name).substr(0, 64));
+ }
+ 
+ /*! The image's rows without padding: a view of the pixels when they are packed, a copy
+@@ -84,6 +86,7 @@ Bytes encodeHeader(const ImageDesc& desc, std::uint64_t payload)
  	out.u8(static_cast<std::uint8_t>(desc.components));
  	out.u8(static_cast<std::uint8_t>(desc.premultiplication));
  	out.u8(static_cast<std::uint8_t>(desc.field));
@@ -21,7 +46,7 @@ diff --git a/src/core/InferenceDiskCache.cpp b/src/core/InferenceDiskCache.cpp
  	out.f64(desc.pixelAspect);
  	out.f64(desc.renderScale.x);
  	out.f64(desc.renderScale.y);
-@@ -113,19 +115,21 @@ bool decodeHeader(std::span<const std::uint8_t> header, ImageDesc& desc, std::ui
+@@ -113,19 +116,21 @@ bool decodeHeader(std::span<const std::uint8_t> header, ImageDesc& desc, std::ui
  	std::uint8_t components = 0;
  	std::uint8_t premultiplication = 0;
  	std::uint8_t field = 0;
@@ -45,7 +70,7 @@ diff --git a/src/core/InferenceDiskCache.cpp b/src/core/InferenceDiskCache.cpp
  	const std::int64_t width = static_cast<std::int64_t>(desc.bounds.x2) - desc.bounds.x1;
  	const std::int64_t height = static_cast<std::int64_t>(desc.bounds.y2) - desc.bounds.y1;
  	if (width <= 0 || height <= 0 || width > kMaxSide || height > kMaxSide) {
-@@ -232,7 +236,7 @@ std::string InferenceDiskCache::key(std::string_view signature, const ImageView&
+@@ -232,7 +237,7 @@ std::string InferenceDiskCache::key(std::string_view signature, const ImageView&
  	text += signature;
  	text += '\n';
  	const ImageDesc& desc = source.desc;
@@ -54,3 +79,18 @@ diff --git a/src/core/InferenceDiskCache.cpp b/src/core/InferenceDiskCache.cpp
  		text += std::to_string(value);
  		text += ' ';
  	}
+@@ -303,12 +308,12 @@ Error InferenceDiskCache::store(const std::string& key, const ImageView& image)
+ 		if (!out) {
+ 			out.close();
+ 			std::filesystem::remove(temporary, ec);
+-			return Error::make(ErrorCode::Failed, "The inference cache could not write a file").with("path", temporary.string());
++			return Error::make(ErrorCode::Failed, "The inference cache could not write a file").with("path", pathText(temporary));
+ 		}
+ 	}
+ 	if (Error e = replaceFile(temporary, target)) {
+ 		std::filesystem::remove(temporary, ec);
+-		return Error::make(ErrorCode::Failed, "The inference cache could not place a file", e.describe()).with("path", target.string());
++		return Error::make(ErrorCode::Failed, "The inference cache could not place a file", e.describe()).with("path", pathText(target));
+ 	}
+ 	impl_->trim();
+ 	return Error::none();

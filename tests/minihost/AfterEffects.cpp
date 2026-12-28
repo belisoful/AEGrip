@@ -10,7 +10,11 @@
 #include <aegrip/gpu/MetalBackend.hpp>
 #endif
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -1623,17 +1627,30 @@ void Arbitrary::dispose(PF_ArbitraryH value) const
 
 Bundle::Bundle(const std::filesystem::path& bundle)
 {
+#if defined(_WIN32)
+	// The plug-in is one file, which holds the resource too.
+	resource = bundle;
+	library = LoadLibraryW(bundle.c_str());
+	if (library == nullptr) {
+		throw std::runtime_error("the plug-in does not load, system error " + std::to_string(GetLastError()));
+	}
+#else
 	const std::string name = bundle.stem().string();
 	resource = bundle / "Contents" / "Resources" / (name + ".rsrc");
 	library = dlopen((bundle / "Contents" / "MacOS" / name).c_str(), RTLD_NOW | RTLD_LOCAL);
 	if (library == nullptr) {
 		throw std::runtime_error(dlerror());
 	}
+#endif
 }
 
 void* Bundle::symbol(const std::string& name) const
 {
+#if defined(_WIN32)
+	return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(library), name.c_str()));
+#else
 	return dlsym(library, name.c_str());
+#endif
 }
 
 }  // namespace minihost

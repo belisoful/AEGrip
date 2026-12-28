@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright © 2026 Belisoful
 #include <aegrip/inference/InferKitBackend.hpp>
+#include <aegrip/core/PathText.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -70,10 +71,10 @@ struct Functions {
 	}
 };
 
-void* openLibrary(const std::string& path) noexcept
+void* openLibrary(const std::string& path)
 {
 #if defined(_WIN32)
-	return static_cast<void*>(::LoadLibraryA(path.c_str()));
+	return static_cast<void*>(::LoadLibraryW(pathFromText(path).c_str()));
 #else
 	return ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif

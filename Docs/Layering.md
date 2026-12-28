@@ -120,9 +120,12 @@ it runs any code. The flags that `GLOBAL_SETUP` returns must match it (Guide, Q-
 
 - `EffectDescriptor` is the only declaration. The author states intent, such as "renders 32-bit float"
   or "reads layers at other times". The framework derives the flags.
-- The build runs the declaration once in a small tool, which writes the PiPL source. Apple's `Rez`
-  compiles it with Adobe's own template. On Windows the SDK's PiPL tool takes that place, and a check
-  reads the bytes back (Q-ADOBE-ANY-003).
+- The build runs the declaration once in a small tool, which writes the resource in two forms. On the Mac, Apple's
+  `Rez` compiles the source with Adobe's own template. On Windows the resource script takes the finished bytes from a
+  file, because the resource compiler changes bytes from 0x80 on in a string (Q-ADOBE-ANY-003). Adobe's PiPL tool
+  is not used. A test compares both forms, property by property.
+- One Windows resource serves x64 and ARM. The ARM build cannot run its own tools on an x64 machine, so it takes the
+  bytes from the finished x64 build (`AEGRIP_PIPL_DIR`).
 - The same declaration answers `GLOBAL_SETUP` and Premiere's registration function
   (`PluginDataEntryFunction2`).
 - A build test decodes the finished resource and compares it with the runtime flags.
@@ -133,6 +136,9 @@ Flags that depend on each other are set together:
   An effect can turn it off.
 - SmartFX is on for every effect in After Effects. The plain render selector serves Premiere, which
   has no SmartFX.
+
+On Windows a plug-in is the single file `<name>.aex`. An effect that needs files of its own, such as presets or string
+tables, looks for them in the folder `<name>.plugin` beside it, with the layout of a Mac bundle.
 
 A binary holds one effect. The guide calls several PiPLs in one binary possible and not recommended,
 and says Premiere does not support them. The registry of effects is a table, so more than one is a

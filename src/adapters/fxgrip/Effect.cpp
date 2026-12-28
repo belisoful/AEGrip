@@ -772,7 +772,7 @@ void ManifestEffect::setup(EffectDescriptor& descriptor)
 		throwIf(Error::make(ErrorCode::InvalidManifest, "The effect has no factory"));
 	}
 	EffectManifest manifest = core.prepared();
-	core.plugin = pluginFileOf(&kFirstProbe);
+	core.plugin = resourceBundleOf(pluginFileOf(&kFirstProbe));
 	core.paths = std::make_shared<SystemPaths>(manifest.identity.pluginId);
 	core.identity = {manifest.identity.pluginId, manifest.identity.uuid, manifest.version, {}, core.plugin};
 	const std::vector<ParameterSpec> all = manifest.flattenedParameters();

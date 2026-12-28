@@ -1,7 +1,11 @@
 diff --git a/src/core/StoreKitLicensing.cpp b/src/core/StoreKitLicensing.cpp
 --- a/src/core/StoreKitLicensing.cpp
 +++ b/src/core/StoreKitLicensing.cpp
-@@ -6,7 +6,6 @@
+@@ -3,10 +3,10 @@
+ #include <aegrip/core/StoreKitLicensing.hpp>
+ 
+ #include <aegrip/core/SharedFile.hpp>
++#include <aegrip/core/PathText.hpp>
  
  #include <chrono>
  #include <cstdlib>
@@ -9,7 +13,7 @@ diff --git a/src/core/StoreKitLicensing.cpp b/src/core/StoreKitLicensing.cpp
  #include <system_error>
  #include <vector>
  
-@@ -42,13 +41,11 @@ std::string percentEncoded(std::string_view text)
+@@ -42,13 +42,11 @@ std::string percentEncoded(std::string_view text)
  	return out;
  }
  
@@ -27,7 +31,7 @@ diff --git a/src/core/StoreKitLicensing.cpp b/src/core/StoreKitLicensing.cpp
  }
  
  bool boolValue(const PlistValue* value)
-@@ -208,13 +205,14 @@ bool StoreKitEntitlementRecord::fromPlist(const PlistValue& plist, StoreKitEntit
+@@ -208,13 +206,14 @@ bool StoreKitEntitlementRecord::fromPlist(const PlistValue& plist, StoreKitEntit
  	const std::int64_t kind = plist.get("kind") != nullptr ? plist.get("kind")->toInteger(0) : 0;
  	record.kind = kind >= 0 && kind <= static_cast<std::int64_t>(LicenseKind::Trial) ? static_cast<LicenseKind>(kind) : LicenseKind::Perpetual;
  	record.isTrial = boolValue(plist.get("isTrial"));
@@ -46,7 +50,7 @@ diff --git a/src/core/StoreKitLicensing.cpp b/src/core/StoreKitLicensing.cpp
  	record.jws = stringValue(plist.get("jws"));
  	out = std::move(record);
  	return true;
-@@ -261,18 +259,7 @@ Error StoreKitEntitlementStore::save(const std::map<std::string, StoreKitEntitle
+@@ -261,18 +260,7 @@ Error StoreKitEntitlementStore::save(const std::map<std::string, StoreKitEntitle
  	for (const auto& [key, record] : records) {
  		root.set(key, record.toPlist());
  	}
@@ -66,3 +70,12 @@ diff --git a/src/core/StoreKitLicensing.cpp b/src/core/StoreKitLicensing.cpp
  }
  
  std::filesystem::path StoreKitEntitlementStore::groupContainerFile(std::string_view appGroup)
+@@ -306,7 +294,7 @@ StoreKitLauncher storeKitApplicationLauncher(std::string application)
+ StoreKitLicensingProvider::StoreKitLicensingProvider(const LicensingSettings& settings)
+ : appGroup_(settingText(settings, "appGroup")), application_(settingText(settings, "application")), fixedNow_(settingTime(settings, "now"))
+ {
+-	std::filesystem::path file = settingText(settings, "path");
++	std::filesystem::path file = pathFromText(settingText(settings, "path"));
+ 	if (file.empty()) {
+ 		file = StoreKitEntitlementStore::groupContainerFile(appGroup_);
+ 	}

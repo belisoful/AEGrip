@@ -50,4 +50,11 @@ private:
     Windows. Empty when the system does not tell. */
 std::filesystem::path pluginFileOf(const void* address);
 
+/*! The folder that holds `Contents/Resources` for a plug-in's file.
+
+	@discussion On the Mac it is the bundle itself. A `.aex` is one file. Its texts and presets lie beside it, in a
+	folder of the same name that ends in `.plugin` and has the layout of the Mac's bundle. Without that
+	folder the answer is the file. */
+std::filesystem::path resourceBundleOf(const std::filesystem::path& pluginFile);
+
 AEGRIP_NAMESPACE_END

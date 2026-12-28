@@ -140,6 +140,8 @@ TEST(Declaration, WrongDescriptorsAreNamed)
 	EXPECT_TRUE(problemsOf(Change([](EffectDescriptor&) {})).empty());
 	EXPECT_EQ(problemsOf(Change([](auto& d) { d.name.clear(); })), Messages{"the name is empty"});
 	EXPECT_EQ(problemsOf(Change([](auto& d) { d.matchName = std::string(32, 'm'); })), Messages{"the match name is longer than 31 bytes"});
+	EXPECT_EQ(problemsOf(Change([](auto& d) { d.supportUrl = std::string(256, 'u'); })), Messages{"the support URL is longer than 255 bytes"});
+	EXPECT_EQ(problemsOf(Change([](auto& d) { d.supportUrl = std::string(255, 'u'); })), Messages{});
 	EXPECT_EQ(problemsOf(Change([](auto& d) { d.matchName = "Gl\xC3\xBChen"; })), Messages{"the match name holds a character outside ASCII"});
 	EXPECT_EQ(problemsOf(Change([](auto& d) {
 		          d.rendersOnGpu = true;

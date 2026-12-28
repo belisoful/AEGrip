@@ -7,7 +7,8 @@
 	Introduced in AEGrip 0.1.0. Both wait for the user. They run on the thread windows belong to, inside a
 	click the host reports, so what they return can go into a parameter.
 
-	macOS has both. Elsewhere `dialogs()` is null until the platform's sources arrive.
+	macOS and Windows have both. On Linux `dialogs()` is null. On Windows a menu needs the host's main
+	window.
 */
 #pragma once
 

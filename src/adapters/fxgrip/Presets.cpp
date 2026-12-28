@@ -3,6 +3,7 @@
 #include <aegrip/adapters/fxgrip/Presets.hpp>
 
 #include <aegrip/adapters/fxgrip/MetaExtension.hpp>
+#include <aegrip/core/PathText.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -270,7 +271,7 @@ std::vector<PresetMenuEntry> presetMenuEntriesForTag(const EffectManifest& manif
 		}
 	}
 	if (!bundlePath.empty() && !tag.empty()) {
-		const std::vector<Preset> bundled = presetsInDirectory(bundleDirectoryFor(bundlePath) / "Contents" / "Resources" / "Presets" / std::string(tag), tag, PresetSource::Bundle);
+		const std::vector<Preset> bundled = presetsInDirectory(bundleDirectoryFor(bundlePath) / "Contents" / "Resources" / "Presets" / pathFromText(tag), tag, PresetSource::Bundle);
 		plugin.insert(plugin.end(), bundled.begin(), bundled.end());
 	}
 	std::vector<Preset> user;
@@ -527,7 +528,7 @@ std::filesystem::path PresetManager::bundlePresetDirectory(std::string_view tag)
 	if (bundle.empty() || tag.empty()) {
 		return {};
 	}
-	return bundle / "Contents" / "Resources" / "Presets" / std::string(tag);
+	return bundle / "Contents" / "Resources" / "Presets" / pathFromText(tag);
 }
 
 std::filesystem::path PresetManager::userPresetDirectory(std::string_view tag) const
@@ -535,7 +536,7 @@ std::filesystem::path PresetManager::userPresetDirectory(std::string_view tag) c
 	if (tag.empty()) {
 		return {};
 	}
-	return host_.services().paths().userSupportDirectory() / "Presets" / std::string(tag);
+	return host_.services().paths().userSupportDirectory() / "Presets" / pathFromText(tag);
 }
 
 std::vector<Preset> PresetManager::bundlePresets(std::string_view tag) const
@@ -590,7 +591,7 @@ Error PresetManager::saveUserPreset(Preset& preset) const
 	if (dir.empty()) {
 		return Error::make(ErrorCode::Value, "A user preset needs a tag").with("preset", preset.name);
 	}
-	const std::filesystem::path file = dir / Preset::fileNameFor(preset.name);
+	const std::filesystem::path file = dir / pathFromText(Preset::fileNameFor(preset.name));
 	if (Error e = preset.save(file)) {
 		return e;
 	}
@@ -789,7 +790,7 @@ void PresetsExtension::select(ParameterId control, int index)
 		std::error_code ec;
 		std::filesystem::create_directories(dir, ec);
 		if (!services.paths().reveal(dir)) {
-			services.feedback().message(MessageKind::Message, "aegrip.presets.reveal", "User presets live in " + dir.string());
+			services.feedback().message(MessageKind::Message, "aegrip.presets.reveal", "User presets live in " + pathText(dir));
 		}
 		restore();
 		return;

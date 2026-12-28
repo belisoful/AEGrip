@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-27. Status: steps 1 to 10 are done. The Windows build (step 11) is next, then the live phase (section 5). `Layering.md` holds the design.
+Date: 2026-12-27. Status: steps 1 to 10 are done. The Windows build (step 11) is written on the Mac and has not been compiled. The live phase follows (section 5). `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -89,6 +89,15 @@ its reason in `Parity.md`: the CUDA backend, a RealityKit engine, an entry in Pr
 interface with the Rust crate. A retimer, a paint effect, and a multi-plane effect have no form in Adobe's hosts.
 
 The matrix is `Parity.md`.
+
+Step 11 is written on the Mac: the presets `windows`, `windows-release`, and `windows-arm64`, the `.aex` with its resource,
+the windows and views from OfxGrip, the dialogs, and the mini host's loading of an `.aex`. No Windows compiler has read
+it. The bytes of the resource are checked on the Mac. These points wait for the Windows machine:
+
+- The build and the tests on x64, and the compilation for ARM.
+- A comparison of the resource with the output of Adobe's `PiPLtool.exe`. The layout is taken from Adobe's template.
+- An effect that uses the window thread without `EffectWindow` does not call `releaseWindowPlatform`. The window class
+  may then outlive the plug-in.
 
 The audit of step 10 covered the bridge, the adapters and features, the render path, the tools that read foreign data,
 and the documentation. It proved 84 findings, each with a case that shows it. All of them are fixed, and the fixes of the

@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <thread>
 
 using namespace minihost;
@@ -127,7 +129,7 @@ protected:
 	}
 	void load(Options options)
 	{
-		plugin = std::make_unique<Plugin>(entryPoint(Pipl::read(bundle().resource).text("ma64")), std::move(options));
+		plugin = std::make_unique<Plugin>(entryPoint(Pipl::read(bundle().resource).entryPoint()), std::move(options));
 		ASSERT_EQ(plugin->setUp(), PF_Err_NONE) << plugin->message;
 	}
 	/*! The plug-in leaves After Effects and starts in Premiere Pro. */
@@ -165,9 +167,31 @@ TEST_F(Soften, TheResourceStatesWhatTheRunningEffectStates)
 	EXPECT_EQ(pipl.number("eGLO"), static_cast<std::uint32_t>(plugin->flags));
 	EXPECT_EQ(pipl.number("eGL2"), static_cast<std::uint32_t>(plugin->flags2));
 	EXPECT_EQ(pipl.number("eVER"), plugin->version);
-	EXPECT_EQ(pipl.number("eSVR"), 13u << 16 | 27u);
-	EXPECT_EQ(pipl.text("mi64"), pipl.text("ma64"));
+	EXPECT_EQ(pipl.pair("eSVR"), std::pair(13u, 27u));
+	EXPECT_EQ(pipl.pair("ePVR"), std::pair(2u, 0u));
+	EXPECT_EQ(pipl.entryPoint(), "EffectMain");
 }
+
+#if defined(__APPLE__)
+TEST_F(Soften, TheWindowsResourceStatesWhatTheMacOneStates)
+{
+	std::ifstream stream(AEGRIP_SOFTEN_WINDOWS_PIPL, std::ios::binary);
+	const std::string bytes{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+	const Pipl windows = Pipl::fromWindows(bytes);
+	const Pipl mac = Pipl::read(bundle().resource);
+	for (const char* key : {"kind", "eVER", "eINF", "eGLO", "eGL2", "aeFL"}) {
+		EXPECT_EQ(windows.number(key), mac.number(key)) << key;
+	}
+	for (const char* key : {"name", "catg", "eMNA", "eURL"}) {
+		EXPECT_EQ(windows.text(key), mac.text(key)) << key;
+	}
+	for (const char* key : {"ePVR", "eSVR"}) {
+		EXPECT_EQ(windows.pair(key), mac.pair(key)) << key;
+	}
+	EXPECT_EQ(windows.entryPoint(), mac.entryPoint());
+	EXPECT_EQ(mac.text("mi64"), mac.text("ma64"));
+}
+#endif
 
 TEST_F(Soften, TheRegistrationStatesWhatTheResourceStates)
 {
@@ -187,7 +211,7 @@ TEST_F(Soften, TheRegistrationStatesWhatTheResourceStates)
 	};
 	ASSERT_EQ(function(nullptr, reinterpret_cast<void*>(callback), nullptr, "After Effects", "22.0"), 0);
 	const Pipl pipl = Pipl::read(bundle().resource);
-	EXPECT_EQ(seen, (std::vector<std::string>{pipl.text("name"), pipl.text("eMNA"), pipl.text("catg"), pipl.text("ma64")}));
+	EXPECT_EQ(seen, (std::vector<std::string>{pipl.text("name"), pipl.text("eMNA"), pipl.text("catg"), pipl.entryPoint()}));
 	EXPECT_EQ(numbers, (std::vector<A_long>{static_cast<A_long>(pipl.number("kind")), 13, 27, static_cast<A_long>(pipl.number("aeFL"))}));
 }
 

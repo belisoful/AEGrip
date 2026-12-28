@@ -4,7 +4,7 @@ add_library(aegrip_options INTERFACE)
 add_library(AEGrip::options ALIAS aegrip_options)
 
 if(MSVC)
-  target_compile_options(aegrip_options INTERFACE /W4 /permissive- /Zc:__cplusplus /utf-8 /EHsc)
+  target_compile_options(aegrip_options INTERFACE /W4 /permissive- /Zc:__cplusplus /utf-8 /EHsc /bigobj)
   target_compile_definitions(aegrip_options INTERFACE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
   if(AEGRIP_WARNINGS_AS_ERRORS)
     target_compile_options(aegrip_options INTERFACE /WX)

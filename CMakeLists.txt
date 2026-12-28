@@ -35,7 +35,7 @@ include(AEGripSDK)
 include(AEGripPlugin)
 
 add_subdirectory(src)
-if(TARGET AEGrip::bridge AND APPLE)
+if(TARGET AEGrip::bridge AND (APPLE OR WIN32))
   add_subdirectory(plugins)
 endif()
 

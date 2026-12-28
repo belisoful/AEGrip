@@ -1,7 +1,14 @@
 diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
 --- a/src/core/InstanceChannel.cpp
 +++ b/src/core/InstanceChannel.cpp
-@@ -8,6 +8,7 @@
+@@ -2,12 +2,14 @@
+ // Copyright © 2026 Belisoful
+ #include <aegrip/core/InstanceChannel.hpp>
+ 
++#include <aegrip/core/PathText.hpp>
+ #include <aegrip/core/SharedFile.hpp>
+ #include <aegrip/core/Uuid.hpp>
+ 
  #include <algorithm>
  #include <charconv>
  #include <chrono>
@@ -9,7 +16,7 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
  #include <fstream>
  #include <system_error>
  
-@@ -28,7 +29,6 @@ AEGRIP_NAMESPACE_BEGIN
+@@ -28,7 +30,6 @@ AEGRIP_NAMESPACE_BEGIN
  namespace {
  
  constexpr const char* kExtension = ".plist";
@@ -17,7 +24,7 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
  
  namespace keys {
  constexpr const char* kPluginUuid = "pluginUUID";
-@@ -85,6 +85,13 @@ double realAt(const PlistValue& plist, const char* key)
+@@ -85,6 +86,13 @@ double realAt(const PlistValue& plist, const char* key)
  	return v == nullptr ? 0.0 : v->toDouble(0.0);
  }
  
@@ -31,7 +38,7 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
  std::string reasonOf(const Error& error)
  {
  	for (const auto& [key, value] : error.context()) {
-@@ -191,7 +198,7 @@ std::string ChannelInstanceRecord::recordName() const
+@@ -191,7 +199,7 @@ std::string ChannelInstanceRecord::recordName() const
  
  bool ChannelInstanceRecord::isStaleAfter(double seconds, std::int64_t now) const
  {
@@ -40,10 +47,12 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
  }
  
  // ---- ChannelMessage -----------------------------------------------------------------------------
-@@ -278,23 +285,8 @@ Error ChannelMailbox::write(const std::filesystem::path& file, const PlistValue&
+@@ -276,25 +284,10 @@ Error ChannelMailbox::write(const std::filesystem::path& file, const PlistValue&
+ 	std::error_code ec;
+ 	std::filesystem::create_directories(file.parent_path(), ec);
  	if (ec) {
- 		return Error::make(ErrorCode::Failed, "The channel folder cannot be created").with("path", file.parent_path().string());
- 	}
+-		return Error::make(ErrorCode::Failed, "The channel folder cannot be created").with("path", file.parent_path().string());
+-	}
 -	const std::filesystem::path temporary = file.parent_path() / (file.filename().string() + "." + makeUuid() + kTemporarySuffix);
 -	{
 -		std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
@@ -56,17 +65,18 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
 -			std::filesystem::remove(temporary, ec);
 -			return Error::make(ErrorCode::Failed, "The channel file cannot be written").with("path", temporary.string());
 -		}
--	}
++		return Error::make(ErrorCode::Failed, "The channel folder cannot be created").with("path", pathText(file.parent_path()));
+ 	}
 -	if (Error e = replaceFile(temporary, file)) {
 -		std::error_code ignored;
 -		std::filesystem::remove(temporary, ignored);
 -		return Error::make(ErrorCode::Failed, "The channel file cannot be replaced").with("path", file.string()).with("reason", reasonOf(e));
 +	if (Error e = writeSharedFile(file, writePlist(plist))) {
-+		return Error::make(ErrorCode::Failed, "The channel file cannot be written").with("path", file.string()).with("reason", reasonOf(e));
++		return Error::make(ErrorCode::Failed, "The channel file cannot be written").with("path", pathText(file)).with("reason", reasonOf(e));
  	}
  	return Error::none();
  }
-@@ -340,8 +332,15 @@ std::size_t ChannelMailbox::removeStaleInstanceRecords(double seconds) const
+@@ -340,8 +333,15 @@ std::size_t ChannelMailbox::removeStaleInstanceRecords(double seconds) const
  {
  	const std::int64_t at = now();
  	std::size_t removed = 0;
@@ -84,7 +94,7 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
  			++removed;
  		}
  	}
-@@ -373,7 +372,7 @@ std::optional<ChannelPresence> ChannelMailbox::companionPresence() const
+@@ -373,7 +373,7 @@ std::optional<ChannelPresence> ChannelMailbox::companionPresence() const
  bool ChannelMailbox::isCompanionPresent(double seconds) const
  {
  	const std::optional<ChannelPresence> presence = companionPresence();
@@ -93,7 +103,7 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
  }
  
  Error ChannelMailbox::post(const std::filesystem::path& directory, ChannelMessage& message, ChannelMessage* out) const
-@@ -478,7 +477,7 @@ std::size_t ChannelMailbox::removeStaleBroadcasts(std::string_view pluginUuid, d
+@@ -478,7 +478,7 @@ std::size_t ChannelMailbox::removeStaleBroadcasts(std::string_view pluginUuid, d
  	const std::int64_t at = now();
  	std::size_t removed = 0;
  	for (const ChannelMessage& message : inbox(pluginUuid)) {
@@ -102,3 +112,21 @@ diff --git a/src/core/InstanceChannel.cpp b/src/core/InstanceChannel.cpp
  			++removed;
  		}
  	}
+@@ -550,7 +550,7 @@ std::vector<TimelineFile> timelineFiles(const std::filesystem::path& directory)
+ 		std::error_code fileError;
+ 		TimelineFile file;
+ 		file.path = it->path();
+-		if (!it->is_regular_file(fileError) || !ChannelTimelineSize::fromStem(file.path.stem().string(), file.size)) {
++		if (!it->is_regular_file(fileError) || !ChannelTimelineSize::fromStem(pathText(file.path.stem()), file.size)) {
+ 			continue;
+ 		}
+ 		file.written = it->last_write_time(fileError);
+@@ -586,7 +586,7 @@ Error ChannelMailbox::writeTimelineSize(const ChannelTimelineSize& size) const
+ 	const std::filesystem::path file = timelineDirectory() / (size.stem() + ".size");
+ 	std::ofstream out(file, std::ios::binary | std::ios::trunc);
+ 	if (!out) {
+-		return Error::make(ErrorCode::Failed, "The timeline size cannot be written").with("path", file.string());
++		return Error::make(ErrorCode::Failed, "The timeline size cannot be written").with("path", pathText(file));
+ 	}
+ 	out.close();
+ 	// Touch the file, so a statement equal to the last one still becomes the newest.

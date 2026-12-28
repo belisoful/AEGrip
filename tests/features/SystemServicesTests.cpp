@@ -43,3 +43,16 @@ TEST(PluginFile, NamesTheFileThatHoldsTheCode)
 	EXPECT_NE(file.filename().string().find("aegrip_features_tests"), std::string::npos) << file;
 	EXPECT_TRUE(pluginFileOf(nullptr).empty());
 }
+
+TEST(PluginFile, ResourcesOfAWindowsPluginLieBesideIt)
+{
+	namespace fs = std::filesystem;
+	const fs::path folder = SystemPaths("com.example.resources").cacheDirectory();
+	const fs::path file = folder / "Glow.aex";
+	fs::remove(folder / "Glow.plugin");
+	EXPECT_EQ(resourceBundleOf(file), file);
+	fs::create_directory(folder / "Glow.plugin");
+	EXPECT_EQ(resourceBundleOf(file), folder / "Glow.plugin");
+	EXPECT_EQ(resourceBundleOf(folder / "Glow.plugin"), folder / "Glow.plugin");
+	EXPECT_TRUE(resourceBundleOf({}).empty());
+}

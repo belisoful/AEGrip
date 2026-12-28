@@ -1,16 +1,34 @@
 diff --git a/src/core/SharedFile.cpp b/src/core/SharedFile.cpp
 --- a/src/core/SharedFile.cpp
 +++ b/src/core/SharedFile.cpp
-@@ -2,6 +2,8 @@
+@@ -2,6 +2,9 @@
  // Copyright © 2026 Belisoful
  #include <aegrip/core/SharedFile.hpp>
  
 +#include <aegrip/core/Uuid.hpp>
++#include <aegrip/core/PathText.hpp>
 +
  #include <cstring>
  #include <fstream>
  #include <sstream>
-@@ -132,6 +134,33 @@ Error replaceFile(const std::filesystem::path& source, const std::filesystem::pa
+@@ -103,7 +106,7 @@ Error replaceFile(const std::filesystem::path& source, const std::filesystem::pa
+ 		}
+ 		Sleep(1);
+ 	}
+-	return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", target.string()).with("reason", std::system_category().message(static_cast<int>(error)));
++	return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", pathText(target)).with("reason", std::system_category().message(static_cast<int>(error)));
+ }
+ 
+ #else
+@@ -125,13 +128,40 @@ Error replaceFile(const std::filesystem::path& source, const std::filesystem::pa
+ 	std::error_code ec;
+ 	std::filesystem::rename(source, target, ec);
+ 	if (ec) {
+-		return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", target.string()).with("reason", ec.message());
++		return Error::make(ErrorCode::Failed, "The file cannot be replaced").with("path", pathText(target)).with("reason", ec.message());
+ 	}
+ 	return Error::none();
+ }
  
  #endif
  
@@ -26,7 +44,7 @@ diff --git a/src/core/SharedFile.cpp b/src/core/SharedFile.cpp
 +		out.close();
 +		if (!out) {
 +			std::filesystem::remove(temporary, ignored);
-+			return Error::make(ErrorCode::Failed, "The file cannot be written").with("path", target.string());
++			return Error::make(ErrorCode::Failed, "The file cannot be written").with("path", pathText(target));
 +		}
 +	}
 +	if (Error e = replaceFile(temporary, target)) {

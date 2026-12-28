@@ -4,8 +4,13 @@
 # mini host need it. Without one, the build leaves them out and builds everything else.
 
 set(_aegrip_ae_sdk_default "")
-if(APPLE AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../local/AfterEffectsSDK-2/Examples/Headers/AE_Effect.h")
-  get_filename_component(_aegrip_ae_sdk_default "${CMAKE_CURRENT_LIST_DIR}/../local/AfterEffectsSDK-2" ABSOLUTE)
+if(APPLE)
+  get_filename_component(_aegrip_ae_sdk_local "${CMAKE_CURRENT_LIST_DIR}/../local/AfterEffectsSDK-2" ABSOLUTE)
+elseif(WIN32)
+  get_filename_component(_aegrip_ae_sdk_local "${CMAKE_CURRENT_LIST_DIR}/../local/AfterEffectsSDK" ABSOLUTE)
+endif()
+if(_aegrip_ae_sdk_local AND EXISTS "${_aegrip_ae_sdk_local}/Examples/Headers/AE_Effect.h")
+  set(_aegrip_ae_sdk_default "${_aegrip_ae_sdk_local}")
 endif()
 set(AEGRIP_AE_SDK "${_aegrip_ae_sdk_default}" CACHE PATH "The After Effects SDK's folder; empty leaves out the bridge, the plug-ins, and the mini host")
 
@@ -27,7 +32,7 @@ target_include_directories(aegrip_ae_sdk SYSTEM INTERFACE
 # GPU filter needs it, and so does the sequence data its render threads share. Without it, an effect
 # renders in Premiere Pro in software. It needs the After Effects SDK too.
 set(_aegrip_ppro_sdk_default "")
-if(APPLE)
+if(APPLE OR WIN32)
   file(GLOB _aegrip_ppro_sdks "${CMAKE_CURRENT_LIST_DIR}/../local/Premiere Pro * C++ SDK/Examples/Headers/PrSDKGPUFilter.h")
   if(_aegrip_ppro_sdks)
     list(SORT _aegrip_ppro_sdks COMPARE NATURAL ORDER DESCENDING)

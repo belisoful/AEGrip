@@ -3,6 +3,8 @@
 // The bridge with effects of the test program, for what the sample plug-in does not use.
 #include "Scripted.hpp"
 
+#include "../minihost/Pipl.hpp"
+
 #include "ae/bridge/Flags.hpp"
 
 #include <new>
@@ -692,4 +694,26 @@ TEST_F(Bridge, TheResourceSourceIsPlainAscii)
 	EXPECT_NE(source.find(R"(Name { "Gl\0xC3\0xBChen \0x221\0x22" })"), std::string::npos) << source;
 	EXPECT_TRUE(std::all_of(source.begin(), source.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80; }));
 	EXPECT_EQ(aegrip::bridge::packedVersion({1, 2, 3}), PF_VERSION(1, 2, 3, PF_Stage_RELEASE, 1));
+}
+
+TEST_F(Bridge, TheWindowsResourceKeepsEveryByte)
+{
+	const sample::Declared declared = sample::declare({}, [](auto& d) {
+		d.name = "Gl\xC3\xBC" "ck";
+		d.version = {1, 2, 3};
+		d.supportUrl = std::string(255, 'u');
+	});
+	const std::string bytes = aegrip::bridge::windowsPipl(*declared.declaration, "EffectMain");
+	// The header, and the first two properties: the kind, and a name of six bytes behind its length.
+	const std::string start("\x01\0\0\0\0\0\x0E\0\0\0"
+	                        "MIB8dnik\0\0\0\0\x04\0\0\0TKFe"
+	                        "MIB8eman\0\0\0\0\x08\0\0\0\x06Gl\xC3\xBC" "ck\0",
+	                        54);
+	EXPECT_EQ(bytes.substr(0, start.size()), start);
+	const minihost::Pipl pipl = minihost::Pipl::fromWindows(bytes);
+	EXPECT_EQ(pipl.text("name"), "Gl\xC3\xBC" "ck");
+	EXPECT_EQ(pipl.text("eURL"), std::string(255, 'u'));
+	EXPECT_EQ(pipl.number("eVER"), PF_VERSION(1, 2, 3, PF_Stage_RELEASE, 1));
+	EXPECT_EQ(pipl.entryPoint(), "EffectMain");
+	EXPECT_THROW(minihost::Pipl::fromWindows(bytes.substr(0, bytes.size() - 4)), std::runtime_error);
 }

@@ -126,6 +126,9 @@ if(APPLE)
   target_compile_options(aegrip_mac PRIVATE -fobjc-arc)
   target_link_libraries(aegrip_mac PUBLIC "-framework Vision" "-framework Foundation" "-framework CoreGraphics" "-framework SceneKit" "-framework Metal" "-framework AppKit")
   target_link_libraries(aegrip_tools PUBLIC aegrip_mac)
+elseif(WIN32)
+  target_sources(aegrip_tools PRIVATE win/ContentView.cpp win/Dialogs.cpp win/ToolWindow.cpp win/ViewDrawKit.cpp win/WindowThread.cpp)
+  target_link_libraries(aegrip_tools PUBLIC advapi32 comctl32 d2d1 dwmapi dwrite gdi32 ole32 oleaut32 shell32 user32 windowscodecs)
 endif()
 
 # ---- aegrip_inference: the InferKit backend. A plug-in links it to run models with InferKit ----------

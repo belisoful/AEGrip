@@ -54,6 +54,7 @@ add_executable(aegrip_core_tests
   core/OverlayPointTests.cpp
   core/OverlayTests.cpp
   core/PathTests.cpp
+  core/PathTextTests.cpp
   core/PlistTests.cpp
   core/RulesTests.cpp
   core/ServicesTests.cpp
@@ -82,6 +83,9 @@ if(APPLE)
   target_include_directories(aegrip_core_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/classes")
   set_source_files_properties(${_mac_tests} ${_class_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_link_libraries(aegrip_core_tests PRIVATE "-framework AVFoundation" "-framework AVKit" "-framework WebKit")
+elseif(WIN32)
+  target_sources(aegrip_core_tests PRIVATE core/ContentViewWinTests.cpp core/DialogsWinTests.cpp core/ToolWindowTests.cpp)
+  target_include_directories(aegrip_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/win")
 endif()
 target_include_directories(aegrip_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(aegrip_core_tests PRIVATE AEGRIP_KERNEL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/kernels")
@@ -220,7 +224,12 @@ if(TARGET Soften)
   aegrip_add_kernels(TARGET aegrip_bridge_tests KERNELS fixtures/kernels/GripInspect.slang fixtures/kernels/GripTrail.slang)
   target_include_directories(aegrip_bridge_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
   add_dependencies(aegrip_bridge_tests Soften Spotlight Vignette)
-  target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_BUNDLE="$<TARGET_BUNDLE_DIR:Soften>" AEGRIP_SPOTLIGHT_BUNDLE="$<TARGET_BUNDLE_DIR:Spotlight>" AEGRIP_VIGNETTE_BUNDLE="$<TARGET_BUNDLE_DIR:Vignette>")
+  if(APPLE)
+    target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_BUNDLE="$<TARGET_BUNDLE_DIR:Soften>" AEGRIP_SPOTLIGHT_BUNDLE="$<TARGET_BUNDLE_DIR:Spotlight>" AEGRIP_VIGNETTE_BUNDLE="$<TARGET_BUNDLE_DIR:Vignette>")
+    target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_WINDOWS_PIPL="${CMAKE_BINARY_DIR}/pipl/Soften.pipl")
+  else()
+    target_compile_definitions(aegrip_bridge_tests PRIVATE AEGRIP_SOFTEN_BUNDLE="$<TARGET_FILE:Soften>" AEGRIP_SPOTLIGHT_BUNDLE="$<TARGET_FILE:Spotlight>" AEGRIP_VIGNETTE_BUNDLE="$<TARGET_FILE:Vignette>")
+  endif()
   gtest_discover_tests(aegrip_bridge_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 endif()
 

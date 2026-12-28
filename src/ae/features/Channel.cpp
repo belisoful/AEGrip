@@ -3,6 +3,7 @@
 #include <aegrip/ae/features/Channel.hpp>
 
 #include <aegrip/ae/host/SystemServices.hpp>
+#include <aegrip/core/PathText.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -86,7 +87,7 @@ void Channel::write(Link& link) const
 	link.written = mailbox_->writeInstanceRecord(link.record).ok();
 	const bool wasUnwritable = unwritable_.exchange(!link.written);
 	if (!link.written && !wasUnwritable) {
-		systemLog().warning("The channel's folder cannot be written: " + mailbox_->root().string());
+		systemLog().warning("The channel's folder cannot be written: " + pathText(mailbox_->root()));
 	}
 }
 

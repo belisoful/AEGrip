@@ -2,6 +2,8 @@
 // Copyright © 2026 Belisoful
 #include <aegrip/ae/host/SystemServices.hpp>
 
+#include <aegrip/core/PathText.hpp>
+
 #include <cstdint>
 #include <cstdlib>
 #include <system_error>
@@ -50,7 +52,12 @@ public:
 /*! The folder an environment variable names, or empty. */
 fs::path folderFrom(const char* variable)
 {
+#if defined(_WIN32)
+	// The narrow form loses every character that the system's code page lacks.
+	const wchar_t* value = _wgetenv(fs::path(variable).c_str());
+#else
 	const char* value = std::getenv(variable);
+#endif
 	return value == nullptr ? fs::path() : fs::path(value);
 }
 
@@ -104,10 +111,10 @@ bool startsWith(std::string_view text, std::string_view start) noexcept
 }
 
 /*! Hands a link or a path to the system. It is one argument of a program and never passes a shell. */
-bool launch(std::string target, bool shows)
+bool launch(const fs::path& target, bool shows)
 {
 #if defined(_WIN32)
-	const std::wstring wide = fs::path(reinterpret_cast<const char8_t*>(target.c_str())).wstring();
+	const std::wstring& wide = target.native();
 	const std::wstring select = L"/select,\"" + wide + L"\"";
 	const HINSTANCE result = shows ? ShellExecuteW(nullptr, L"open", L"explorer.exe", select.c_str(), nullptr, SW_SHOWNORMAL)
 	                               : ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -124,7 +131,7 @@ bool launch(std::string target, bool shows)
 	std::vector<std::string> arguments{"xdg-open"};
 	char** environment = environ;
 #endif
-	arguments.push_back(std::move(target));
+	arguments.push_back(target.native());
 	std::vector<char*> argv;
 	for (std::string& argument : arguments) {
 		argv.push_back(argument.data());
@@ -178,13 +185,13 @@ fs::path SystemPaths::logDirectory()
 bool SystemPaths::openUrl(std::string_view url)
 {
 	const bool known = startsWith(url, "https://") || startsWith(url, "http://") || startsWith(url, "mailto:");
-	return known && launch(std::string(url), false);
+	return known && launch(pathFromText(url), false);
 }
 
 bool SystemPaths::reveal(const fs::path& path)
 {
 	std::error_code ignored;
-	return fs::exists(path, ignored) && launch(path.string(), true);
+	return fs::exists(path, ignored) && launch(path, true);
 }
 
 fs::path pluginFileOf(const void* address)
@@ -210,6 +217,16 @@ fs::path pluginFileOf(const void* address)
 	}
 	return file;
 #endif
+}
+
+fs::path resourceBundleOf(const fs::path& pluginFile)
+{
+	if (pluginFile.extension() != ".aex") {
+		return pluginFile;
+	}
+	const fs::path beside = fs::path(pluginFile).replace_extension(".plugin");
+	std::error_code ignored;
+	return fs::is_directory(beside, ignored) ? beside : pluginFile;
 }
 
 AEGRIP_NAMESPACE_END

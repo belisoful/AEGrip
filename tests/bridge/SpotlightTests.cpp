@@ -78,7 +78,7 @@ protected:
 	void load(Options options)
 	{
 		using Function = std::int32_t (*)(std::int32_t, void*, void*, void**, void*, void*);
-		const auto function = reinterpret_cast<Function>(bundle().symbol(Pipl::read(bundle().resource).text("ma64")));
+		const auto function = reinterpret_cast<Function>(bundle().symbol(Pipl::read(bundle().resource).entryPoint()));
 		ASSERT_NE(function, nullptr);
 		plugin = std::make_unique<Plugin>(function, std::move(options));
 		ASSERT_EQ(plugin->setUp(), PF_Err_NONE) << plugin->message;

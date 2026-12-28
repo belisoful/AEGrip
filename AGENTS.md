@@ -21,7 +21,16 @@ unit tests" until a live run confirms it.
 cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 ```
 
-`AEGRIP_AE_SDK` names the After Effects SDK's folder. On the Mac it defaults to `local/AfterEffectsSDK-2`.
+On Windows, the first line runs in Visual Studio's x64 developer prompt. The second one runs after it, in the
+`x64_arm64` prompt, and only compiles:
+
+```bash
+cmake --preset windows && cmake --build --preset windows && ctest --preset windows
+cmake --preset windows-arm64 && cmake --build --preset windows-arm64
+```
+
+`AEGRIP_AE_SDK` names the After Effects SDK's folder. On the Mac it defaults to `local/AfterEffectsSDK-2`, on Windows
+to `local/AfterEffectsSDK`.
 `AEGRIP_PPRO_SDK` names the Premiere Pro C++ SDK's folder, and defaults to the newest one in `local/`. Without it, the
 build leaves out Premiere's GPU filter and the shared sequence data. Without the After Effects SDK, it leaves
 out the bridge, `plugins/`, and `tests/minihost` with its tests.

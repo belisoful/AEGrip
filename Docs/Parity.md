@@ -33,10 +33,10 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Watermark, font catalog | Done | Step 7. The watermark is drawn on the CPU and with Metal |
 | Text image, picture over a frame, live image | Done | Step 9. `gpu/FrameExtras`, on the CPU and Metal |
 | Shared files, folder watching | Done | Step 7 |
-| Image and frame compression | Done | Step 9. The Mac's codecs are tested. The Windows and Linux files are not built yet |
+| Image and frame compression | Done | Step 9. The Mac's codecs are tested. The Windows and Linux files have not been compiled |
 | Value dictionary, path data, interpolation of custom text | Done | Step 7 |
 | Frame data | Done | Step 9. Used by analysis |
-| Overlay canvas and views: `ViewContent`, dialogs, native window, media view, list of allowed sites | Done | Step 9. The Mac part is tested. The Windows part comes with step 11 of the plan |
+| Overlay canvas and views: `ViewContent`, dialogs, native window, media view, list of allowed sites | Done | Step 9. The Mac part is tested. The Windows part is written and has not been compiled. The media view exists on the Mac only, in OfxGrip too |
 | Object tracker with Apple's Vision | Done | Step 9. macOS only |
 | Inference: requests, memory and disk caches, the InferKit backend | Done | Step 9. The tests use backends of their own, without a real model |
 | Instance channel | Done | Step 9 |

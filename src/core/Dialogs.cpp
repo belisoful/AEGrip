@@ -10,6 +10,9 @@ AEGRIP_NAMESPACE_BEGIN
 #if defined(__APPLE__)
 // Defined by the Mac platform module (src/mac/Dialogs.mm).
 std::shared_ptr<Dialogs> makeMacDialogs();
+#elif defined(_WIN32)
+// Defined by the Windows platform sources (src/win/Dialogs.cpp).
+std::shared_ptr<Dialogs> makeWindowsDialogs();
 #endif
 
 namespace {
@@ -29,6 +32,8 @@ std::shared_ptr<Dialogs> dialogs()
 	}
 #if defined(__APPLE__)
 	return isWindowThread() ? makeMacDialogs() : nullptr;
+#elif defined(_WIN32)
+	return isWindowThread() ? makeWindowsDialogs() : nullptr;
 #else
 	return nullptr;
 #endif

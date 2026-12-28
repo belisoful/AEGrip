@@ -126,7 +126,11 @@
     "mac/PanelWindow",
     "mac/VisionTracker",
     "mac/SceneKitEngine",
-    "mac/SceneKitInteraction"
+    "mac/SceneKitInteraction",
+    "win/ContentView",
+    "win/ToolWindow",
+    "win/ViewDrawKit",
+    "win/WindowThread"
   ],
   "adapter": [
     "effect/Answers",
@@ -248,6 +252,9 @@
     "core/PanelWindowTests.mm",
     "core/ContentViewTests.mm",
     "core/MediaViewMacTests.mm",
+    "core/WinTestHost.hpp",
+    "core/ToolWindowTests.cpp",
+    "core/ContentViewWinTests.cpp",
     "gpu/MetalLiveImageTests.cpp",
     "gpu/KernelSceneTests.cpp",
     "inference/InferKitBackendTests.cpp",

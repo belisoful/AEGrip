@@ -4,6 +4,7 @@
 
 #include <aegrip/core/Digest.hpp>
 #include <aegrip/core/Number.hpp>
+#include <aegrip/core/PathText.hpp>
 #include <aegrip/core/SharedFile.hpp>
 
 #include <nlohmann/json.hpp>
@@ -180,7 +181,7 @@ void StaticLicensingProvider::setEntitlement(std::optional<LicenseEntitlement> e
 
 TrialLicensingProvider::TrialLicensingProvider(const LicensingSettings& settings)
 {
-	directory_ = setting(settings, "directory");
+	directory_ = pathFromText(setting(settings, "directory"));
 	days_ = std::max(1, integerFrom<int>(settings.count("days") != 0 ? settings.at("days").toDouble(14) : 14));
 	fixedNow_ = fixedClock(settings);
 }
@@ -260,7 +261,7 @@ std::optional<LicenseEntitlement> TrialLicensingProvider::entitlement(std::strin
 
 FileLicensingProvider::FileLicensingProvider(const LicensingSettings& settings)
 {
-	directory_ = setting(settings, "directory");
+	directory_ = pathFromText(setting(settings, "directory"));
 	secret_ = setting(settings, "secret");
 	machineId_ = setting(settings, "machineId");
 	fixedNow_ = fixedClock(settings);

@@ -2,6 +2,8 @@
 // Copyright © 2026 Belisoful
 #include <aegrip/core/FxFactoryLicensing.hpp>
 
+#include <aegrip/core/PathText.hpp>
+
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -275,7 +277,7 @@ std::vector<std::string> FxFactoryLicensingProvider::hostConfigurationProblems(c
 	const std::filesystem::path plist = bundle / "Contents" / "Info.plist";
 	std::ifstream in(plist, std::ios::binary);
 	if (!in) {
-		return {"The bundle has no readable Info.plist at " + plist.string()};
+		return {"The bundle has no readable Info.plist at " + pathText(plist)};
 	}
 	std::ostringstream text;
 	text << in.rdbuf();

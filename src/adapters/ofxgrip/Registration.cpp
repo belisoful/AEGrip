@@ -13,6 +13,7 @@
 #include <aegrip/ae/features/CompositionScene.hpp>
 #include <aegrip/ae/features/Licensing.hpp>
 #include <aegrip/ae/host/SystemServices.hpp>
+#include <aegrip/core/PathText.hpp>
 #include <aegrip/gpu/AlphaConversion.hpp>
 
 #include <algorithm>
@@ -147,7 +148,7 @@ void ImageEffectPlugin::setup(aegrip::EffectDescriptor& native)
 	}
 	core.loaded = true;
 	core.objects.clear();
-	core.bundlePath = pluginFileOf(&kAnchor).string();
+	core.bundlePath = pathText(resourceBundleOf(pluginFileOf(&kAnchor)));
 
 	const std::unique_ptr<ImageEffect> describer = core.made(who.describer ? who.describer : core.make);
 	EffectDescriptor effect;

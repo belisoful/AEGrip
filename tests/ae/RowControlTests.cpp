@@ -304,11 +304,7 @@ TEST(RowContent, ACaptionAndADividerDrawWhatTheyAre)
 TEST(Dialogs, NoneIsOfferedOffTheWindowsThread)
 {
 	setDialogs(nullptr);
-	std::thread([] {
-#if defined(__APPLE__)
-		EXPECT_EQ(dialogs(), nullptr);
-#endif
-	}).join();
+	std::thread([] { EXPECT_EQ(dialogs(), nullptr); }).join();
 	const auto own = std::make_shared<Answering>();
 	setDialogs(own);
 	EXPECT_EQ(dialogs(), own);

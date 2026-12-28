@@ -12,13 +12,42 @@
 # One source states AEGRIP_EFFECT(<class>). The function makes these targets:
 #
 #   <name>_effect  the effect's objects. A test program can link them.
-#   <name>_pipl    a program that runs once in the build and writes the PiPL resource's source from the
-#                  effect's declaration, so the resource and the running effect state the same flags.
-#   <name>         the bundle <name>.plugin, signed for this machine only.
+#   <name>_pipl    a program that runs once in the build and writes the PiPL resource from the effect's
+#                  declaration, so the resource and the running effect state the same flags.
+#   <name>         the bundle <name>.plugin, signed for this machine only. On Windows the file <name>.aex.
 #
-# The function needs AEGRIP_AE_SDK and, for the resource, Apple's Rez from Xcode.
+# The function needs AEGRIP_AE_SDK and, for the Mac's resource, Apple's Rez from Xcode.
+#
+# AEGRIP_PIPL_DIR is for a build that cannot run its own programs, such as Windows on ARM from an x64 machine.
+# It names the folder pipl/ of a finished native build of the same sources. Both processors share the
+# resource.
 
 set(AEGRIP_PLUGIN_DIR "${CMAKE_CURRENT_LIST_DIR}")
+set(AEGRIP_PIPL_DIR "" CACHE PATH "The folder pipl/ of a native build, for a build that cannot run its own programs")
+
+# Makes the target <name>_resource, which writes <name>.r and <name>.pipl. Sets _source and _pipl for the caller.
+function(_aegrip_write_pipl name)
+  set(_source "${CMAKE_CURRENT_BINARY_DIR}/${name}.r")
+  if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+    set(_pipl "${AEGRIP_PIPL_DIR}/${name}.pipl")
+    if(NOT AEGRIP_PIPL_DIR OR NOT EXISTS "${_pipl}")
+      message(FATAL_ERROR "This build cannot run ${name}_pipl. Build the same sources for this machine first, and set AEGRIP_PIPL_DIR to its folder pipl/")
+    endif()
+  else()
+    set(_pipl "${CMAKE_BINARY_DIR}/pipl/${name}.pipl")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/pipl")
+    add_executable(${name}_pipl "${AEGRIP_PLUGIN_DIR}/../src/ae/bridge/PiplMain.cpp")
+    target_link_libraries(${name}_pipl PRIVATE ${name}_effect)
+    add_custom_command(OUTPUT "${_source}" "${_pipl}"
+      # The file name keeps a coverage build's profile of this program out of the tests' profiles.
+      COMMAND "${CMAKE_COMMAND}" -E env "LLVM_PROFILE_FILE=${CMAKE_CURRENT_BINARY_DIR}/${name}_pipl.profraw" "$<TARGET_FILE:${name}_pipl>" "${_source}" "${_pipl}"
+      DEPENDS ${name}_pipl
+      COMMENT "Writing the resource of ${name}"
+      VERBATIM)
+  endif()
+  set(_source "${_source}" PARENT_SCOPE)
+  set(_pipl "${_pipl}" PARENT_SCOPE)
+endfunction()
 
 function(aegrip_add_plugin)
   cmake_parse_arguments(AGP "" "NAME;BUNDLE_ID;VERSION;COPYRIGHT;KERNEL_ENTRY" "SOURCES;KERNELS;LIBRARIES;MAC_CLASSES" ${ARGN})
@@ -28,8 +57,8 @@ function(aegrip_add_plugin)
   if(NOT TARGET AEGrip::bridge)
     message(FATAL_ERROR "aegrip_add_plugin needs the After Effects SDK; set AEGRIP_AE_SDK")
   endif()
-  if(NOT APPLE)
-    message(FATAL_ERROR "aegrip_add_plugin builds for macOS only so far")
+  if(NOT APPLE AND NOT WIN32)
+    message(FATAL_ERROR "aegrip_add_plugin builds for macOS and Windows")
   endif()
   if(NOT AGP_VERSION)
     set(AGP_VERSION "1.0.0")
@@ -41,28 +70,40 @@ function(aegrip_add_plugin)
     aegrip_add_kernels(TARGET ${AGP_NAME}_effect KERNELS ${AGP_KERNELS} ENTRY "${AGP_KERNEL_ENTRY}")
   endif()
 
-  add_executable(${AGP_NAME}_pipl "${AEGRIP_PLUGIN_DIR}/../src/ae/bridge/PiplMain.cpp")
-  target_link_libraries(${AGP_NAME}_pipl PRIVATE ${AGP_NAME}_effect)
-  find_program(AEGRIP_REZ Rez HINTS "/Library/Developer/CommandLineTools/usr/bin" "/Applications/Xcode.app/Contents/Developer/usr/bin" REQUIRED)
-  set(_source "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}.r")
-  set(_resource "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}.rsrc")
-  add_custom_command(OUTPUT "${_resource}"
-    # The file name keeps a coverage build's profile of this program out of the tests' profiles.
-    COMMAND "${CMAKE_COMMAND}" -E env "LLVM_PROFILE_FILE=${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}_pipl.profraw" "$<TARGET_FILE:${AGP_NAME}_pipl>" "${_source}"
-    COMMAND "${AEGRIP_REZ}" -useDF -i "${AEGRIP_AE_SDK_EXAMPLES}/Resources" -i "${AEGRIP_AE_SDK_EXAMPLES}/Headers" -o "${_resource}" "${_source}"
-    DEPENDS ${AGP_NAME}_pipl
-    BYPRODUCTS "${_source}"
-    COMMENT "Writing the resource of ${AGP_NAME}"
-    VERBATIM)
-  add_custom_target(${AGP_NAME}_resource DEPENDS "${_resource}")
-
-  add_library(${AGP_NAME} MODULE)
-  add_dependencies(${AGP_NAME} ${AGP_NAME}_resource)
-  target_link_libraries(${AGP_NAME} PRIVATE ${AGP_NAME}_effect)
+  _aegrip_write_pipl(${AGP_NAME})
   set(AEGRIP_PLUGIN_NAME "${AGP_NAME}")
   set(AEGRIP_PLUGIN_BUNDLE_ID "${AGP_BUNDLE_ID}")
   set(AEGRIP_PLUGIN_VERSION "${AGP_VERSION}")
   set(AEGRIP_PLUGIN_COPYRIGHT "${AGP_COPYRIGHT}")
+
+  if(WIN32)
+    set(AEGRIP_PLUGIN_PIPL "${_pipl}")
+    string(REGEX MATCHALL "[0-9]+" _version_words "${AGP_VERSION}.0.0.0")
+    list(SUBLIST _version_words 0 4 _version_words)
+    list(JOIN _version_words "," AEGRIP_PLUGIN_VERSION_WORDS)
+    set(_rc "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}.rc")
+    configure_file("${AEGRIP_PLUGIN_DIR}/PluginInfo.rc.in" "${_rc}" @ONLY)
+    # The resource compiler reads the bytes when it runs, so it waits for them. The page 65001 is UTF-8.
+    set_source_files_properties("${_rc}" PROPERTIES OBJECT_DEPENDS "${_pipl}" COMPILE_OPTIONS "/c65001")
+    # EffectMain and the two other functions are exported in the source, by AEGRIP_EFFECT.
+    add_library(${AGP_NAME} MODULE "${_rc}" "${_pipl}")
+    target_link_libraries(${AGP_NAME} PRIVATE ${AGP_NAME}_effect)
+    set_target_properties(${AGP_NAME} PROPERTIES PREFIX "" SUFFIX ".aex" LINKER_LANGUAGE CXX)
+    return()
+  endif()
+
+  find_program(AEGRIP_REZ Rez HINTS "/Library/Developer/CommandLineTools/usr/bin" "/Applications/Xcode.app/Contents/Developer/usr/bin" REQUIRED)
+  set(_resource "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}.rsrc")
+  add_custom_command(OUTPUT "${_resource}"
+    COMMAND "${AEGRIP_REZ}" -useDF -i "${AEGRIP_AE_SDK_EXAMPLES}/Resources" -i "${AEGRIP_AE_SDK_EXAMPLES}/Headers" -o "${_resource}" "${_source}"
+    DEPENDS "${_source}"
+    COMMENT "Compiling the resource of ${AGP_NAME}"
+    VERBATIM)
+  add_custom_target(${AGP_NAME}_resource DEPENDS "${_resource}" "${_pipl}")
+
+  add_library(${AGP_NAME} MODULE)
+  add_dependencies(${AGP_NAME} ${AGP_NAME}_resource)
+  target_link_libraries(${AGP_NAME} PRIVATE ${AGP_NAME}_effect)
   set(_info "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}-Info.plist")
   configure_file("${AEGRIP_PLUGIN_DIR}/PluginInfo.plist.in" "${_info}" @ONLY)
   # Every plug-in of a host shares one table of Objective-C classes. The classes of a bundle (the

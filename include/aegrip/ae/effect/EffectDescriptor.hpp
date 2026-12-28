@@ -108,7 +108,7 @@ struct EffectDescriptor {
 	std::string category;       /*!< The submenu. Up to 31 bytes. */
 	EffectVersion version;
 	std::string about;          /*!< The text of the About box. Empty shows the name and version. */
-	std::string supportUrl;
+	std::string supportUrl;    /*!< Up to 255 bytes. */
 
 	DeepestDepth depth{DeepestDepth::Float};
 	/*! Frames render on several threads. An effect turns it off only for a library that cannot. */
