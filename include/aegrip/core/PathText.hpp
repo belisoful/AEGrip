@@ -18,17 +18,11 @@
 
 AEGRIP_NAMESPACE_BEGIN
 
-/*! A path as UTF-8 text. Introduced in AEGrip 0.1.0. */
-inline std::string pathText(const std::filesystem::path& path)
-{
-	const std::u8string text = path.u8string();
-	return {text.begin(), text.end()};
-}
+/*! A path as UTF-8 text. It never fails: a part of a name that is no Unicode becomes U+FFFD. Introduced in
+    AEGrip 0.1.0. */
+std::string pathText(const std::filesystem::path& path);
 
 /*! The path that UTF-8 text names. Introduced in AEGrip 0.1.0. */
-inline std::filesystem::path pathFromText(std::string_view text)
-{
-	return std::filesystem::path(std::u8string(text.begin(), text.end()));
-}
+std::filesystem::path pathFromText(std::string_view text);
 
 AEGRIP_NAMESPACE_END

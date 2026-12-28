@@ -16,3 +16,11 @@ TEST(PathText, KeepsCharactersOfEveryLanguage)
 	EXPECT_EQ(pathText({}), "");
 	EXPECT_TRUE(pathFromText("").empty());
 }
+
+#if defined(_WIN32)
+TEST(PathText, ANameThatIsNotUnicodeStillHasAText)
+{
+	// Windows accepts half of a surrogate pair in a file name.
+	EXPECT_EQ(pathText(std::filesystem::path(std::wstring{L'a', wchar_t{0xD800}, L'b'})), "a\xEF\xBF\xBD" "b");
+}
+#endif

@@ -86,6 +86,23 @@ TEST(SharedFile, AReaderNeverBlocksAReplaceOrSeesAPartialFile)
 	EXPECT_EQ(badReads.load(), 0);
 }
 
+TEST(SharedFile, WritesAFileWithALongName)
+{
+	const std::filesystem::path folder = freshFolder();
+#if defined(_WIN32)
+	// The whole path has room for 259 characters.
+	const std::size_t length = 245 - folder.native().size() - 1;
+#else
+	const std::size_t length = 250;
+#endif
+	const std::filesystem::path file = folder / std::string(length, 'n');
+	ASSERT_TRUE(writeSharedFile(file, "one").ok());
+	std::string text;
+	ASSERT_TRUE(readSharedFile(file, text));
+	EXPECT_EQ(text, "one");
+	std::filesystem::remove_all(folder);
+}
+
 TEST(SharedFile, AWriteTakesThePlaceOfTheOldContent)
 {
 	const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("aegrip-sharedfile-write-" + aegrip::testing::currentTestTag());

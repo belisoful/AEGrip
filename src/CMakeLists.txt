@@ -81,6 +81,7 @@ add_library(aegrip_tools STATIC
   core/Scene.cpp
   core/SceneEngine.cpp
   core/SharedCache.cpp
+  core/PathText.cpp
   core/SharedFile.cpp
   core/SimulationStore.cpp
   core/SpaceMath.cpp

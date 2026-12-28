@@ -61,7 +61,7 @@ The sessions that own those repositories make the change there.
 | `FrameExtras`: a picture, a text, and a live image on any frame, without an effect type | `gpu/FrameExtras` | — | Open. OfxGrip has the functions in its render layer |
 | The events of `OverlayControl` are virtual, so a control can stand in for another one | Patch of `Overlay` | — | Done, `fe74469` |
 | `PerInstance`: an object for each applied effect, found by its identifier | `ae/features/PerInstance` | — | Not needed. OfxGrip has an object per instance |
-| `PathText`: a path as UTF-8 text and back. On Windows `path.string()` uses the system's code page, which changes or refuses other characters | `core/PathText`, with patches of `Preset`, `Presets`, `InferenceDiskCache`, `InstanceChannel`, `LicensingProviders`, `SharedFile`, `StoreKitLicensing`, `StringTable`, `FxFactoryLicensing`, `InferKitBackend` | — | Open |
+| `PathText`: a path as UTF-8 text and back. On Windows `path.string()` uses the system's code page, which changes or refuses other characters | `core/PathText`, with patches of `Preset`, `Presets`, `InferenceDiskCache`, `InstanceChannel`, `LicensingProviders`, `SharedFile`, `StoreKitLicensing`, `StringTable`, `FxFactoryLicensing`, `InferKitBackend` | — | Done, `e3ffbda`. `pathFromText` for presets, license folders, and InferKit is open there |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
 
 ### Found by the code audit of step 10
@@ -93,7 +93,7 @@ The audit read AEGrip. The columns state what a reading of the other repository 
 | An image's byte count and the stated length of compressed data are checked before memory is reserved. Two components keep their values in a lossy codec | `ImageCompression`, `CompressedImage`, `ImageIOCodecs`, `LinuxCompression`, `WicCodecs` | To be checked | Open |
 | A license key that unlocks nothing leaves the license that works. No license is valid without a secret, and a line break in a field is refused. The license entry shows its folder | `LicensingProviders` | To be checked | Open. Its licensing feature calls the new `setReveal` |
 | Dates read their time zone, and an unreadable expiry is an error | `LicensingSeam`, `StoreKitLicensing` | To be checked | Open |
-| The test of a failed preset save has a folder of its own in each build. Tests that run at once removed each other's files | `tests/core/PresetTests.cpp` | — | Open |
+| The test of a failed preset save has a folder of its own in each build. Tests that run at once removed each other's files | `tests/core/PresetTests.cpp` | — | Done, `e3ffbda` |
 | JSON of another type gives an error. It threw | `JsonValue`, `KernelMetadata`, `LicensingSeam`, `inference/InferKitBackend` | — | Open |
 | A kernel's layout is checked against its own sizes. Its comments are read in linear time | `KernelLayout`, `KernelMetadata` | To be checked | Open |
 | A stale record of the channel is the file that goes. A time far in the future counts as stale | `InstanceChannel` | To be checked | Open |

@@ -137,8 +137,8 @@ Error replaceFile(const std::filesystem::path& source, const std::filesystem::pa
 
 Error writeSharedFile(const std::filesystem::path& target, std::span<const std::uint8_t> bytes)
 {
-	std::filesystem::path temporary = target;
-	temporary += "." + makeUuid() + ".tmp";
+	// A short name of its own, so a long `target` stays within the system's limits.
+	const std::filesystem::path temporary = target.parent_path() / ("." + makeUuid().substr(0, 13) + ".tmp");
 	std::error_code ignored;
 	{
 		std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
