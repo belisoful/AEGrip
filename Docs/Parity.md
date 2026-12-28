@@ -36,7 +36,7 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Image and frame compression | Done | Step 9. The Mac's codecs are tested. The Windows and Linux files are not built yet |
 | Value dictionary, path data, interpolation of custom text | Done | Step 7 |
 | Frame data | Done | Step 9. Used by analysis |
-| Overlay canvas and views: `ViewContent`, dialogs, native window, media view, list of allowed sites | Done | Step 9. The Mac part is tested. The Windows part is not taken yet |
+| Overlay canvas and views: `ViewContent`, dialogs, native window, media view, list of allowed sites | Done | Step 9. The Mac part is tested. The Windows part comes with step 11 of the plan |
 | Object tracker with Apple's Vision | Done | Step 9. macOS only |
 | Inference: requests, memory and disk caches, the InferKit backend | Done | Step 9. The tests use backends of their own, without a real model |
 | Instance channel | Done | Step 9 |

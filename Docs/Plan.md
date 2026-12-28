@@ -1,11 +1,11 @@
 # AEGrip Plan
 
-Date: 2026-12-27. Status: steps 1 to 10 are done. The live phase (section 5) is next. `Layering.md` holds the design.
+Date: 2026-12-27. Status: steps 1 to 10 are done. The Windows build (step 11) is next, then the live phase (section 5). `Layering.md` holds the design.
 
 ## 1. Goal
 
 AEGrip 0.1 is a public C++20 API for After Effects and Premiere Pro effects, tuned to Adobe's own
-concepts. The Mac comes first, then Windows on x64 and ARM.
+concepts, on the Mac and on Windows. The Mac came first. Windows on x64 and ARM follows before the live phase.
 
 Two adapters are part of 0.1: one for FxGrip's model and one for OfxGrip's. They are built after the
 native API, because they use nothing else.
@@ -28,7 +28,7 @@ since 2026-12-27.
 
 | Area | In 0.1 | After 0.1 |
 | --- | --- | --- |
-| Build | CMake, warnings as errors, Address, Undefined Behavior, and Thread Sanitizer, layer check, PiPL step | Windows, Linux for the SDK-free part |
+| Build | CMake, warnings as errors, Address, Undefined Behavior, and Thread Sanitizer, layer check, PiPL step, Windows | Linux for the SDK-free part |
 | Tools | Base, kernels, overlay, and what the features and adapters use | Tools found later, in either direction |
 | Selectors | All of `Layering.md`, section 3.2 | Audio is out of scope |
 | Parameters | All types of section 3.4 | — |
@@ -61,6 +61,8 @@ target presets, a rule, and a placed image.
 | 8 | The OfxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
 | 9 | The port matrix, with the parts that steps 7 and 8 left to it. Done 2026-12-27. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason. A part outside the contents of 0.1 is marked After 0.1 | For the mini host tests | No row is open |
 | 10 | Documentation and the code audit. Done 2026-12-27 | For the mini host tests | Every finding is fixed or accepted by the developer |
+| 11 | The Windows build: a preset, a plug-in as `.aex` with its resource, the Windows forms of the system services, windows, dialogs, and views, and the Windows image codecs | Both, for Windows | The tests and the mini host pass on Windows x64 without a GPU. The ARM build compiles. No machine is there to run it |
+| 12 | Preparation of the live phase: installed bundles, probes, and the run list for both platforms | Both | Section 5 lists what must be ready |
 
 Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the After Effects SDK's folder from step 4 on. Without
 one the build leaves out the bridge, the plug-ins, and the mini host. `AEGRIP_PPRO_SDK` names the Premiere Pro
@@ -103,13 +105,14 @@ code have tests. The fixes that OfxGrip or FxGrip needs are in `Tools.md`. These
 
 ## 5. The live phase
 
-The live phase starts when the port is complete and the code audit is closed. The developer then uses
+The live phase starts when the port is complete, the code audit is closed, and the Windows build passes its tests. The
+developer then uses
 Adobe's free trial of two weeks, followed by one paid month of Creative Cloud. That gives about six weeks.
 
 - The trial starts only when these are ready: the installed bundles, a probe effect for each question in
   section 7, one probe for each After Effects and Premiere quirk, and a written run list.
 - The run list puts the questions that can change the design first.
-- After Effects and Premiere Pro runs on the Mac come first. Windows runs need the Windows build by then.
+- After Effects and Premiere Pro runs on the Mac come first. The runs on Windows follow in the same paid period.
 - 0.1 is published after the live phase corrects what the mini host got wrong.
 
 Later: more archetypes, the compute cache, YUV frames in Premiere, CUDA, DirectX 12, and Linux for the
@@ -126,7 +129,7 @@ repository of decision 7 exists. Publishing it waits for a yes.
    OfxGrip adapter supplies the per-instance form.
 2. **Premiere's GPU parameters, a change to D-002.** Read them from the host at the frame's time, and
    drop the shadow copy. *Recommended: yes.* A shadow copy holds no keyframes.
-3. **Contents of 0.1.** *Decided 2026-12-26: both adapters are in 0.1.* Live tests start when the repository
+3. **Contents of 0.1.** *Decided 2026-12-26: both adapters are in 0.1. Decided 2026-12-27: Windows is in 0.1.* Live tests start when the repository
    is fully ported and audited in code.
 4. **Tools.** Copy them from a pinned OfxGrip commit with a script and a drift check. *Decided
    2026-12-26: the port of tools is ongoing.* A tool found in FxGrip or OfxGrip comes to AEGrip, and a tool
