@@ -22,7 +22,17 @@ struct OutFlags {
 	PF_OutFlags2 second{PF_OutFlag2_NONE};
 	bool operator==(const OutFlags&) const = default;
 };
-OutFlags outFlags(const EffectFlags& flags) noexcept;
+
+/*! Whether this build holds a backend that renders on the GPU. */
+#if defined(AEGRIP_HAS_METAL)
+inline constexpr bool kHasGpuBackend = true;
+#else
+inline constexpr bool kHasGpuBackend = false;
+#endif
+
+/*! The flags the host gets. Without a backend no flag offers a render on the GPU, whatever the effect declares.
+    The resource and the running effect both take their flags from here, so they agree. */
+OutFlags outFlags(const EffectFlags& flags, bool hasGpuBackend = kHasGpuBackend) noexcept;
 /*! A version in Adobe's 32 bits. */
 A_u_long packedVersion(const EffectVersion& version) noexcept;
 

@@ -67,6 +67,8 @@ public:
 	void number(std::string_view key, std::uint32_t value) { property(key, longWord(value)); }
 	/*! Two 16-bit numbers. */
 	void pair(std::string_view key, std::uint16_t first, std::uint16_t second) { property(key, word(first) + word(second)); }
+	/*! 16 bits. Adobe's tool states their length without the padding, unlike every other property. */
+	void half(std::string_view key, std::uint16_t value) { property(key, word(value), 2); }
 	/*! A text with its length in front. A declaration holds no text over 255 bytes. */
 	void text(std::string_view key, std::string_view value) { property(key, static_cast<char>(static_cast<unsigned char>(value.size())) + std::string(value)); }
 	/*! A text with a zero at its end. */
@@ -77,11 +79,11 @@ private:
 	static std::string word(std::uint16_t value) { return {static_cast<char>(value & 0xFF), static_cast<char>(value >> 8)}; }
 	static std::string longWord(std::uint32_t value) { return word(static_cast<std::uint16_t>(value & 0xFFFF)) + word(static_cast<std::uint16_t>(value >> 16)); }
 	static std::string code(std::string_view key) { return {key.rbegin(), key.rend()}; }
-	void property(std::string_view key, std::string data)
+	/*! A length of 0 stands for the padded one, which Windows counts. Rez leaves the padding out. */
+	void property(std::string_view key, std::string data, std::uint32_t length = 0)
 	{
-		// The length counts the padding on Windows. Rez leaves it out.
 		data.resize((data.size() + 3) / 4 * 4, '\0');
-		properties_ += code("8BIM") + code(key) + longWord(0) + longWord(static_cast<std::uint32_t>(data.size())) + data;
+		properties_ += code("8BIM") + code(key) + longWord(0) + longWord(length != 0 ? length : static_cast<std::uint32_t>(data.size())) + data;
 		++count_;
 	}
 
@@ -98,11 +100,11 @@ std::string hexadecimal(A_u_long value)
 
 }  // namespace
 
-OutFlags outFlags(const EffectFlags& flags) noexcept
+OutFlags outFlags(const EffectFlags& flags, bool hasGpuBackend) noexcept
 {
 	OutFlags out;
 	for (const FlagBits& bits : kBits) {
-		if (flags.has(bits.flag)) {
+		if (flags.has(bits.flag) && (hasGpuBackend || bits.flag != EffectFlag::GpuFloat)) {
 			out.first |= bits.first;
 			out.second |= bits.second;
 		}
@@ -152,7 +154,7 @@ std::string windowsPipl(const EffectDeclaration& declaration, std::string_view e
 	out.pair("ePVR", 2, 0);
 	out.pair("eSVR", static_cast<std::uint16_t>(kOldestAfterEffectsApi.major), static_cast<std::uint16_t>(kOldestAfterEffectsApi.minor));
 	out.number("eVER", packedVersion(effect.version));
-	out.number("eINF", 0);
+	out.half("eINF", 0);
 	out.number("eGLO", static_cast<A_u_long>(flags.first));
 	out.number("eGL2", static_cast<A_u_long>(flags.second));
 	out.text("eMNA", effect.matchName);

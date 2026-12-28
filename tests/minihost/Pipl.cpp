@@ -120,11 +120,12 @@ Pipl Pipl::fromWindows(const std::string& data)
 		}
 		const std::string key = cut(data, at + 4, 4);
 		const std::uint32_t size = littleEndian(data, at + 12, 4);
-		if (size % 4 != 0) {
+		// Adobe's tool leaves the padding out of one length, that of the info flags.
+		if (size % 4 != 0 && !(key == "FNIe" && size == 2)) {
 			throw std::runtime_error("a property is not padded");
 		}
 		out.properties_[{key.rbegin(), key.rend()}] = cut(data, at + 16, size);
-		at += 16 + size;
+		at += 16 + (size + 3) / 4 * 4;
 	}
 	if (at != data.size()) {
 		throw std::runtime_error("the resource has bytes after its last property");

@@ -75,7 +75,7 @@ PF_ParamDef definitionOf(const PF_InData& in, const ParamSpec& spec, bool offere
 		slider.slider_min = static_cast<PF_FpShort>(spec.sliderMin);
 		slider.slider_max = static_cast<PF_FpShort>(spec.sliderMax);
 		slider.precision = static_cast<PF_Precision>(spec.precision);
-		slider.display_flags = spec.display == SliderDisplay::Percent ? PF_ValueDisplayFlag_PERCENT : spec.display == SliderDisplay::PixelValue ? PF_ValueDisplayFlag_PIXEL : PF_ValueDisplayFlag_NONE;
+		slider.display_flags = static_cast<PF_ValueDisplayFlags>(spec.display == SliderDisplay::Percent ? PF_ValueDisplayFlag_PERCENT : spec.display == SliderDisplay::PixelValue ? PF_ValueDisplayFlag_PIXEL : PF_ValueDisplayFlag_NONE);
 		break;
 	}
 	case ParamType::Angle:

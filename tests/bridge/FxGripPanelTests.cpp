@@ -334,11 +334,11 @@ TEST_F(FxGripPanel, AHandleDraggedInAnOldProjectKeepsTheUsersValue)
 	};
 	ASSERT_EQ(load(options), PF_Err_NONE) << plugin->message;
 	AppliedEffect effect(*plugin, layer(), project);
-	Panel panel(effect);
-	panel.draw();
-	ASSERT_TRUE(panel.click(panel.fromLayer({20, 15})).drags);
-	panel.drag(panel.fromLayer({30, 5}));
-	panel.drag(panel.fromLayer({30, 5}), true);
+	Panel shown(effect);
+	shown.draw();
+	ASSERT_TRUE(shown.click(shown.fromLayer({20, 15})).drags);
+	shown.drag(shown.fromLayer({30, 5}));
+	shown.drag(shown.fromLayer({30, 5}), true);
 	ASSERT_EQ(def(effect, kGain).u.fs_d.value, 8);
 	const Rendered frame = effect.render();
 	ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;

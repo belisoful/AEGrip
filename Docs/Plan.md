@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-27. Status: steps 1 to 10 are done. The Windows build (step 11) works on x64 without Adobe's SDKs. The plug-ins, the mini host, and ARM are open. The live phase follows (section 5). `Layering.md` holds the design.
+Date: 2026-12-28. Status: steps 1 to 10 are done. The Windows build (step 11) runs on x64, with the plug-ins and the mini host. A second run there and ARM are open. The live phase follows (section 5). `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -96,11 +96,17 @@ checked on the Mac.
 
 The first build on Windows x64 ran on 2026-12-27 with Visual Studio 2022, without Adobe's SDKs, at `b84dd55`. The sources of
 the framework compiled without a warning. One test file needed a change, and so did two tests. The windows, views, dialogs, and
-image codecs pass their tests there. These points are open:
+image codecs pass their tests there. Without the SDKs all tests pass at `e319018`.
 
-- The bridge, the plug-ins, and the mini host on x64. They need Adobe's SDKs on that machine.
+The first build with Adobe's SDKs ran on 2026-12-28. The three sample plug-ins and the mini host build after a cast in
+`Params.cpp` and in two tests. Of 1260 tests, 1233 passed, 25 were skipped, and 2 failed. The two showed that an
+effect offered GPU renders in a build without a GPU backend. The flags now leave that out.
+
+Adobe's `PiPLtool.exe` gave the same resource for the three samples, except for the length of `eINF`. AEGrip now writes
+Adobe's length. After Effects has not read one yet. These points are open:
+
+- A second run of that build, with the fix.
 - The compilation for ARM. The compiler is not installed there.
-- A comparison of the resource with the output of Adobe's `PiPLtool.exe`. The layout is taken from Adobe's template.
 - An effect that uses the window thread without `EffectWindow` does not call `releaseWindowPlatform`. The window class
   may then outlive the plug-in.
 

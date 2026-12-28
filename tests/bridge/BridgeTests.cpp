@@ -467,7 +467,7 @@ TEST_F(Bridge, DialogsMessagesAndDependenciesReachTheEffect)
 	extra.check_type = PF_DepCheckType_ALL_DEPENDENCIES;
 	EXPECT_EQ(effect.send(PF_Cmd_GET_EXTERNAL_DEPENDENCIES, &extra), PF_Err_NONE);
 	ASSERT_NE(extra.dependencies_strH, nullptr);
-	EXPECT_STREQ(*extra.dependencies_strH, "Font A\nFont B");
+	EXPECT_STREQ(static_cast<const char*>(*extra.dependencies_strH), "Font A\nFont B");
 	dispose(extra.dependencies_strH);
 	for (const PF_DepCheckType type : {PF_DepCheckType_MISSING_DEPENDENCIES, PF_DepCheckType_NONE}) {
 		extra.check_type = type;
@@ -684,6 +684,24 @@ TEST_F(Bridge, TheEffectSeesEveryCommandFirst)
 	EXPECT_EQ(aegrip::toString(static_cast<Command>(200)), "Unknown");
 }
 
+TEST_F(Bridge, OnlyABuildWithABackendDeclaresAGpuRender)
+{
+	const auto onGpu = [](auto& d) { d.rendersOnGpu = true; };
+	const sample::Declared declared = sample::declare({}, onGpu);
+	const aegrip::EffectFlags& flags = declared.declaration->flags();
+	const aegrip::bridge::OutFlags with = aegrip::bridge::outFlags(flags, true);
+	const aegrip::bridge::OutFlags without = aegrip::bridge::outFlags(flags, false);
+	EXPECT_EQ(with.second, without.second | PF_OutFlag2_SUPPORTS_GPU_RENDER_F32);
+	EXPECT_FALSE(has(without.second, PF_OutFlag2_SUPPORTS_GPU_RENDER_F32));
+	EXPECT_EQ(with.first, without.first);
+
+	script.describe = onGpu;
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	EXPECT_EQ(has(plugin->flags2, PF_OutFlag2_SUPPORTS_GPU_RENDER_F32), aegrip::bridge::kHasGpuBackend);
+	const minihost::Pipl pipl = minihost::Pipl::fromWindows(aegrip::bridge::windowsPipl(*declared.declaration, "EffectMain"));
+	EXPECT_EQ(has(static_cast<A_long>(pipl.number("eGL2")), PF_OutFlag2_SUPPORTS_GPU_RENDER_F32), aegrip::bridge::kHasGpuBackend);
+}
+
 TEST_F(Bridge, TheResourceSourceIsPlainAscii)
 {
 	const sample::Declared declared = sample::declare({}, [](auto& d) {
@@ -710,6 +728,8 @@ TEST_F(Bridge, TheWindowsResourceKeepsEveryByte)
 	                        "MIB8eman\0\0\0\0\x08\0\0\0\x06Gl\xC3\xBC" "ck\0",
 	                        54);
 	EXPECT_EQ(bytes.substr(0, start.size()), start);
+	// The one property whose length leaves out the padding, as Adobe's tool writes it.
+	EXPECT_NE(bytes.find(std::string("MIB8FNIe\0\0\0\0\x02\0\0\0\0\0\0\0MIB8", 24)), std::string::npos);
 	const minihost::Pipl pipl = minihost::Pipl::fromWindows(bytes);
 	EXPECT_EQ(pipl.text("name"), "Gl\xC3\xBC" "ck");
 	EXPECT_EQ(pipl.text("eURL"), std::string(255, 'u'));

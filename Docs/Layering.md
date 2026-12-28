@@ -123,7 +123,8 @@ it runs any code. The flags that `GLOBAL_SETUP` returns must match it (Guide, Q-
 - The build runs the declaration once in a small tool, which writes the resource in two forms. On the Mac, Apple's
   `Rez` compiles the source with Adobe's own template. On Windows the resource script takes the finished bytes from a
   file, because the resource compiler changes bytes from 0x80 on in a string (Q-ADOBE-ANY-003). Adobe's PiPL tool
-  is not used. A test compares both forms, property by property.
+  is not used. Its output for the samples was compared on Windows on 2026-12-28, and AEGrip writes the same bytes.
+  A test compares both of AEGrip's forms, property by property.
 - One Windows resource serves x64 and ARM. The ARM build cannot run its own tools on an x64 machine, so it takes the
   bytes from the finished x64 build (`AEGRIP_PIPL_DIR`).
 - The same declaration answers `GLOBAL_SETUP` and Premiere's registration function
@@ -306,7 +307,9 @@ Conversions are exact, and the frame number is derived.
 - An effect that has a Slang kernel gets the CPU path, the After Effects GPU path, and the Premiere GPU
   filter. The author states `rendersOnGpu`. `FrameKernel` runs the kernel's build for the frame's device,
   and fails with a clear message where the kernel has none.
-- Metal serves both hosts on the Mac. CUDA and DirectX 12 follow on Windows.
+- Metal serves both hosts on the Mac. CUDA and DirectX 12 follow on Windows. Until then a Windows build has no
+  backend: `bridge::outFlags` leaves the GPU flag out of the resource and of the running effect, and frames render on
+  the CPU.
 - A frame or an input over 16384 pixels on a side is too large for a texture. The pre-render then does not offer
   the GPU, and After Effects renders the frame on the CPU.
 - GPU frames start at the top row, so the tile's `kGripTileRowsAscend` flag stays clear, as in FxGrip.

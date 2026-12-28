@@ -3,6 +3,7 @@
 // 3D effects in the mini host. Every test runs on the native feature and on both adapters.
 #include "../minihost/AfterEffects.hpp"
 #include "../minihost/Memory.hpp"
+#include "ae/bridge/Flags.hpp"
 
 #include <aegrip/adapters/fxgrip/SpaceEffect.hpp>
 #include <aegrip/adapters/ofxgrip/Names.hpp>
@@ -432,7 +433,7 @@ TEST_P(SpaceEffects, AGpuFrameMatchesTheCpus)
 	script.gpu = true;
 	script.manyColors = true;
 	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
-	EXPECT_TRUE(has(plugin->flags2, PF_OutFlag2_SUPPORTS_GPU_RENDER_F32));
+	EXPECT_EQ(has(plugin->flags2, PF_OutFlag2_SUPPORTS_GPU_RENDER_F32), aegrip::bridge::kHasGpuBackend);
 	if (!plugin->setUpGpu()) {
 		GTEST_SKIP() << "No GPU device";
 	}
