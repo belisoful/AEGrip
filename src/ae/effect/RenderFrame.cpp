@@ -248,19 +248,33 @@ PixelF FrameImage::sample(double x, double y) const noexcept
 	return sum.straight();
 }
 
+ImageView cpuView(const HostPixels& pixels, int layerHeight, double pixelAspect)
+{
+	ImageView view;
+	view.desc.bounds = pixels.bounds.toRectI(layerHeight);
+	view.desc.regionOfDefinition = view.desc.bounds;
+	view.desc.depth = depthOf(pixels.format);
+	view.desc.channelOrder = channelOrderOf(pixels.format);
+	view.desc.premultiplication = Premultiplication::Unpremultiplied;
+	view.desc.pixelAspect = pixelAspect;
+	if (pixels.api != GpuApi::None) {
+		return view;
+	}
+	// A view starts at the bottom row, wherever that row is in memory.
+	auto* first = static_cast<std::uint8_t*>(pixels.data);
+	view.data = pixels.rows == RowOrder::TopFirst ? first + static_cast<std::ptrdiff_t>(pixels.bounds.height() - 1) * pixels.rowBytes : first;
+	view.rowBytes = pixels.rows == RowOrder::TopFirst ? -pixels.rowBytes : pixels.rowBytes;
+	return view;
+}
+
 KernelImage FrameImage::forKernel(int layerHeight, const RenderInfo& info) const
 {
 	KernelImage image;
 	if (empty()) {
 		return image;
 	}
-	ImageDesc desc;
-	desc.bounds = pixels_.bounds.toRectI(layerHeight);
-	desc.regionOfDefinition = desc.bounds;
-	desc.depth = depthOf(pixels_.format);
-	desc.channelOrder = channelOrderOf(pixels_.format);
-	desc.premultiplication = Premultiplication::Unpremultiplied;
-	desc.pixelAspect = info.pixelAspect;
+	const ImageView view = cpuView(pixels_, layerHeight, info.pixelAspect);
+	ImageDesc desc = view.desc;
 	desc.field = info.field;
 	desc.renderScale = info.downsample;
 	image.connected = true;
@@ -273,10 +287,7 @@ KernelImage FrameImage::forKernel(int layerHeight, const RenderInfo& info) const
 		image.gpu.rowBytes = pixels_.rowBytes;
 		return image;
 	}
-	// A view starts at the bottom row, wherever that row is in memory.
-	image.cpu.desc = desc;
-	image.cpu.data = address(pixels_.bounds.left, pixels_.bounds.bottom - 1);
-	image.cpu.rowBytes = pixels_.rows == RowOrder::TopFirst ? -pixels_.rowBytes : pixels_.rowBytes;
+	image.cpu = {desc, view.data, view.rowBytes};
 	return image;
 }
 

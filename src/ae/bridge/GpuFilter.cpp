@@ -165,6 +165,8 @@ const FilterInstance& instanceOf(const PrGPUFilterInstance* host)
 
 // ---- values -----------------------------------------------------------------------------------------
 
+/*! The number a value holds. Adobe packs the structure to 4 bytes, so its members are copied and never
+    bound to a reference. */
 std::optional<double> numberIn(const PrParam& param) noexcept
 {
 	switch (param.mType) {
@@ -179,7 +181,7 @@ std::optional<double> numberIn(const PrParam& param) noexcept
 	case kPrParamType_Float32:
 		return param.mFloat32;
 	case kPrParamType_Float64:
-		return param.mFloat64;
+		return double{param.mFloat64};
 	case kPrParamType_Bool:
 		return param.mBool != 0 ? 1.0 : 0.0;
 	default:
@@ -489,7 +491,10 @@ prSuiteError createInstance(PrGPUFilterInstance* host) noexcept
 prSuiteError disposeInstance(PrGPUFilterInstance* host) noexcept
 {
 	if (host != nullptr) {
-		delete static_cast<FilterInstance*>(std::exchange(host->ioPrivatePluginData, nullptr));
+		// The structure is packed to 4 bytes, so no reference binds to its member.
+		void* const own = host->ioPrivatePluginData;
+		host->ioPrivatePluginData = nullptr;
+		delete static_cast<FilterInstance*>(own);
 	}
 	return suiteError_NoError;
 }

@@ -2,6 +2,7 @@
 // Copyright © 2026 Belisoful
 #include "SmartRender.hpp"
 
+#include "Composition.hpp"
 #include "HostThreads.hpp"
 #include "Params.hpp"
 #include "SequenceData.hpp"
@@ -81,6 +82,8 @@ public:
 		extent.connected = index == 0 || !extent.largest.empty() || answer.ref_width > 0;
 		return extent;
 	}
+	std::optional<CompositionCamera> camera(HostTime time) override { return readCamera(call_.in, time); }
+	std::vector<CompositionLight> lights(HostTime time) override { return readLights(call_.in, time); }
 	Error mixDependency(std::span<const std::uint8_t> bytes) override
 	{
 		return hostError(extra_.cb->GuidMixInPtr(call_.in.effect_ref, static_cast<A_u_long>(bytes.size()), bytes.data()), "GuidMixInPtr");

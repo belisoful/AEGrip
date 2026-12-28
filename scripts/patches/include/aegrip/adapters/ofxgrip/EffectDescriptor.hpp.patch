@@ -9,7 +9,16 @@ diff --git a/include/aegrip/adapters/ofxgrip/EffectDescriptor.hpp b/include/aegr
  #include <aegrip/adapters/ofxgrip/ParamSetDescriptor.hpp>
  
  #include <deque>
-@@ -72,14 +71,14 @@ struct EffectDescriptor {
+@@ -60,6 +59,8 @@ struct EffectDescriptor {
+ 	bool hostFrameThreading{true};
+ 	bool singleInstance{false};
+ 	SequentialRender sequentialRender{SequentialRender::No};
++	/*! Without tiles a render gets whole clips, and still writes the part of the output the host asks
++	    for. `RenderFrame::output` then has the whole frame in its `regionOfDefinition` alone. */
+ 	bool tiles{true};
+ 	bool multiResolution{true};
+ 	bool multipleClipDepths{false};
+@@ -72,14 +73,14 @@ struct EffectDescriptor {
  	bool cudaRender{false};
  	bool cudaStream{false};
  	bool openCLRender{false};
@@ -27,7 +36,7 @@ diff --git a/include/aegrip/adapters/ofxgrip/EffectDescriptor.hpp b/include/aegr
  };
  
  /*! How a host hands an interlaced clip to the effect. */
-@@ -99,7 +98,6 @@ struct ClipDeclaration {
+@@ -99,7 +100,6 @@ struct ClipDeclaration {
  	bool temporalAccess{false};
  	bool tiles{true};
  	FieldExtraction fieldExtraction{FieldExtraction::Doubled};
@@ -35,7 +44,7 @@ diff --git a/include/aegrip/adapters/ofxgrip/EffectDescriptor.hpp b/include/aegr
  	bool operator==(const ClipDeclaration&) const = default;
  };
  
-@@ -120,7 +118,6 @@ public:
+@@ -120,7 +120,6 @@ public:
  	ClipBuilder& temporalAccess(bool on = true) { declaration_->temporalAccess = on; return *this; }
  	ClipBuilder& tiles(bool on) { declaration_->tiles = on; return *this; }
  	ClipBuilder& fieldExtraction(FieldExtraction value) { declaration_->fieldExtraction = value; return *this; }
@@ -43,7 +52,7 @@ diff --git a/include/aegrip/adapters/ofxgrip/EffectDescriptor.hpp b/include/aegr
  	operator ClipHandle() const { return {declaration_->name}; }  // NOLINT(google-explicit-constructor)
  
  private:
-@@ -156,7 +153,7 @@ public:
+@@ -156,7 +155,7 @@ public:
  	    instance that declares anything else is refused. Introduced in AEGrip 0.1.0. */
  	const ParamDeclaration* described(std::string_view name) const noexcept;
  	void setDescribed(std::shared_ptr<const std::deque<ParamDeclaration>> params) noexcept { described_ = std::move(params); }
@@ -52,7 +61,7 @@ diff --git a/include/aegrip/adapters/ofxgrip/EffectDescriptor.hpp b/include/aegr
  	bool supports(ParamType type) const noexcept;
  
  	ParamSetDescriptor& params() noexcept { return params_; }
-@@ -194,8 +191,6 @@ public:
+@@ -194,8 +193,6 @@ public:
  
  	/*! Checks the declaration and gives every parameter its identifier. */
  	Error finish();

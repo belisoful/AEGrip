@@ -59,6 +59,8 @@ struct EffectDescriptor {
 	bool hostFrameThreading{true};
 	bool singleInstance{false};
 	SequentialRender sequentialRender{SequentialRender::No};
+	/*! Without tiles a render gets whole clips, and still writes the part of the output the host asks
+	    for. `RenderFrame::output` then has the whole frame in its `regionOfDefinition` alone. */
 	bool tiles{true};
 	bool multiResolution{true};
 	bool multipleClipDepths{false};

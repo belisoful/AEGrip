@@ -50,6 +50,10 @@ struct HostPixels {
 	void* queue{nullptr};
 };
 
+/*! A view of CPU pixels in the kernel engine's coordinates: y up, from the bottom row of a layer that is
+    `layerHeight` pixels high. The colors are straight. */
+ImageView cpuView(const HostPixels& pixels, int layerHeight, double pixelAspect = 1.0);
+
 /*! What a render needs from the host. The bridge implements it for each render path. */
 class RenderHost {
 public:

@@ -32,6 +32,8 @@ public:
 	/*! A copy of the applied effect starts, or ends. The object leaves with the last copy. */
 	void started(const std::string& id);
 	void ended(const std::string& id);
+	/*! A copy has another identifier. The object goes with it, unless other copies keep the old one. */
+	void renamed(const std::string& from, const std::string& to);
 	void clear();
 	std::size_t size() const;
 

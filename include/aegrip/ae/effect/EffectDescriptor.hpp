@@ -77,6 +77,8 @@ enum class EffectFlag : std::uint8_t {
 	ExternalDependencies,       /*!< `I_HAVE_EXTERNAL_DEPENDENCIES` */
 	DynamicFlags,               /*!< `SUPPORTS_QUERY_DYNAMIC_FLAGS` */
 	Utf8Text,                   /*!< `STRINGS_ARE_UTF8` */
+	CompositionCamera,          /*!< `I_USE_3D_CAMERA` */
+	CompositionLights,          /*!< `I_USE_3D_LIGHTS` */
 	Count,
 };
 
@@ -131,6 +133,10 @@ struct EffectDescriptor {
 	bool rendersOnGpu{false};
 	/*! `Effect::createOverlay` makes a control over the layer. */
 	bool drawsOverlay{false};
+	/*! `PreRender::camera` is used. After Effects renders the frame again when the camera moves. */
+	bool readsCamera{false};
+	/*! `PreRender::lights` is used. */
+	bool readsLights{false};
 	/*! `Effect::externalDependencies` names files or fonts the project needs. */
 	bool externalDependencies{false};
 	/*! `Effect::dynamicFlags` narrows the flags by the current parameters. */

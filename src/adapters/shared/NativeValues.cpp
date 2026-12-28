@@ -3,7 +3,9 @@
 #include "NativeValues.hpp"
 
 #include <aegrip/ae/host/SystemServices.hpp>
+#include <aegrip/gpu/AlphaConversion.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -30,6 +32,8 @@ public:
 	bool writes() const override { return true; }
 	Error write(ParameterId id, ParamValue value) override { return change_.write(id, std::move(value)); }
 	void showMessage(std::string text) override { change_.showMessage(std::move(text)); }
+	Error readInput(HostTime time, const InputUse& use) override { return change_.readInput(time, use); }
+	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) override { return change_.startProgress(title); }
 	std::optional<InstanceState> state() override { return stateIn(change_.read(kParameterIdInstanceState)); }
 
 private:
@@ -144,6 +148,16 @@ void NativeValues::showMessage(std::string text)
 	systemLog().info(text);
 }
 
+Error NativeValues::readInput(HostTime, const InputUse&)
+{
+	return Error::make(ErrorCode::WrongPhase, "The frames of a layer are readable while the host reports a user's change only");
+}
+
+std::unique_ptr<ProgressDialog> NativeValues::startProgress(const std::string&)
+{
+	return std::make_unique<ProgressDialog>();
+}
+
 std::unique_ptr<NativeValues> valuesOf(ParamChange& change)
 {
 	return std::make_unique<ChangeValues>(change);
@@ -167,6 +181,28 @@ std::unique_ptr<NativeValues> valuesOf(PreRender& pre)
 std::unique_ptr<NativeValues> valuesOf(MigrationValues& values)
 {
 	return std::make_unique<OldProjectValues>(values);
+}
+
+AnalysisInput analysisInput(NativeValues& values)
+{
+	const Moment at = values.moment();
+	AnalysisInput input;
+	input.last = std::max<Time>(0, std::ceil(at.duration.frames(at.rate) - 1e-6) - 1);
+	input.read = [&values, at](Time time, const InputUse& use) {
+		return values.readInput(hostTime(time, at), [&](const ImageView& straight) {
+			KernelImage source;
+			source.connected = true;
+			source.cpu = straight;
+			KernelImage image;
+			if (Error error = premultipliedImage(source, {}, image)) {
+				return error;
+			}
+			image.cpu.desc.regionOfDefinition = straight.desc.regionOfDefinition;
+			return use(image.cpu);
+		});
+	};
+	input.progress = [&values](const std::string& title) { return values.startProgress(title); };
+	return input;
 }
 
 HostTime hostTime(Time frames, const Moment& at)

@@ -5,6 +5,8 @@
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 
+#include <CoreFoundation/CoreFoundation.h>
+
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -33,7 +35,8 @@ public:
 	~OwnedString()
 	{
 		if (string_ != nullptr) {
-			string_->release();
+			// A short string can be a tagged pointer, which is no address of a C++ object.
+			CFRelease(static_cast<const void*>(string_));
 		}
 	}
 	OwnedString(const OwnedString&) = delete;

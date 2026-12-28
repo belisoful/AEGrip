@@ -2,6 +2,8 @@
 // Copyright © 2026 Belisoful
 #include "Lowering.hpp"
 
+#include "Controls.hpp"
+
 #include <aegrip/adapters/fxgrip/Presets.hpp>
 #include <aegrip/core/Divider.hpp>
 #include <aegrip/core/FontCatalog.hpp>
@@ -56,6 +58,9 @@ std::optional<ParamType> typeOf(ParameterType type) noexcept
 	case ParameterType::PushButton:
 	case ParameterType::Help:
 	case ParameterType::Analyzer:
+	case ParameterType::WebView:
+	case ParameterType::VideoView:
+	case ParameterType::LiveImage:
 		return ParamType::Button;
 	case ParameterType::Group:
 	case ParameterType::Section:
@@ -404,7 +409,11 @@ void LoweredManifest::describe(EffectDescriptor& descriptor) const
 	descriptor.mixesDependencies = true;
 	descriptor.updatesParameterUI = true;
 	descriptor.rendersOnGpu = descriptor.depth == DeepestDepth::Float && (can.metalRender || can.cudaRender || can.openCLRender);
+	descriptor.drawsOverlay = manifest_.property("overlay", false);
 	descriptor.state = InstanceState{};
+	if (manifest_.property("scene", false)) {
+		descriptor.readsOtherTimes = descriptor.readsCamera = descriptor.readsLights = true;
+	}
 }
 
 void LoweredManifest::declare(ParamDeclarations& params, const Interpolate& interpolate) const
@@ -447,7 +456,7 @@ void LoweredManifest::declareOne(ParamDeclarations& params, const LoweredParamet
 		}
 		break;
 	case ParamType::Angle:
-		params.angle(spec.id, name).defaultValue(start.toDouble(0.0));
+		params.angle(spec.id, name).defaultValue(0.0 - start.toDouble(0.0));
 		break;
 	case ParamType::Checkbox:
 		params.checkbox(spec.id, name).defaultValue(start.toBool(false));
@@ -503,6 +512,9 @@ void LoweredManifest::declareOne(ParamDeclarations& params, const LoweredParamet
 		declared.hidden = hidden;
 		declared.animates = declared.animates && animates(spec);
 		declared.notifies = parameter.type != ParamType::TopicStart;
+		const WindowSize row = rowSize(spec);
+		declared.controlWidth = static_cast<int>(row.width);
+		declared.controlHeight = static_cast<int>(row.height);
 		if (parameter.type == ParamType::Arbitrary) {
 			TextType::Blend blend;
 			if (blends(spec.type) && interpolate) {
@@ -520,6 +532,9 @@ Value LoweredManifest::fromNative(const LoweredParameter& parameter, const Nativ
 	switch (parameter.type) {
 	case ParamType::FloatSlider:
 		return isInteger(spec.type) ? Value(main.toInt(0)) : Value(main.toDouble(0.0) / shownFor(spec.type));
+	case ParamType::Angle:
+		// Adobe counts clockwise, and FxPlug counterclockwise.
+		return Value(0.0 - main.toDouble(0.0));
 	case ParamType::Popup: {
 		const int index = main.toInt(1) - 1;
 		if (spec.type != ParameterType::FontMenu) {
@@ -558,8 +573,9 @@ Result<NativeValue> LoweredManifest::toNative(const LoweredParameter& parameter,
 	const bool isNumber = !std::isnan(value.toDouble(std::nan("")));
 	switch (parameter.type) {
 	case ParamType::FloatSlider:
-	case ParamType::Angle:
 		return isNumber ? Result<NativeValue>(NativeValue{{Value(value.toDouble(0.0) * shownFor(spec.type)), nullptr}, std::nullopt}) : wrongKind();
+	case ParamType::Angle:
+		return isNumber ? Result<NativeValue>(NativeValue{{Value(0.0 - value.toDouble(0.0)), nullptr}, std::nullopt}) : wrongKind();
 	case ParamType::Checkbox:
 		return isNumber || value.is<bool>() ? Result<NativeValue>(NativeValue{{Value(value.toBool(false)), nullptr}, std::nullopt}) : wrongKind();
 	case ParamType::Popup: {

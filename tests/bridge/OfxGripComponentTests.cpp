@@ -5,16 +5,22 @@
 
 #include "../minihost/Panels.hpp"
 
+#include <aegrip/adapters/ofxgrip/Analysis.hpp>
 #include <aegrip/adapters/ofxgrip/ChannelSelect.hpp>
 #include <aegrip/adapters/ofxgrip/ColorSpaceMenu.hpp>
+#include <aegrip/adapters/ofxgrip/EffectWindow.hpp>
 #include <aegrip/adapters/ofxgrip/FilterEffect.hpp>
 #include <aegrip/adapters/ofxgrip/GeneratorEffect.hpp>
+#include <aegrip/adapters/ofxgrip/RenderComposite.hpp>
+#include <aegrip/adapters/ofxgrip/RenderLiveImage.hpp>
 #include <aegrip/adapters/ofxgrip/RenderStage.hpp>
 #include <aegrip/adapters/ofxgrip/Shutter.hpp>
 #include <aegrip/adapters/ofxgrip/TransformEffect.hpp>
 #include <aegrip/adapters/ofxgrip/TransformParameters.hpp>
 #include <aegrip/adapters/ofxgrip/Unpremultiply.hpp>
 #include <aegrip/adapters/ofxgrip/Visibility.hpp>
+#include <aegrip/core/LiveImage.hpp>
+#include <aegrip/core/NativeWindow.hpp>
 
 using namespace ofxmodel;
 
@@ -284,4 +290,149 @@ TEST_F(OfxGripComponent, AGeneratorFillsTheLayerUntilTheUserPicksARectangle)
 	frame = effect.render();
 	ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
 	EXPECT_EQ(frame.largest, (PixelRect{5, 10, 15, 25}));
+}
+
+TEST_F(OfxGripComponent, AnAnalysisKeepsARecordForEachFrame)
+{
+	static Analysis* analysis;
+	script.context = [](ContextDescriptor& context) {
+		context.params().addDouble("gain").id(1).defaultValue(1).range(0, 10);
+		context.params().addPushButton("go").id(2);
+		analysis = &context.add<Analysis>();
+	};
+	std::vector<AnalysisResult> results;
+	script.changed = [&](ImageEffect& effect, const InstanceChangedArgs& change) {
+		if (change.name != "go") {
+			return Error::none();
+		}
+		AnalysisRequest request;
+		request.last = 3;
+		results.push_back(analysis->run(effect, request, [](const ImageView& frame, Time, long index, Bytes& record, bool& store) {
+			EXPECT_EQ(frame.desc.channelOrder, aegrip::ChannelOrder::RGBA);
+			record = Bytes{static_cast<std::uint8_t>(index + 1)};
+			store = true;
+			return Error::none();
+		}));
+		EXPECT_EQ(analysis->recordAt(9), Bytes{4});
+		request.clip = "Other";
+		EXPECT_EQ(analysis->run(effect, request, Analysis::AnalyzeFrame{}).error.code(), ErrorCode::Unsupported);
+		return Error::none();
+	};
+	std::vector<std::optional<Bytes>> found;
+	script.identity = [&](const RenderSnapshot& snapshot) -> std::optional<Identical> {
+		found.push_back(analysis->recordAt(snapshot.info().time));
+		return std::nullopt;
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.change(index(2)), PF_Err_NONE) << effect.message;
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].framesStored, 4);
+	RenderSettings settings;
+	settings.time = 2 * 1001;
+	ASSERT_EQ(effect.render(settings).error, PF_Err_NONE);
+	ASSERT_FALSE(found.empty());
+	EXPECT_EQ(found.front(), Bytes{3});
+}
+
+// ---- pictures over a frame, and a frame in a window ---------------------------------------------------------------
+
+namespace {
+
+struct FakeWindow final : aegrip::NativeWindow {
+	FakeWindow() { ++open; }
+	~FakeWindow() override { --open; }
+	void show() override {}
+	void* parentView() const noexcept override { return nullptr; }
+	void setContent(aegrip::NativeView) override {}
+	static inline int open{0};
+	static inline std::string title;
+};
+
+}  // namespace
+
+TEST_F(OfxGripComponent, APictureLandsOnTheOutputYUpAndOnlyInTheWindow)
+{
+	aegrip::ImageDesc desc;
+	desc.bounds = desc.regionOfDefinition = {4, 2, 10, 6};
+	desc.depth = aegrip::BitDepth::Float;
+	desc.components = aegrip::Components::RGBA;
+	aegrip::ImageBuffer picture(desc);
+	for (int y = 2; y < 6; ++y) {
+		for (int x = 4; x < 10; ++x) {
+			auto* p = reinterpret_cast<float*>(picture.view().pixel(x, y));
+			p[1] = p[3] = 1;
+		}
+	}
+	script.describe = [](EffectDescriptor& effect) { effect.metalRender = true; };
+	script.render = [&](ImageEffect&, RenderFrame& frame) {
+		const Error error = clearOutput(frame);
+		return error ? error : compositeOver(frame, picture.view(), 0.5f);
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	const bool hasGpu = plugin->setUpGpu();
+	AppliedEffect effect(*plugin, layer());
+	RenderSettings settings;
+	settings.requested = PixelRect{6, 0, 40, 30};
+	for (const bool gpu : {false, true}) {
+		settings.gpu = gpu && hasGpu;
+		const Rendered frame = effect.render(settings);
+		ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
+		EXPECT_NEAR(frame.at(7, 25).a, 0.5, 1e-4) << "rows 2 to 6 from the bottom";
+		EXPECT_NEAR(frame.at(7, 25).g, 1, 1e-4) << "straight color";
+		EXPECT_EQ(frame.at(7, 23).a, 0);
+		EXPECT_EQ(frame.at(12, 25).a, 0);
+	}
+	if (hasGpu) {
+		plugin->tearDownGpu();
+	}
+}
+
+TEST_F(OfxGripComponent, AWindowShowsTheOutputOfWholeFrames)
+{
+	const auto feed = std::make_shared<LiveImageFeed>(2);
+	LiveImagePublisher publisher(feed);
+	std::vector<bool> published;
+	script.render = [&](ImageEffect&, RenderFrame& frame) {
+		publisher.publish(0, *frame.source());
+		const Error error = scale(frame, 1);
+		published.push_back(publisher.publishOutput(1, frame));
+		return error;
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.render().error, PF_Err_NONE);
+	aegrip::LiveImageView view(feed);
+	view.movedToWindow(true);
+	ASSERT_EQ(effect.render().error, PF_Err_NONE);
+	RenderSettings settings;
+	settings.requested = PixelRect{6, 0, 40, 30};
+	ASSERT_EQ(effect.render(settings).error, PF_Err_NONE);
+	EXPECT_EQ(published, (std::vector<bool>{false, true, false})) << "no window, a whole frame, a part";
+	EXPECT_NE(feed->frame(0), nullptr);
+	EXPECT_NE(feed->frame(1), nullptr);
+}
+
+TEST_F(OfxGripComponent, AButtonOpensTheEffectsWindowWhichEndsWithIt)
+{
+	aegrip::setNativeWindowFactory([](const aegrip::WindowRequest& request, std::function<void()>) -> std::unique_ptr<aegrip::NativeWindow> {
+		FakeWindow::title = request.title;
+		return std::make_unique<FakeWindow>();
+	});
+	EffectWindow* window = nullptr;
+	script.context = [&](ContextDescriptor& context) {
+		context.params().addPushButton("open").id(9);
+		EffectWindow& made = context.add<EffectWindow>();
+		window = context.purpose() == DescribePurpose::Instance ? &made : window;
+	};
+	script.changed = [&](ImageEffect&, const InstanceChangedArgs&) { return window->present({320, 200}); };
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	{
+		AppliedEffect effect(*plugin, layer());
+		ASSERT_EQ(effect.change(index(9)), PF_Err_NONE) << effect.message;
+		EXPECT_EQ(FakeWindow::open, 1);
+		EXPECT_EQ(FakeWindow::title, "Model");
+	}
+	EXPECT_EQ(FakeWindow::open, 0);
+	aegrip::setNativeWindowFactory(nullptr);
 }

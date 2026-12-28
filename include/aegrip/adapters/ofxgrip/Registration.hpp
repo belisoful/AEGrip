@@ -83,9 +83,11 @@ public:
 	Error sequenceCreated(Instance& instance) const override;
 	Error sequenceRestored(Instance& instance) const override;
 	void sequenceDestroyed(const Instance& instance) const override;
+	void sequenceRenamed(const std::string& from, const Instance& instance) const override;
 	Error paramChanged(ParamChange& change) const override;
 	Error updateParamsUI(ParamAppearance& params, const Instance& instance) const override;
 	std::unique_ptr<EffectControl> createOverlay(UiParameters& params) const override;
+	std::unique_ptr<EffectControl> createControl(ParameterId parameter, UiParameters& params) const override;
 	Error preRender(PreRender& pre) const override;
 	Error render(const aegrip::RenderFrame& frame) const override;
 

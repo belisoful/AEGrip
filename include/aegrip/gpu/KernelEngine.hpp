@@ -184,6 +184,10 @@ private:
 	std::map<GpuApi, std::unique_ptr<KernelBackend>> backends_;
 };
 
+/*! A view that holds the rows in the opposite order, for the upload of an image beside frames that start
+    at the top row. Introduced in AEGrip 0.1.0. */
+ImageView mirroredRows(const ImageView& image) noexcept;
+
 /*! The image a plan's texture binds: the keyed image, the positional source, or none. */
 const KernelImage* kernelImageFor(const KernelDispatch& dispatch, const KernelBindingPlan::Texture& texture) noexcept;
 

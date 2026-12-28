@@ -113,6 +113,17 @@ class ImportTools(unittest.TestCase):
         self.assertEqual(self.header.read_bytes(), before)
         self.assertNotIn("changed", (self.root / "src/core/One.cpp").read_text(encoding="utf-8"))
 
+    def test_a_patch_the_source_took_over_is_no_obstacle(self):
+        self.assert_ok(self.run_script("import"))
+        self.header.write_text(self.header.read_text(encoding="utf-8").replace("two", "deux"), encoding="utf-8")
+        self.assert_ok(self.run_script("record"))
+        self.write(self.source / "include/ofxgrip/core/One.hpp", HEADER.replace("two", "deux").replace("OFXGRIP_NAMESPACE_END", "int seven();\nOFXGRIP_NAMESPACE_END"))
+        self.commit()
+        self.assert_ok(self.run_script("import"))
+        self.assertIn("seven", self.header.read_text(encoding="utf-8"))
+        self.assert_ok(self.run_script("check"))
+        self.assertIn("matches its source", self.run_script("record").stdout)
+
     def test_the_import_keeps_a_file_of_another_origin(self):
         own = self.root / "src/core/One.cpp"
         self.write(own, "int mine;\n")

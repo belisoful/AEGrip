@@ -23,8 +23,14 @@
 #include <aegrip/adapters/fxgrip/Presets.hpp>
 #include <aegrip/adapters/fxgrip/RenderSnapshot.hpp>
 #include <aegrip/ae/effect/Effect.hpp>
+#include <aegrip/ae/features/Analysis.hpp>
+#include <aegrip/ae/features/InstanceObjects.hpp>
 #include <aegrip/ae/features/Licensing.hpp>
+#include <aegrip/ae/features/SimulationBake.hpp>
+#include <aegrip/core/InstanceWindow.hpp>
+#include <aegrip/core/Overlay.hpp>
 #include <aegrip/core/StringTable.hpp>
+#include <aegrip/gpu/FrameExtras.hpp>
 #include <aegrip/gpu/KernelEngine.hpp>
 
 #include <functional>
@@ -36,6 +42,11 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+AEGRIP_NAMESPACE_BEGIN
+class Channel;
+struct ChannelMessage;
+AEGRIP_NAMESPACE_END
 
 AEGRIP_FXGRIP_NAMESPACE_BEGIN
 
@@ -90,6 +101,8 @@ public:
 	const InputImage* source() const noexcept { return inputs.empty() ? nullptr : &inputs.front(); }
 	/*! Whether to stop. `forEachBand` and a kernel ask by themselves. */
 	bool abortRequested() const { return frame.aborted(); }
+	/*! The window and the threads, for `compositeOver` and `drawText` on the target. */
+	FramePass pass() const;
 	/*! Runs `work` on horizontal bands of the window, on the host's threads. */
 	Error forEachBand(const std::function<void(const RectI& band)>& work, unsigned bandCount = 0) const;
 };
@@ -139,6 +152,45 @@ public:
 	    bundle. */
 	const StringTable* stringTable() const noexcept { return strings_; }
 
+	/*! The objects of the applied effect that outlive this one, which works for one command:
+
+		const std::shared_ptr<Emitter> emitter = kept().of<Emitter>([] { return std::make_shared<Emitter>(); });
+
+	    Renders of the applied effect share them, on several threads. They never reach the project, and a
+	    render process starts without them. A captured `this` would outlive its object. */
+	ObjectSet& kept();
+	/*! The applied effect's window (`EffectWindow`), which stays open between commands. Its content must not
+	    capture this object. */
+	InstanceWindow& window();
+	/*! The link to a companion application, or null without the property `channel`. */
+	const Channel* channel() const noexcept { return channel_; }
+	/*! The feed of a LiveImage parameter, for the frames a render shows in the effect's window:
+
+		if (const auto live = liveImage("scopes")) {
+			live->publish(0, context.source()->image);
+		}
+
+	    Null for another parameter, and for an object without an applied effect. */
+	std::shared_ptr<LiveImagePublisher> liveImage(std::string_view key);
+	/*! Sends the values of the applied effect to the companion as a preset. `keyframes` sends the keyframes
+	    too. */
+	Error publishPreset(std::string_view name, bool keyframes = true, ChannelMessage* out = nullptr);
+
+	/*! The stored analysis records, or null for none. The manifest declares an Analyzer, an object tracker,
+	    or the property `analysis`. A render reads the records that were stored when it started. */
+	std::shared_ptr<const FrameData> analysis();
+	/*! The record at a time, or the nearest one before it. */
+	std::optional<Bytes> analysisRecordAt(Time time);
+	/*! Runs the object trackers and `onAnalyzeFrame` over the frames of the source clip, and stores the
+	    records. It works in a button's click. A click on an Analyzer runs it over the whole layer. Premiere
+	    Pro gives an effect no frames outside a render, so the result there is `Unsupported`. */
+	AnalysisResult runAnalysis(const AnalysisRequest& request = {});
+
+	/*! The simulated steps of the applied effect, which outlive this object, or null without the property
+	    `physicsBake`. A render adds steps, and the user's next change of a parameter saves them with the
+	    project. */
+	const std::shared_ptr<SimulationBake>& physicsBake() const noexcept { return bake_; }
+
 	/*! Writes a draw from a Random parameter's range: the click of a `ParameterSpec::rerollButton`. */
 	Error rerollRandom(std::string_view key);
 	/*! The work of a button whose `ParameterSpec::selector` names it. It replaces the button's default
@@ -162,7 +214,15 @@ public:
 	    stores the result. It reads and writes parameters, and depends on them alone. */
 	virtual Error onMigrate(unsigned fromSchema, unsigned toSchema, Version fromVersion);
 	virtual Error onInstanceChanged(const ChangeEvent& change);
+	/*! Works out the analysis record of a frame, which has the form a render's inputs have. Set `store` to
+	    keep `record`. */
+	virtual Error onAnalyzeFrame(const ImageView& frame, Time time, long frameIndex, Bytes& record, bool& store);
 	virtual Error onParameterClicked(ParameterId id);
+	/*! Makes the control over the layer, once for each panel. The manifest's property `overlay` is true.
+	    `parameters` outlives the control, this object does not, so the control must not capture it. Points
+	    are places in the layer's full-size pixels, y up, and angles are radians, counterclockwise. When a
+	    gesture ends, `onInstanceChanged` runs for each parameter it changed. */
+	virtual std::unique_ptr<OverlayControl> createOverlay(OverlayParameters& parameters);
 	virtual Error onBuildSnapshot(RenderSnapshotBuilder& builder, const RenderInfo& info);
 	/*! Sets `handled` to answer the output's whole region. Without an answer it is the source's, or the
 	    layer's for a generator. The answer must not depend on the region of interest. */
@@ -191,6 +251,14 @@ private:
 	const EffectManifest* manifest_{nullptr};
 	const Licensing* licensing_{nullptr};
 	const StringTable* strings_{nullptr};
+	std::shared_ptr<ObjectSet> kept_;
+	std::function<std::shared_ptr<InstanceWindow>()> makeWindow_;
+	std::shared_ptr<InstanceWindow> window_;
+	const Channel* channel_{nullptr};
+	std::shared_ptr<SimulationBake> bake_;
+	const StoredFrames* analysisFrames_{nullptr};
+	std::shared_ptr<const FrameData> analysis_;
+	std::function<Result<AnalysisInput>()> analysisInput_;
 	MetaExtension* metaExtension_{nullptr};
 	std::map<std::string, ClickAction, std::less<>> clickActions_;
 	std::map<std::string, ChangeAction, std::less<>> changeActions_;
@@ -260,6 +328,8 @@ public:
 	void sequenceDestroyed(const Instance& instance) const override;
 	Error paramChanged(ParamChange& change) const override;
 	Error updateParamsUI(ParamAppearance& params, const Instance& instance) const override;
+	std::unique_ptr<EffectControl> createOverlay(UiParameters& params) const override;
+	std::unique_ptr<EffectControl> createControl(ParameterId parameter, UiParameters& params) const override;
 	Error preRender(PreRender& pre) const override;
 	Error render(const aegrip::RenderFrame& frame) const override;
 

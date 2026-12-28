@@ -138,7 +138,7 @@ struct LayerJob {
 	Checkout checkout;
 	const Picture* picture{nullptr};
 	PixelRect given;
-	std::unique_ptr<World> world;
+	std::unique_ptr<World> world{};
 	Bytes before;
 	bool checkedIn{false};
 };
@@ -157,6 +157,8 @@ struct SmartJob {
 	int bits{32};
 	bool gpu{false};
 };
+
+AppliedEffect* runningEffect = nullptr;
 
 Call& callOf(PF_ProgPtr reference, const char* function)
 {
@@ -631,6 +633,189 @@ A_Err setStreamFlag(AEGP_StreamRefH stream, AEGP_DynStreamFlags flag, A_Boolean 
 	return A_Err_NONE;
 }
 
+// ---- the composition ------------------------------------------------------------------------------------
+
+/*! The composition of the effect that asked last on this thread. */
+thread_local const Composition* currentComposition = nullptr;
+/*! Stands for the effect's own layer. */
+const CompositionLayer kOwnLayer{AEGP_ObjectType_AV, AEGP_LightType_NONE, {}, true, {}, 0, 0, 0};
+
+const CompositionLayer& layerOf(AEGP_LayerH layer)
+{
+	return *reinterpret_cast<const CompositionLayer*>(layer);
+}
+
+AEGP_LayerH handleOf(const CompositionLayer& layer)
+{
+	return reinterpret_cast<AEGP_LayerH>(const_cast<CompositionLayer*>(&layer));
+}
+
+double secondsOf(const A_Time& time)
+{
+	return static_cast<double>(time.value) / static_cast<double>(time.scale);
+}
+
+const Composition& compositionOf(PF_ProgPtr reference, const char* function)
+{
+	const Call& call = callOf(reference, function);
+	if (call.command != PF_Cmd_SMART_PRE_RENDER || call.scene == nullptr) {
+		broken(std::string(function) + " was called outside a render");
+	}
+	currentComposition = &call.scene->composition;
+	return *currentComposition;
+}
+
+void needsFlag(PF_ProgPtr reference, long flag, const char* what)
+{
+	if (!has(callOf(reference, what).plugin->flags2, flag)) {
+		broken(std::string(what) + " was called without its flag");
+	}
+}
+
+A_Err effectLayer(PF_ProgPtr reference, AEGP_LayerH* out)
+{
+	compositionOf(reference, "AEGP_GetEffectLayer");
+	*out = handleOf(kOwnLayer);
+	return A_Err_NONE;
+}
+
+A_Err effectCompositionTime(PF_ProgPtr reference, A_long time, A_u_long scale, A_Time* out)
+{
+	const Composition& composition = compositionOf(reference, "AEGP_ConvertEffectToCompTime");
+	*out = {time + static_cast<A_long>(std::lround(composition.layerStart * static_cast<double>(scale))), scale};
+	return A_Err_NONE;
+}
+
+A_Err effectCamera(PF_ProgPtr reference, const A_Time*, AEGP_LayerH* out)
+{
+	const Composition& composition = compositionOf(reference, "AEGP_GetEffectCamera");
+	needsFlag(reference, PF_OutFlag2_I_USE_3D_CAMERA, "AEGP_GetEffectCamera");
+	*out = composition.camera ? handleOf(*composition.camera) : nullptr;
+	return A_Err_NONE;
+}
+
+A_Err effectCameraMatrix(PF_ProgPtr reference, const A_Time* time, A_Matrix4* matrix, A_FpLong* distance, A_short* width, A_short* height)
+{
+	const Composition& composition = compositionOf(reference, "AEGP_GetEffectCameraMatrix");
+	*matrix = composition.camera.value().toWorld(secondsOf(*time));
+	*distance = composition.distanceToImagePlane;
+	*width = composition.imageWidth;
+	*height = composition.imageHeight;
+	return A_Err_NONE;
+}
+
+A_Err layerComposition(AEGP_LayerH, AEGP_CompH* out)
+{
+	*out = reinterpret_cast<AEGP_CompH>(const_cast<Composition*>(currentComposition));
+	return A_Err_NONE;
+}
+
+A_Err layerCount(AEGP_CompH composition, A_long* out)
+{
+	*out = static_cast<A_long>(reinterpret_cast<const Composition*>(composition)->layers.size()) + 1;
+	return A_Err_NONE;
+}
+
+A_Err layerByIndex(AEGP_CompH composition, A_long index, AEGP_LayerH* out)
+{
+	const std::vector<CompositionLayer>& layers = reinterpret_cast<const Composition*>(composition)->layers;
+	*out = handleOf(static_cast<std::size_t>(index) < layers.size() ? layers[static_cast<std::size_t>(index)] : kOwnLayer);
+	return A_Err_NONE;
+}
+
+A_Err layerValue(AEGP_LayerH layer, AEGP_LayerStream stream, AEGP_LTimeMode, const A_Time*, A_Boolean, AEGP_StreamVal2* out, AEGP_StreamType*)
+{
+	const CompositionLayer& light = layerOf(layer);
+	const bool isSpot = light.light == AEGP_LightType_SPOT;
+	switch (stream) {
+	case AEGP_LayerStream_COLOR:
+		out->color = light.color;
+		return A_Err_NONE;
+	case AEGP_LayerStream_INTENSITY:
+		out->one_d = light.intensity;
+		return A_Err_NONE;
+	case AEGP_LayerStream_CONE_ANGLE:
+		out->one_d = light.coneAngle;
+		return isSpot ? A_Err_NONE : A_Err_PARAMETER;
+	case AEGP_LayerStream_CONE_FEATHER:
+		out->one_d = light.coneFeather;
+		return isSpot ? A_Err_NONE : A_Err_PARAMETER;
+	default:
+		return A_Err_PARAMETER;
+	}
+}
+
+// ---- a layer's frames for a command of the user interface ----------------------------------------------
+
+/*! What the options and the receipt of a render point at. */
+struct FrameOrder {
+	Call* call;
+	A_Time time{0, 1};
+	bool isDeep{false};
+	bool isFullSize{false};
+	bool isStraight{false};
+	std::unique_ptr<World> world{};
+};
+
+template <typename Handle>
+FrameOrder& orderOf(Handle handle)
+{
+	return *reinterpret_cast<FrameOrder*>(handle);
+}
+
+template <typename Handle>
+A_Err endOrder(Handle handle)
+{
+	--orderOf(handle).call->references;
+	delete &orderOf(handle);
+	return A_Err_NONE;
+}
+
+A_Err upstreamOrder(AEGP_PluginID plugin, AEGP_EffectRefH effect, AEGP_LayerRenderOptionsH* out)
+{
+	Call* call = reinterpret_cast<Reference*>(effect)->call;
+	if (plugin != 77 || call->command != PF_Cmd_USER_CHANGED_PARAM) {
+		broken("a layer was rendered outside a user's click");
+	}
+	++call->references;
+	*out = reinterpret_cast<AEGP_LayerRenderOptionsH>(new FrameOrder{call});
+	return A_Err_NONE;
+}
+
+A_Err renderOrder(AEGP_LayerRenderOptionsH options, AEGP_RenderSuiteCheckForCancel, AEGP_CancelRefcon, AEGP_FrameReceiptH* out)
+{
+	const FrameOrder& order = orderOf(options);
+	if (!order.isDeep || !order.isFullSize || !order.isStraight || order.time.scale == 0) {
+		broken("a layer render lacks a time, the full size, 32 bits, or straight alpha");
+	}
+	Call* call = order.call;
+	const Picture& layer = call->effect->state.layers.at(0);
+	const double seconds = static_cast<double>(order.time.value) / static_cast<double>(order.time.scale);
+	call->effect->layerFrames.push_back(seconds);
+	auto* receipt = new FrameOrder{call};
+	receipt->world = std::make_unique<World>(32, false, PixelRect{0, 0, layer.width, layer.height});
+	for (int y = 0; y < layer.height; ++y) {
+		for (int x = 0; x < layer.width; ++x) {
+			encode(32, false, layer.color(x + 0.5, y + 0.5, seconds), receipt->world->pixel(x, y));
+		}
+	}
+	++call->references;
+	*out = reinterpret_cast<AEGP_FrameReceiptH>(receipt);
+	return A_Err_NONE;
+}
+
+A_Err receiptWorld(AEGP_FrameReceiptH receipt, AEGP_WorldH* out)
+{
+	*out = reinterpret_cast<AEGP_WorldH>(orderOf(receipt).world.get());
+	return A_Err_NONE;
+}
+
+A_Err effectWorld(AEGP_WorldH world, PF_EffectWorld* out)
+{
+	*out = reinterpret_cast<World*>(world)->world;
+	return A_Err_NONE;
+}
+
 std::atomic<int> suitesHeld{0};
 const Options* suiteOptions = nullptr;
 
@@ -669,11 +854,43 @@ const SuiteTable& suites()
 			 })},
 #endif
 			{{kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6}, make(AEGP_UtilitySuite6{}, [](auto& s) { s.AEGP_RegisterWithAEGP = &registerPlugin; })},
-			{{kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1}, make(AEGP_PFInterfaceSuite1{}, [](auto& s) { s.AEGP_GetNewEffectForEffect = &effectReference; })},
+			{{kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1}, make(AEGP_PFInterfaceSuite1{}, [](auto& s) {
+				 s.AEGP_GetNewEffectForEffect = &effectReference;
+				 s.AEGP_GetEffectLayer = &effectLayer;
+				 s.AEGP_ConvertEffectToCompTime = &effectCompositionTime;
+				 s.AEGP_GetEffectCamera = &effectCamera;
+				 s.AEGP_GetEffectCameraMatrix = &effectCameraMatrix;
+			 })},
+			{{kAEGPLayerSuite, kAEGPLayerSuiteVersion8}, make(AEGP_LayerSuite8{}, [](auto& s) {
+				 s.AEGP_GetLayerParentComp = &layerComposition;
+				 s.AEGP_GetCompNumLayers = &layerCount;
+				 s.AEGP_GetCompLayerByIndex = &layerByIndex;
+				 s.AEGP_GetLayerObjectType = [](AEGP_LayerH layer, AEGP_ObjectType* out) -> A_Err { return *out = layerOf(layer).object, A_Err_NONE; };
+				 s.AEGP_IsVideoActive = [](AEGP_LayerH layer, AEGP_LTimeMode, const A_Time*, A_Boolean* out) -> A_Err { return *out = layerOf(layer).on ? TRUE : FALSE, A_Err_NONE; };
+				 s.AEGP_GetLayerToWorldXform = [](AEGP_LayerH layer, const A_Time* time, A_Matrix4* out) -> A_Err { return *out = layerOf(layer).toWorld(secondsOf(*time)), A_Err_NONE; };
+			 })},
+			{{kAEGPLightSuite, kAEGPLightSuiteVersion2}, make(AEGP_LightSuite2{}, [](auto& s) {
+				 s.AEGP_GetLightType = [](AEGP_LayerH layer, AEGP_LightType* out) -> A_Err { return *out = static_cast<AEGP_LightType>(layerOf(layer).light), A_Err_NONE; };
+			 })},
 			{{kAEGPEffectSuite, kAEGPEffectSuiteVersion4}, make(AEGP_EffectSuite4{}, [](auto& s) { s.AEGP_DisposeEffect = &freeReference<AEGP_EffectRefH>; })},
+			{{kAEGPLayerRenderOptionsSuite, kAEGPLayerRenderOptionsSuiteVersion2}, make(AEGP_LayerRenderOptionsSuite2{}, [](auto& s) {
+				 s.AEGP_NewFromUpstreamOfEffect = &upstreamOrder;
+				 s.AEGP_Dispose = &endOrder<AEGP_LayerRenderOptionsH>;
+				 s.AEGP_SetTime = [](AEGP_LayerRenderOptionsH options, A_Time time) -> A_Err { return orderOf(options).time = time, A_Err_NONE; };
+				 s.AEGP_SetWorldType = [](AEGP_LayerRenderOptionsH options, AEGP_WorldType type) -> A_Err { return orderOf(options).isDeep = type == AEGP_WorldType_32, A_Err_NONE; };
+				 s.AEGP_SetDownsampleFactor = [](AEGP_LayerRenderOptionsH options, A_short x, A_short y) -> A_Err { return orderOf(options).isFullSize = x == 1 && y == 1, A_Err_NONE; };
+				 s.AEGP_SetMatteMode = [](AEGP_LayerRenderOptionsH options, AEGP_MatteMode mode) -> A_Err { return orderOf(options).isStraight = mode == AEGP_MatteMode_STRAIGHT, A_Err_NONE; };
+			 })},
+			{{kAEGPRenderSuite, kAEGPRenderSuiteVersion5}, make(AEGP_RenderSuite5{}, [](auto& s) {
+				 s.AEGP_RenderAndCheckoutLayerFrame = &renderOrder;
+				 s.AEGP_CheckinFrame = &endOrder<AEGP_FrameReceiptH>;
+				 s.AEGP_GetReceiptWorld = &receiptWorld;
+			 })},
+			{{kAEGPWorldSuite, kAEGPWorldSuiteVersion3}, make(AEGP_WorldSuite3{}, [](auto& s) { s.AEGP_FillOutPFEffectWorld = &effectWorld; })},
 			{{kAEGPStreamSuite, kAEGPStreamSuiteVersion5}, make(AEGP_StreamSuite5{}, [](auto& s) {
 				 s.AEGP_GetNewEffectStreamByIndex = &streamReference;
 				 s.AEGP_DisposeStream = &freeReference<AEGP_StreamRefH>;
+				 s.AEGP_GetLayerStreamValue = &layerValue;
 			 })},
 			{{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4}, make(AEGP_DynamicStreamSuite4{}, [](auto& s) {
 				 s.AEGP_GetDynamicStreamFlags = &streamFlags;
@@ -1151,7 +1368,9 @@ PF_Err AppliedEffect::send(PF_Cmd command, void* extra)
 	// A stale pointer here crashes After Effects, so the command has to replace it.
 	int stale = 0;
 	arguments.out.sequence_data = command == PF_Cmd_GET_FLATTENED_SEQUENCE_DATA ? reinterpret_cast<PF_Handle>(&stale) : state.sequence;
+	runningEffect = this;
 	const PF_Err error = plugin_.call(command, arguments.in, arguments.out, pointers.empty() ? nullptr : pointers.data(), extra);
+	runningEffect = nullptr;
 	message = messageOf(arguments.out);
 	lastFlags = arguments.out.out_flags;
 	lastFlags2 = arguments.out.out_flags2;
@@ -1227,6 +1446,7 @@ std::shared_ptr<Scene> AppliedEffect::values() const
 	copy->colors = state.colors;
 	copy->layers = state.layers;
 	copy->masks = state.masks;
+	copy->composition = state.composition;
 	for (std::size_t i = 0; i < state.values.size(); ++i) {
 		PF_ParamDef def = state.values[i];
 		if (def.param_type == PF_Param_ARBITRARY_DATA) {

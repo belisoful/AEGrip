@@ -1,0 +1,117 @@
+diff --git a/src/gpu/MetalLiveImage.cpp b/src/gpu/MetalLiveImage.cpp
+--- a/src/gpu/MetalLiveImage.cpp
++++ b/src/gpu/MetalLiveImage.cpp
+@@ -2,6 +2,8 @@
+ // Copyright © 2026 Belisoful
+ #include <aegrip/gpu/MetalLiveImage.hpp>
+ 
++#include <aegrip/gpu/FrameExtras.hpp>
++
+ #include <aegrip/gpu/MetalBackend.hpp>
+ 
+ #include <algorithm>
+@@ -26,7 +28,7 @@ struct SnapshotParams {
+ 	std::uint32_t samples;
+ 	std::uint32_t components;
+ 	std::uint32_t alpha;  /*!< 0 opaque, 1 premultiplied, 2 unpremultiplied. */
+-	std::uint32_t pad;
++	std::uint32_t rowsAscend;
+ 	std::uint64_t rowBytes;
+ };
+ 
+@@ -40,13 +42,16 @@ struct SnapshotParams {
+     uint samples;
+     uint components;
+     uint alpha;
+-    uint pad;
++    uint rowsAscend;
+     ulong rowBytes;
+ };
+ 
+ template <typename T> inline float toUnit(T v);
+ template <> inline float toUnit<uchar>(uchar v) { return float(v) / 255.0f; }
+ template <> inline float toUnit<ushort>(ushort v) { return float(v) / 65535.0f; }
++// Adobe's 16-bit frames hold 32768 for white.
++struct Fifteen { ushort v; };
++template <> inline float toUnit<Fifteen>(Fifteen v) { return min(float(v.v) / 32768.0f, 1.0f); }
+ template <> inline float toUnit<half>(half v) { return v > 0.0h ? min(float(v), 1.0f) : 0.0f; }
+ template <> inline float toUnit<float>(float v) { return v > 0.0f ? min(v, 1.0f) : 0.0f; }
+ 
+@@ -64,7 +69,8 @@ inline void snapshotPixel(device const uchar* source, device uchar4* out, consta
+     }
+     float4 sum = 0.0f;
+     for (uint j = 0; j < p.samples; ++j) {
+-        device const uchar* row = source + sampleAt(gid.y, j, p.samples, p.sourceHeight, p.height) * p.rowBytes;
++        const ulong y = sampleAt(gid.y, j, p.samples, p.sourceHeight, p.height);
++        device const uchar* row = source + (p.rowsAscend != 0 ? y : p.sourceHeight - 1ul - y) * p.rowBytes;
+         for (uint i = 0; i < p.samples; ++i) {
+             device const T* s = (device const T*)row + sampleAt(gid.x, i, p.samples, p.sourceWidth, p.width) * p.components;
+             const float first = toUnit<T>(s[0]);
+@@ -87,6 +93,7 @@ inline void snapshotPixel(device const uchar* source, device uchar4* out, consta
+ 
+ kernel void snapshot_byte(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<uchar>(source, out, p, gid); }
+ kernel void snapshot_short(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<ushort>(source, out, p, gid); }
++kernel void snapshot_fifteen(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<Fifteen>(source, out, p, gid); }
+ kernel void snapshot_half(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<half>(source, out, p, gid); }
+ kernel void snapshot_float(device const uchar* source [[buffer(0)]], device uchar4* out [[buffer(1)]], constant SnapshotParams& p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) { snapshotPixel<float>(source, out, p, gid); }
+ )MSL";
+@@ -96,6 +103,7 @@ const char* kernelNameFor(BitDepth depth) noexcept
+ 	switch (depth) {
+ 	case BitDepth::UInt8: return "snapshot_byte";
+ 	case BitDepth::UInt16: return "snapshot_short";
++	case BitDepth::UInt15: return "snapshot_fifteen";
+ 	case BitDepth::Half: return "snapshot_half";
+ 	case BitDepth::Float: return "snapshot_float";
+ 	case BitDepth::None: break;
+@@ -132,7 +140,7 @@ struct MetalLivePublisher::Impl {
+ 	bool stopping{false};
+ 	std::thread worker;
+ 
+-	Error start(std::size_t slot, const GpuImage& image, Copy& out) const
++	Error start(std::size_t slot, const GpuImage& image, bool rowsAscend, Copy& out) const
+ 	{
+ 		const char* kernel = kernelNameFor(image.desc.depth);
+ 		const std::shared_ptr<MetalContext> backend = MetalContext::forQueue(image.queue);
+@@ -152,6 +160,7 @@ struct MetalLivePublisher::Impl {
+ 			return Error::make(ErrorCode::Memory, "No Metal buffer is available for a live image");
+ 		}
+ 		SnapshotParams params{};
++		params.rowsAscend = rowsAscend ? 1 : 0;
+ 		params.sourceWidth = static_cast<std::uint32_t>(image.desc.bounds.width());
+ 		params.sourceHeight = static_cast<std::uint32_t>(image.desc.bounds.height());
+ 		params.width = static_cast<std::uint32_t>(out.bounds.width());
+@@ -235,7 +244,7 @@ MetalLivePublisher::~MetalLivePublisher()
+ 	}
+ }
+ 
+-bool MetalLivePublisher::publish(std::size_t slot, const GpuImage& image)
++bool MetalLivePublisher::publish(std::size_t slot, const GpuImage& image, bool rowsAscend)
+ {
+ 	const bool usable = image.api == GpuApi::Metal && image.handle != nullptr && !image.desc.bounds.empty() && image.desc.components != Components::None
+ 	                    && image.rowBytes >= static_cast<std::ptrdiff_t>(image.desc.minimumRowBytes());
+@@ -250,7 +259,7 @@ bool MetalLivePublisher::publish(std::size_t slot, const GpuImage& image)
+ 		impl_->underWay[slot] = true;
+ 	}
+ 	Impl::Copy copy;
+-	const Error failed = impl_->start(slot, image, copy);
++	const Error failed = impl_->start(slot, image, rowsAscend, copy);
+ 	{
+ 		const std::lock_guard<std::mutex> lock(impl_->mutex);
+ 		if (failed) {
+@@ -272,6 +281,16 @@ void MetalLivePublisher::waitIdle()
+ 	impl_->changed.wait(lock, [this] { return std::none_of(impl_->underWay.begin(), impl_->underWay.end(), [](bool busy) { return busy; }); });
+ }
+ 
++void registerMetalLivePublisher()
++{
++	struct Publisher final : GpuLivePublisher {
++		explicit Publisher(const std::shared_ptr<LiveImageFeed>& feed) : metal(feed) {}
++		bool publish(std::size_t slot, const GpuImage& image) override { return metal.publish(slot, image, false); }
++		MetalLivePublisher metal;
++	};
++	registerGpuLivePublisher(GpuApi::Metal, [](const std::shared_ptr<LiveImageFeed>& feed) -> std::unique_ptr<GpuLivePublisher> { return std::make_unique<Publisher>(feed); });
++}
++
+ }  // namespace metal
+ 
+ AEGRIP_NAMESPACE_END

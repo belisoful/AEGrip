@@ -2,6 +2,8 @@
 // Copyright © 2026 Belisoful
 #include "Params.hpp"
 
+#include "InputFrames.hpp"
+
 #include "ArbitraryData.hpp"
 #include "Fixed.hpp"
 #include "RenderCall.hpp"
@@ -392,6 +394,16 @@ Result<std::vector<HostTime>> CommandParams::keyTimes(const ParamSpec& spec, int
 Rational CommandParams::frameRate() const
 {
 	return bridge::frameRate(in_);
+}
+
+Error CommandParams::readInput(HostTime time, const InputUse& use)
+{
+	return profile_.supports(Capability::Aegp) ? readInputFrame(in_, plugin_, time, use) : ParamHost::readInput(time, use);
+}
+
+std::unique_ptr<ProgressDialog> CommandParams::startProgress(const std::string& title)
+{
+	return newProgressDialog(in_, title);
 }
 
 PF_ParamDef& CommandParams::shown(int index)

@@ -1,0 +1,12 @@
+diff --git a/tests/gpu/MetalLiveImageTests.cpp b/tests/gpu/MetalLiveImageTests.cpp
+--- a/tests/gpu/MetalLiveImageTests.cpp
++++ b/tests/gpu/MetalLiveImageTests.cpp
+@@ -72,7 +72,7 @@ protected:
+ TEST_F(MetalLiveImageTest, ACopyMatchesTheCpusInEveryLayout)
+ {
+ 	MetalLivePublisher publisher(feed);
+-	for (const BitDepth depth : {BitDepth::UInt8, BitDepth::UInt16, BitDepth::Half, BitDepth::Float}) {
++	for (const BitDepth depth : {BitDepth::UInt8, BitDepth::UInt15, BitDepth::UInt16, BitDepth::Half, BitDepth::Float}) {
+ 		for (const Components components : {Components::RGBA, Components::RGB, Components::Alpha}) {
+ 			for (const Premultiplication alpha : {Premultiplication::Opaque, Premultiplication::Premultiplied, Premultiplication::Unpremultiplied}) {
+ 				for (const Point2D size : {Point2D{301, 173}, Point2D{33, 20}, Point2D{500, 1}}) {

@@ -11,7 +11,7 @@
 	| --- | --- |
 	| `setup`, `declareParams` | After the effect's |
 	| `paramsDeclared` | After every declaration |
-	| `sequenceCreated`, `sequenceRestored`, `paramChanged`, `prepare` | Before the effect's |
+	| `sequenceCreated`, `sequenceRestored`, `sequenceRenamed`, `paramChanged`, `prepare` | Before the effect's |
 	| `updateParamsUI`, `preRender`, `sequenceDestroyed` | After the effect's |
 	| `watermark` | After the effect's render |
 
@@ -66,6 +66,14 @@ public:
 		return Error::none();
 	}
 	virtual void sequenceDestroyed(const Instance& instance) const { (void)instance; }
+	/*! The applied effect has an identifier of its own from now on: a duplicate, or an effect from a
+	    project, at the user's first change. `from` is the identifier its copies had until then. Another
+	    applied effect can still use `from`. Main thread. */
+	virtual void sequenceRenamed(const std::string& from, const Instance& instance) const
+	{
+		(void)from;
+		(void)instance;
+	}
 	/*! The user changed a parameter that notifies, or clicked a button. Every feature sees every change,
 	    and an error keeps the rest from it. Main thread. */
 	virtual Error paramChanged(ParamChange& change) const

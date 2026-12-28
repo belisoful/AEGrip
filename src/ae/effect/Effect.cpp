@@ -86,6 +86,14 @@ void EffectDeclaration::sequenceDestroyed(const Instance& instance) const
 	}
 }
 
+void EffectDeclaration::sequenceRenamed(const std::string& from, const Instance& instance) const
+{
+	for (const std::shared_ptr<EffectFeature>& feature : descriptor_.features) {
+		std::as_const(*feature).sequenceRenamed(from, instance);
+	}
+	effect_->sequenceRenamed(from, instance);
+}
+
 Error EffectDeclaration::paramChanged(ParamChange& change) const
 {
 	const Error failed = eachFeature([&](const EffectFeature& feature) { return feature.paramChanged(change); });

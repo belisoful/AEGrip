@@ -9,14 +9,17 @@
 */
 #pragma once
 
+#include <aegrip/ae/effect/Composition.hpp>
 #include <aegrip/ae/effect/EffectDescriptor.hpp>
 #include <aegrip/ae/effect/RenderSnapshot.hpp>
 #include <aegrip/ae/host/HostProfile.hpp>
 #include <aegrip/core/Codec.hpp>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -38,6 +41,17 @@ public:
 		(void)index;
 		(void)time;
 		return PathData{};
+	}
+	/*! The composition's camera and lights. Asked for where the host has `Capability::CompositionScene`. */
+	virtual std::optional<CompositionCamera> camera(HostTime time)
+	{
+		(void)time;
+		return std::nullopt;
+	}
+	virtual std::vector<CompositionLight> lights(HostTime time)
+	{
+		(void)time;
+		return {};
 	}
 	/*! Adds bytes to the host's cache key of the frame. */
 	virtual Error mixDependency(std::span<const std::uint8_t> bytes) = 0;
@@ -87,6 +101,12 @@ public:
 	{
 		return snapshot_->template instanceData<T>();
 	}
+
+	/*! The camera layer that shows the composition at a time. Nothing in a composition without one and in a
+	    host without compositions. The descriptor states `readsCamera`. */
+	std::optional<CompositionCamera> camera(HostTime time);
+	/*! The lights that are on in the composition at a time. The descriptor states `readsLights`. */
+	std::vector<CompositionLight> lights(HostTime time);
 
 	/*! Requests the layer the effect is on, at the frame's time or another one. */
 	LayerExtent request(LayerRequest name, const PixelRect& area) { return checkOut(name, kParameterIdRoot, area, info().time); }

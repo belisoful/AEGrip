@@ -302,6 +302,42 @@ DRAWBOT_ColorRGBA themed(float gray)
 	return {gray, gray, gray, 1.0f};
 }
 
+// ---- the progress window ---------------------------------------------------------------------------------
+
+/*! The window and the effect it is open for. Its functions name no effect, and one window is open at a time. */
+AppliedEffect* progressEffect = nullptr;
+int progressUpdates = 0;
+
+PF_Err openProgress(const A_UTF16Char* title, const A_UTF16Char*, PF_Boolean, PF_AppProgressDialogP* out)
+{
+	if (progressEffect != nullptr || runningEffect == nullptr) {
+		broken("a progress window opened beside another one, or outside a command");
+	}
+	progressEffect = runningEffect;
+	progressUpdates = 0;
+	std::string text;
+	for (; *title != 0; ++title) {
+		text.push_back(static_cast<char>(*title));
+	}
+	progressEffect->progressTitles.push_back(text);
+	*out = reinterpret_cast<PF_AppProgressDialogP>(&progressEffect);
+	return PF_Err_NONE;
+}
+
+PF_Err updateProgress(PF_AppProgressDialogP, A_long count, A_long total)
+{
+	if (count < 0 || count > total) {
+		broken("a progress window got a wrong fraction");
+	}
+	return progressUpdates++ == progressEffect->cancelProgressAt ? static_cast<PF_Err>(PF_Interrupt_CANCEL) : static_cast<PF_Err>(PF_Err_NONE);
+}
+
+PF_Err closeProgress(PF_AppProgressDialogP)
+{
+	progressEffect = nullptr;
+	return PF_Err_NONE;
+}
+
 }  // namespace
 
 const SuiteTable& panelSuites()
@@ -309,6 +345,11 @@ const SuiteTable& panelSuites()
 	static const SuiteTable table{
 		{{kPFEffectCustomUISuite, 1}, makeSuite<PF_EffectCustomUISuite1>([](auto& s) { s.PF_GetDrawingReference = &drawingReference; })},
 		{{kPFAppSuite, kPFAppSuiteVersion4}, makeSuite<PFAppSuite4>([](auto& s) { s.PF_InvalidateRect = &invalidate; })},
+		{{kPFAppSuite, kPFAppSuiteVersion6}, makeSuite<PFAppSuite6>([](auto& s) {
+			 s.PF_CreateNewAppProgressDialog = &openProgress;
+			 s.PF_AppProgressDialogUpdate = &updateProgress;
+			 s.PF_DisposeAppProgressDialog = &closeProgress;
+		 })},
 		{{kPFEffectCustomUIOverlayThemeSuite, 1}, makeSuite<PF_EffectCustomUIOverlayThemeSuite1>([](auto& s) {
 			 s.PF_GetPreferredForegroundColor = [](DRAWBOT_ColorRGBA* out) -> PF_Err { return *out = themed(0.9f), PF_Err_NONE; };
 			 s.PF_GetPreferredShadowColor = [](DRAWBOT_ColorRGBA* out) -> PF_Err { return *out = themed(0.1f), PF_Err_NONE; };

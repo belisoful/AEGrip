@@ -325,6 +325,8 @@ Conversions are exact, and the frame number is derived.
 - Drawing goes through a Drawbot kit, and only in the draw event (Guide). The kit converts every point, so a
   shape follows a layer that is turned or in perspective. An overlay gets the shadow of the host's theme. A
   row is cut at its edge.
+- A `ContentControl` shows a view content in a parameter's row, such as the editors for text, curves, gradients,
+  and histograms. A window shows the same content.
 - Drawbot gives no measure of a text. The kit estimates one from the font size.
 - A failed click, drag, or key shows a message. A failed drawing goes to the log once for each panel, because
   the host draws again and again.
@@ -340,7 +342,7 @@ A capability that a host lacks reads as unavailable. `Effect` has no virtual fun
 
 | Module | Contents |
 | --- | --- |
-| `ext/aftereffects` | AEGP access from an effect: hidden streams, later the camera, lights, scripts, and the compute cache. The guide allows these suites on the main thread only, so the API exists only in main-thread hooks |
+| `ext/aftereffects` | AEGP access from an effect: hidden streams, later scripts and the compute cache. The guide allows these suites on the main thread only, so the API exists only in main-thread hooks. The composition's camera and lights are an exception. Adobe offers them for rendering, and `PreRender` reads them |
 | `ext/premiere` | Clip name, speed, duration, and timecode, sequence time, transition registration, pixel format registration |
 
 `HostProfile` holds the host, its version, the suites that were found, and the active quirks. Code asks
@@ -430,6 +432,22 @@ saves in `InstanceState`.
 | `Localization` | Renames parameters from a string table |
 | `About`, `Debug` | Menus |
 | `InstanceTracker` | Lists the identifiers of the live effects |
+| `InstanceObjects` | Keeps objects of the author's types for each applied effect |
+| `Analysis` | Reads a layer frame by frame at a click, and saves a record for each frame. After Effects only |
+| `Inference` | Renders a frame through a model, or has a model make a movie |
+| `Channel` | Exchanges messages with a companion application |
+| `EffectWindow` | Gives each applied effect a window |
+| `Space` | Gives the effect a camera, lights, its layer as a plane, and particles |
+| `PhysicsBake` | Saves the steps of a simulation |
+
+**Objects per applied effect.** Adobe has none, so a feature keeps what must last between two commands in a
+`PerInstance` table under the instance's identifier. The object ends with the last copy of the effect.
+
+**Results a render makes.** A render writes nothing into a project. A generated movie and the steps of a simulation stay
+in the process until the user's next change saves them.
+
+**The composition's camera.** An effect works on its layer before After Effects places the layer. A 3D scene therefore
+shows the layer as if it filled the composition.
 
 **Old projects.** A render writes no parameter. `Versioning` therefore migrates the values that a render of an old
 project reads, in memory, each time. The first change by the user stores them. A migration sees the value at one time, so
@@ -461,6 +479,7 @@ write an Adobe effect with that library's concepts and names. Both adapters are 
 | Color with alpha, font menu | Two parameters. The second one gets its ID like a group's end |
 | Points | y up in full-size pixels. A default is a fraction of the layer, because Adobe takes a percentage |
 | Percent | A slider that shows 100 for 1 |
+| Angle | An angle with the sign turned, because FxPlug counts counterclockwise |
 | Strings, gradients, curves, histograms, paths | An `Arbitrary` value that holds the text FxGrip saves |
 | Image reference | A layer parameter, and a clip with the parameter's key |
 | Other clips | A layer parameter. The property `adobe.layerId.<clip>` states its ID |
@@ -473,9 +492,13 @@ write an Adobe effect with that library's concepts and names. Both adapters are 
 | Per-host records | `aftereffects`, `premiere`, or `adobe`. A host that excludes a parameter hides it, because both hosts read one declaration |
 | Kernel effects | `KernelEffect`, on the CPU and on Metal |
 | On-screen control parts | `Effect::createOverlay` of a subclass of `ManifestEffect` |
-| Custom inspector views | `EffectControl` drawn with Drawbot, or a standard parameter. Adobe hosts no native view |
+| Custom inspector views | An editor drawn with Drawbot in the row. A web page, a video, or a live image opens in a window from a button, because Adobe hosts no native view |
 | Generators | An effect that ignores its input |
-| Analysis | Frames read from a button. After Effects may supply preview resolution only (Q-AE-014). Follows in step 9 |
+| Analysis | Frames read from a button. After Effects may supply preview resolution only (Q-AE-014). Premiere Pro supplies none |
+| Object tracker | An arbitrary value, and `ObjectTrackerAnalysis` in the analysis pass |
+| `FxGripMLImageEffect`, `FxGripMLVideoEffect`, and their generators | `InferenceEffect`, `InferenceVideoEffect`, `InferenceGenerator`, `InferenceVideoGenerator`. They render on the CPU |
+| `FxGripSpaceEffect`, `FxGripSceneKitEffect` | `SpaceEffect`, with an engine for SceneKit. The property `scene` adds the camera and the lights |
+| Workflow relay | `Channel`. A preset in a message applies at the user's next change |
 
 **The object.** Adobe has no instance object. `ManifestEffect` is the native effect, and it makes one object of the
 author's class for each command and each render. A member keeps nothing from one command to the next. What must last
@@ -524,7 +547,7 @@ descriptors, the parameter types, the components, and the archetypes. An author 
 | Double2D, Double3D of the type XYAbsolute | A point, or a 3D point. A default is a fraction of the layer |
 | Other pairs and triples | Two or three sliders |
 | StrChoice | A popup. The project saves the entry's place |
-| String, Bytes, Custom, Parametric | An arbitrary value that holds text. It has no editor in the panel yet |
+| String, Bytes, Custom, Parametric | An arbitrary value that holds text. String and Parametric have an editor in their row |
 | Page | Left out |
 | Region of definition | `PreRender::setResult`. The default is OpenFX's: what the connected clips cover |
 | Regions of interest, frames needed | Layer requests |
@@ -534,6 +557,9 @@ descriptors, the parameter types, the components, and the archetypes. An author 
 | Overlay | `EffectControl`. An imported `OverlayControl` runs inside it |
 | Kernel effects | The same kernels on the CPU and on Metal |
 | Watermark, license state | The native features |
+| `Analysis`, `PhysicsBake`, `EffectWindow`, `SceneCapture` | Components over the native features |
+| Inference and Space effects | `InferenceImageEffect`, `SpaceImageEffect` |
+| `compositeOver`, `drawText`, `LiveImagePublisher` | The same names, on the CPU and Metal |
 
 **The object.** A command finds the object of its applied effect, or makes one from the current values. Two threads
 can each make one, and the first one kept is used by both. No lock is held meanwhile, because making an object reads
@@ -587,7 +613,7 @@ does not take them all at once:
 | Licensing | Provider interface, built-in providers, StoreKit and FxFactory, watermark | about 2,200 | 0.1, with the feature |
 | FxGrip's model | Manifest, events, extensions, tags and meta, presets, parameters | about 6,000 | 0.1, with the adapter |
 | OfxGrip's model | Descriptors, components, archetypes, kernel programs, and the pixel and resample stages | about 5,900 | 0.1, with the adapter |
-| Others | Curve editors, windows, inference, tracking, Space | — | With the feature or adapter that needs them |
+| Others | Editors, windows, media views, compression, inference, tracking, channel, Space, particles, simulations | about 17,000 | 0.1, with the feature or adapter that needs them |
 
 The unit counts are the include closure at OfxGrip commit `80fc85a`. `scripts/tools.json`
 states the current pin.
@@ -654,7 +680,8 @@ Premiere behaves as documented.
 Adobe loads plug-ins into the host's process. OfxGrip's rules apply:
 
 - Static linking, hidden symbols, and a versioned inline namespace.
-- No Objective-C class in the libraries. Metal goes through metal-cpp.
+- Metal goes through metal-cpp. The windows, dialogs, and views need Objective-C classes, and `aegrip_add_plugin`
+  gives each bundle a class prefix of its own (`core/MacClassNames`).
 - No static destructor calls a GPU driver.
 - No lock is held across a call into the host. The guide asks for the same.
 - No environment variable is read at render time.

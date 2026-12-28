@@ -6,7 +6,7 @@ FxGrip (FxPlug) and OfxGrip (OpenFX).
 Status: early work on 0.1. An effect builds as one plug-in for After Effects and Premiere Pro on the Mac. It
 passes in AEGrip's own test host for both, on the CPU and with Metal. No Adobe application has run it yet. An
 effect draws controls over the layer and in the Effect Controls panel of After Effects. The adapters for
-FxGrip's and OfxGrip's models work in the test host.
+FxGrip's and OfxGrip's models work in the test host. The [port matrix](Docs/Parity.md) has no open row.
 
 - [Plan](Docs/Plan.md)
 - [Layering](Docs/Layering.md)

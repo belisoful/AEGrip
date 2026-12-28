@@ -2,7 +2,10 @@
 // Copyright © 2026 Belisoful
 #include "Lowering.hpp"
 
+#include "Controls.hpp"
+
 #include <aegrip/adapters/ofxgrip/Names.hpp>
+#include <aegrip/ae/features/SceneReading.hpp>
 
 #include <algorithm>
 #include <array>
@@ -361,6 +364,7 @@ void LoweredEffect::describe(aegrip::EffectDescriptor& native, bool gpu) const
 	native.drawsOverlay = effect_.overlay;
 	native.rendersOnGpu = gpu && native.depth == DeepestDepth::Float;
 	native.state = InstanceState{};
+	native.readsCamera = native.readsLights = std::any_of(params_.begin(), params_.end(), [](const LoweredParam& each) { return each.declared->name == kSceneCompositionKey; });
 }
 
 void LoweredEffect::declare(ParamDeclarations& native, const Interpolate& interpolate) const
@@ -411,8 +415,13 @@ void LoweredEffect::declareOne(ParamDeclarations& native, const LoweredParam& pa
 		native.angle(param.ids[0], name).defaultValue(start[0] == 0 ? 0.0 : -start[0]);
 		break;
 	case Native::Checkbox:
-		native.checkbox(param.ids[0], name).defaultValue(d.defaultValue.toBool(false));
+	{
+		auto box = native.checkbox(param.ids[0], name).defaultValue(d.defaultValue.toBool(false));
+		if (d.name == kSceneCompositionKey) {
+			box.needs(Capability::CompositionScene);
+		}
 		break;
+	}
 	case Native::Popup: {
 		const std::vector<PopupEntry> entries = entriesOf(d);
 		native.popup(param.ids[0], name, entries).defaultEntry(entries[static_cast<std::size_t>(startIndex(d))].key);
@@ -439,8 +448,11 @@ void LoweredEffect::declareOne(ParamDeclarations& native, const LoweredParam& pa
 		native.topic(param.ids[0], param.ids[1], name, [&] { declareChildren(native, d.name, interpolate); }, !d.open);
 		break;
 	default:
-		native.arbitrary<ParameterText>(param.ids[0], name);
+	{
+		const WindowSize row = rowSize(d);
+		native.arbitrary<ParameterText>(param.ids[0], name).control(static_cast<int>(row.width), static_cast<int>(row.height));
 		break;
+	}
 	}
 	const bool animates = d.animates.value_or(d.type != ParamType::String && d.type != ParamType::Blob);
 	// The builders of the types share no base.

@@ -43,6 +43,9 @@ struct Call {
 	std::function<void(PF_ParamDef& def)> checkInLayer;
 };
 
+/*! The effect whose command runs on the user interface's thread, for functions that name none. */
+extern AppliedEffect* runningEffect;
+
 Call& callOf(PF_ProgPtr reference, const char* function);
 
 /*! The arguments of a command, as the host fills them in. */

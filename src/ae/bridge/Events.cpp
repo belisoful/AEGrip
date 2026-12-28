@@ -279,6 +279,7 @@ Error PanelControls::answerIn(Panel& panel, const EventCall& call, PF_EventExtra
 	ControlAccess access;
 	access.host = &call.params;
 	access.instance = call.instance;
+	access.renamed = call.renamed;
 	access.writable = isUserAction(extra.e_type);
 	int index = kOverlay;
 	std::unique_ptr<CanvasMap> map;

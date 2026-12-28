@@ -115,7 +115,9 @@ void Planner::addInputs(const RectD& wanted)
 	for (const LoweredClip& clip : lowered_.clips()) {
 		const std::string& name = clip.declared->name;
 		const auto region = regions.find(name);
-		const PixelRect area = pixels(region == regions.end() ? wanted : region->second);
+		const bool tiles = lowered_.effect().tiles && clip.declared->tiles;
+		const RectD standard = tiles ? wanted : clipRegion(name, now).value_or(wanted);
+		const PixelRect area = pixels(region == regions.end() ? standard : region->second);
 		// The components read the frame of the render's own time, whatever the effect names.
 		addInput(clip, now, area);
 		const auto named = frames.find(name);

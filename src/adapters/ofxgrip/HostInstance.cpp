@@ -195,7 +195,42 @@ Error HostInstance::message(MessageKind kind, std::string_view id, std::string_v
 bool HostInstance::abortRequested()
 {
 	const Call* call = Call::current();
-	return call != nullptr && call->aborted && call->aborted();
+	return call != nullptr && (call->cancelled || (call->aborted && call->aborted()));
+}
+
+Error HostInstance::progressStart(std::string_view label)
+{
+	if (Call* call = Call::current(); call != nullptr && call->values != nullptr) {
+		call->cancelled = false;
+		call->progress = call->values->startProgress(std::string(label));
+	}
+	return Error::none();
+}
+
+Error HostInstance::progressUpdate(double fraction)
+{
+	Call* call = Call::current();
+	if (call == nullptr || call->progress == nullptr) {
+		return Error::none();
+	}
+	call->cancelled = call->cancelled || !call->progress->update(fraction);
+	return call->cancelled ? Error::cancelled() : Error::none();
+}
+
+Error HostInstance::progressEnd()
+{
+	if (Call* call = Call::current()) {
+		call->progress.reset();
+	}
+	return Error::none();
+}
+
+Result<AnalysisInput> HostInstance::analysisInput()
+{
+	if (!canWrite()) {
+		return wrongPhase("An analysis runs");
+	}
+	return adapters::analysisInput(*Call::current()->values);
 }
 
 Error HostInstance::parallelFor(unsigned count, const std::function<void(unsigned index, unsigned count)>& work)

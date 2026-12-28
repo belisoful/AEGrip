@@ -153,8 +153,12 @@ class Importer:
             target = pathlib.Path(folder) / path
             target.parent.mkdir(parents=True)
             target.write_bytes(base)
-            result = subprocess.run(["git", "apply", "-p1", "--whitespace=nowarn", str(patch.resolve())], cwd=folder, capture_output=True)
+            apply = ["git", "apply", "-p1", "--whitespace=nowarn", str(patch.resolve())]
+            result = subprocess.run(apply, cwd=folder, capture_output=True)
             if result.returncode != 0:
+                # OfxGrip took the change over: the patch comes off the source, so the source holds all of it.
+                if subprocess.run([*apply, "--reverse", "--check"], cwd=folder, capture_output=True).returncode == 0:
+                    return base
                 raise ImportProblem(f"the patch for {path} does not apply: {result.stderr.decode(errors='replace').strip()}")
             return target.read_bytes()
 

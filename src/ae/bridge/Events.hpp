@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <string>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -26,6 +27,7 @@ struct EventCall {
 	ParamHost& params;
 	/*! The sequence data, decoded at the first use. */
 	std::function<Instance&()> instance;
+	std::function<void(const std::string& former)> renamed;
 };
 
 /*! The controls of the open panels. The main thread uses it. */

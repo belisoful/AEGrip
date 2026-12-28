@@ -521,9 +521,10 @@ struct GpuInstance::Node {
 		case PF_Param_ARBITRARY_DATA: {
 			const Bytes flat = Arbitrary(scene.plugin(), index).flatten(def.u.arb_d.value);
 			value.mType = kPrParamType_PrMemoryPtr;
-			value.mMemoryPtr = allocate(flat.data(), flat.size(), false);
+			const PrMemoryPtr memory = allocate(flat.data(), flat.size(), false);
+			value.mMemoryPtr = memory;
 			const std::lock_guard lock(node->mutex);
-			node->memory.push_back(value.mMemoryPtr);
+			node->memory.push_back(memory);
 			break;
 		}
 		default:

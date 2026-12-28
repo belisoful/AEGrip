@@ -13,6 +13,7 @@
 #include <aegrip/ae/effect/InstanceState.hpp>
 #include <aegrip/ae/effect/ParamEdit.hpp>
 #include <aegrip/ae/effect/PreRender.hpp>
+#include <aegrip/ae/features/Analysis.hpp>
 #include <aegrip/ae/features/Versioning.hpp>
 #include <aegrip/ae/ui/EffectControl.hpp>
 
@@ -50,6 +51,10 @@ public:
 	virtual Error enable(ParameterId id, bool enabled);
 	virtual Error rename(ParameterId id, const std::string& name);
 	virtual void showMessage(std::string text);
+	/*! Lends a frame of the effect's input, in a user's click alone. */
+	virtual Error readInput(HostTime time, const InputUse& use);
+	/*! Never null. */
+	virtual std::unique_ptr<ProgressDialog> startProgress(const std::string& title);
 	/*! The effect's keyed data, or nothing where the command cannot read it. */
 	virtual std::optional<InstanceState> state() { return std::nullopt; }
 };
@@ -60,6 +65,9 @@ std::unique_ptr<NativeValues> valuesOf(ParamAppearance& params);
 std::unique_ptr<NativeValues> valuesOf(UiParameters& params);
 std::unique_ptr<NativeValues> valuesOf(PreRender& pre);
 std::unique_ptr<NativeValues> valuesOf(MigrationValues& values);
+
+/*! The input of an analysis: its frames in the form a render sees, premultiplied 32-bit float RGBA. */
+AnalysisInput analysisInput(NativeValues& values);
 
 /*! A time in frames as the host counts it. The moment's own time comes back exactly. */
 HostTime hostTime(Time frames, const Moment& at);

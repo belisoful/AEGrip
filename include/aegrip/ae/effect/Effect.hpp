@@ -75,6 +75,14 @@ public:
 	/*! The host is about to free an effect's data: the effect was removed, a project closes, or a
 	    render thread drops its copy. Shared state outlives it. Any thread. */
 	virtual void sequenceDestroyed(const Instance& instance) const { (void)instance; }
+	/*! The applied effect has an identifier of its own from now on: a duplicate, or an effect from a
+	    project, at the user's first change. `from` is the identifier its copies had until then. Another
+	    applied effect can still use `from`. Main thread. */
+	virtual void sequenceRenamed(const std::string& from, const Instance& instance) const
+	{
+		(void)from;
+		(void)instance;
+	}
 	/*! The user changed a parameter that notifies, or clicked a button. Main thread. */
 	virtual Error paramChanged(ParamChange& change) const
 	{
@@ -161,6 +169,7 @@ public:
 	Error sequenceCreated(Instance& instance) const;
 	Error sequenceRestored(Instance& instance) const;
 	void sequenceDestroyed(const Instance& instance) const;
+	void sequenceRenamed(const std::string& from, const Instance& instance) const;
 	Error paramChanged(ParamChange& change) const;
 	Error updateParamsUI(ParamAppearance& params, const Instance& instance) const;
 	Error preRender(PreRender& pre) const;

@@ -2,7 +2,10 @@
 #
 #   aegrip_add_plugin(NAME <name> BUNDLE_ID <identifier> SOURCES <file> ... [KERNELS <kernel>.slang ...]
 #                     [KERNEL_ENTRY <name>] [LIBRARIES <target> ...] [VERSION <version>]
-#                     [COPYRIGHT <text>])
+#                     [COPYRIGHT <text>] [MAC_CLASSES <class> ...])
+#
+# MAC_CLASSES names the Objective-C classes that SOURCES define. A source that defines one includes
+# AEGripClassNames.h first.
 #
 # KERNEL_ENTRY names the kernels' entry point where it is not fxGripKernel.
 #
@@ -18,7 +21,7 @@
 set(AEGRIP_PLUGIN_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 function(aegrip_add_plugin)
-  cmake_parse_arguments(AGP "" "NAME;BUNDLE_ID;VERSION;COPYRIGHT;KERNEL_ENTRY" "SOURCES;KERNELS;LIBRARIES" ${ARGN})
+  cmake_parse_arguments(AGP "" "NAME;BUNDLE_ID;VERSION;COPYRIGHT;KERNEL_ENTRY" "SOURCES;KERNELS;LIBRARIES;MAC_CLASSES" ${ARGN})
   if(NOT AGP_NAME OR NOT AGP_BUNDLE_ID OR NOT AGP_SOURCES)
     message(FATAL_ERROR "aegrip_add_plugin needs NAME, BUNDLE_ID, and SOURCES")
   endif()
@@ -62,6 +65,29 @@ function(aegrip_add_plugin)
   set(AEGRIP_PLUGIN_COPYRIGHT "${AGP_COPYRIGHT}")
   set(_info "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}-Info.plist")
   configure_file("${AEGRIP_PLUGIN_DIR}/PluginInfo.plist.in" "${_info}" @ONLY)
+  # Every plug-in of a host shares one table of Objective-C classes. The classes of a bundle (the
+  # framework's AEGRIP_MAC_CLASSES and the plug-in's MAC_CLASSES) compile under a prefix made of the
+  # identifier and AEGrip's version, through the renames in AEGripClassNames.h.
+  set(OGP_IDENTIFIER "${AGP_BUNDLE_ID}")
+  set(AEGRIP_VERSION "${AEGRIP_VERSION_TEXT}")
+  string(REGEX REPLACE "[^A-Za-z0-9]" "_" _class_id "${AGP_BUNDLE_ID}_${AEGRIP_VERSION}")
+  set(_ogp_class_prefix "AG_${_class_id}_")
+  get_property(_framework_classes GLOBAL PROPERTY AEGRIP_MAC_CLASSES)
+  get_property(_framework_class_sources GLOBAL PROPERTY AEGRIP_MAC_CLASS_SOURCES)
+  set(_ogp_class_renames "")
+  foreach(_class IN LISTS _framework_classes AGP_MAC_CLASSES)
+    string(APPEND _ogp_class_renames "#define ${_class} ${_ogp_class_prefix}${_class}\n")
+  endforeach()
+  set(_class_dir "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}.classes")
+  configure_file("${AEGRIP_PLUGIN_DIR}/AEGripClassNames.h.in" "${_class_dir}/AEGripClassNames.h" @ONLY)
+  configure_file("${AEGRIP_PLUGIN_DIR}/AEGripClassPrefix.cpp.in" "${_class_dir}/AEGripClassPrefix.cpp" @ONLY)
+  target_sources(${AGP_NAME} PRIVATE "${_class_dir}/AEGripClassPrefix.cpp" ${_framework_class_sources})
+  target_include_directories(${AGP_NAME} PRIVATE "${_class_dir}")
+  target_include_directories(${AGP_NAME}_effect PRIVATE "${_class_dir}")
+  set_source_files_properties(${_framework_class_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(${AGP_NAME} PRIVATE "-framework AppKit" "-framework AVFoundation" "-framework AVKit" "-framework WebKit")
+  set_target_properties(${AGP_NAME} PROPERTIES AEGRIP_CLASS_PREFIX "${_ogp_class_prefix}")
+
   set(_exports "${AEGRIP_PLUGIN_DIR}/PluginExports.txt")
   set_target_properties(${AGP_NAME} PROPERTIES
     PREFIX ""

@@ -41,20 +41,25 @@ The sessions that own those repositories make the change there.
 
 | What | From | FxGrip | OfxGrip |
 | --- | --- | --- | --- |
-| `FlatType`: an author's value type as versioned, checked bytes | `core/FlatType` | Open | Open |
+| `FlatType`: an author's value type as versioned, checked bytes | `core/FlatType` | Open | Done, in `core/FlatType` |
 | `SharedCache`: one computation for several render threads, within a memory budget | `core/SharedCache` | Open | Open |
-| `ChannelOrder` (RGBA, ARGB, BGRA) and `BitDepth::UInt15`, a 16-bit depth with white at 32768 | Patches of `Types`, `Image`, `KernelPixels` | Open | Open |
-| `KernelDispatch::rowsAscend`: the row direction as a value of the dispatch | Patches of `KernelEngine` and the CPU and Metal backends | — | Open |
+| `ChannelOrder` (RGBA, ARGB, BGRA) and `BitDepth::UInt15`, a 16-bit depth with white at 32768 | Patches of `Types`, `Image`, `KernelPixels`, `LiveImage`, `MetalLiveImage` | Open | Open |
+| `KernelDispatch::rowsAscend`: the row direction as a value of the dispatch | Patches of `KernelEngine`, the CPU and Metal backends, and `KernelScene` | — | Declined. Its hosts count rows upward |
 | BGRA GPU frames, with the reorder joined to the color conversion | Patch of `KernelEngine` | — | Open |
 | Fix: `writeComponent` stores a NaN as 0 in an integer depth. The result was undefined | Patch of `Image` | — | Open |
 | Fix: the Metal backend refuses a row length that is no whole number of pixels. Metal copied such a frame with wrong pixels and no error | Patch of `MetalKernelBackend` | To be checked | Open |
 | `AlphaConversion`: straight frames to premultiplied 32-bit float and back, on the CPU and on a GPU | `gpu/AlphaConversion`, `kernels/GripAlphaConvert.slang` | Open | Open |
 | Fix: a watermark reads the channel order of the frame. It colored BGRA and ARGB frames wrongly | Patches of `Watermark` and `MetalWatermark` | — | Open |
-| A watermark on GPU frames whose first row is the top one | Patch of `MetalWatermark` | — | Open |
-| `PixelStage` and `ResampleStage` on GPU frames whose first row is the top one | Patches of `PixelStage`, `ResampleStage` | — | Open |
-| The events of `OverlayControl` are virtual, so a control can stand in for another one | Patch of `Overlay` | — | Open |
+| A watermark on GPU frames whose first row is the top one | Patch of `MetalWatermark` | — | Declined with `rowsAscend` |
+| `PixelStage` and `ResampleStage` on GPU frames whose first row is the top one | Patches of `PixelStage`, `ResampleStage` | — | Declined with `rowsAscend` |
+| A live image of GPU frames whose first row is the top one | Patch of `MetalLiveImage` | — | Declined with `rowsAscend` |
+| Fix: the Metal backend releases a short string without a C++ call through its tagged pointer, which is undefined | Patch of `MetalBackend` | — | Open |
+| `Dialogs`: a line of text and a menu, asked by a view | `core/Dialogs`, `mac/Dialogs` | Open | Open |
+| `FrameExtras`: a picture, a text, and a live image on any frame, without an effect type | `gpu/FrameExtras` | — | Open. OfxGrip has the functions in its render layer |
+| The events of `OverlayControl` are virtual, so a control can stand in for another one | Patch of `Overlay` | — | Done, `fe74469` |
+| `PerInstance`: an object for each applied effect, found by its identifier | `ae/features/PerInstance` | — | Not needed. OfxGrip has an object per instance |
 | Tests of `Digest`, `Uuid`, `JsonValue`, `StringTable` on their own | `tests/core/` | — | Open. Its tests reach these tools through others |
 
 ## Found in FxGrip only
 
-None yet. The port matrix (`Parity.md`) lists them.
+None. The port matrix (`Parity.md`) lists every part.

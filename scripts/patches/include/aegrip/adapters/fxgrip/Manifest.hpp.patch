@@ -28,7 +28,13 @@ diff --git a/include/aegrip/adapters/fxgrip/Manifest.hpp b/include/aegrip/adapte
  	ParameterType type{ParameterType::None};
  	std::string label;
  	std::string hint;
-@@ -190,7 +190,7 @@ struct Capabilities {
+@@ -186,11 +186,13 @@ struct ClipSpec {
+ /*! What the effect can do, which the adapter declares to the host. The GPU flags are the paths
+     the effect's kernels resolve on; the engine computes them in phase 3. */
+ struct Capabilities {
++	/*! Whether a render needs only the part of its clips that the host asks for. Without tiles a render
++	    gets whole clips, and still writes the part the host asks for. */
+ 	bool supportsTiles{true};
  	bool supportsMultiResolution{true};
  	bool temporalClipAccess{false};
  	bool hostFrameThreading{true};
@@ -37,7 +43,7 @@ diff --git a/include/aegrip/adapters/fxgrip/Manifest.hpp b/include/aegrip/adapte
  	bool fieldRenderTwiceAlways{false};
  	ThreadSafety threadSafety{ThreadSafety::FullySafe};
  	std::vector<BitDepth> depths{BitDepth::UInt8, BitDepth::UInt16, BitDepth::Float};
-@@ -200,7 +200,7 @@ struct Capabilities {
+@@ -200,7 +202,7 @@ struct Capabilities {
  	bool cudaStream{false};
  	bool openCLRender{false};
  	bool openGLRender{false};
@@ -46,7 +52,7 @@ diff --git a/include/aegrip/adapters/fxgrip/Manifest.hpp b/include/aegrip/adapte
  	    management where the host offers it and adds the Color Space parameter, and the render
  	    snapshot carries the colourspace name. Introduced in AEGrip 0.1.0. */
  	bool colorManagement{false};
-@@ -209,7 +209,10 @@ struct Capabilities {
+@@ -209,7 +211,10 @@ struct Capabilities {
  
  /*! Who the effect is. */
  struct EffectIdentity {
@@ -58,7 +64,7 @@ diff --git a/include/aegrip/adapters/fxgrip/Manifest.hpp b/include/aegrip/adapte
  	std::string uuid;                      /*!< The FxGrip-style UUID, shared with presets. */
  	std::string name;                      /*!< The display label. */
  	std::string shortName;
-@@ -218,7 +221,9 @@ struct EffectIdentity {
+@@ -218,7 +223,9 @@ struct EffectIdentity {
  	std::string author;                    /*!< Written into presets as the plug-in author. */
  	std::string productId;                 /*!< Written into presets as the product ID. */
  	EffectKind kind{EffectKind::Filter};
@@ -69,7 +75,7 @@ diff --git a/include/aegrip/adapters/fxgrip/Manifest.hpp b/include/aegrip/adapte
  	bool operator==(const EffectIdentity&) const = default;
  };
  
-@@ -291,12 +296,12 @@ struct EffectManifest {
+@@ -291,12 +298,12 @@ struct EffectManifest {
  	/*! The input clips of the effect's own kind: `clipsFor(identity.kind)`. */
  	std::vector<ClipSpec> effectiveClips() const;
  	/*! The input clips the effect has in a context.

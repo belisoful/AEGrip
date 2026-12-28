@@ -98,6 +98,31 @@ void copyText(std::string_view text, char* out, std::size_t capacity) noexcept
 	out[size] = '\0';
 }
 
+std::vector<A_UTF16Char> toUtf16(std::string_view utf8)
+{
+	std::vector<A_UTF16Char> out;
+	for (std::size_t i = 0; i < utf8.size();) {
+		const auto first = static_cast<unsigned char>(utf8[i++]);
+		const int more = first < 0x80 ? 0 : first >= 0xF0 ? 3 : first >= 0xE0 ? 2 : first >= 0xC0 ? 1 : -1;
+		std::uint32_t code = more == 0 ? first : first & (0x3F >> std::max(more, 0));
+		int found = 0;
+		while (found < more && i < utf8.size() && (static_cast<unsigned char>(utf8[i]) & 0xC0) == 0x80) {
+			code = code << 6 | (static_cast<unsigned char>(utf8[i++]) & 0x3F);
+			++found;
+		}
+		if (more < 0 || found < more || code > 0x10FFFF) {
+			code = 0xFFFD;
+		}
+		if (code >= 0x10000) {
+			out.push_back(static_cast<A_UTF16Char>(0xD800 + ((code - 0x10000) >> 10)));
+			code = 0xDC00 + ((code - 0x10000) & 0x3FF);
+		}
+		out.push_back(static_cast<A_UTF16Char>(code));
+	}
+	out.push_back(0);
+	return out;
+}
+
 }  // namespace bridge
 
 AEGRIP_NAMESPACE_END

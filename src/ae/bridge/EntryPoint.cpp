@@ -15,6 +15,7 @@
 #include <aegrip/raw/EntryArguments.hpp>
 #if defined(AEGRIP_HAS_METAL)
 #include <aegrip/gpu/MetalKernelBackend.hpp>
+#include <aegrip/gpu/MetalLiveImage.hpp>
 #include <aegrip/gpu/MetalWatermark.hpp>
 #endif
 
@@ -99,6 +100,7 @@ void registerGpuBackends()
 {
 #if defined(AEGRIP_HAS_METAL)
 	MetalKernelBackend::registerWithEngine();
+	metal::registerMetalLivePublisher();
 	registerGpuWatermark(GpuApi::Metal, [](const GpuImage& image, const RectI& window, Point2D frameSize, const Watermark& mark) {
 		return metal::metalWatermark(image, window, frameSize, {}, mark, false);
 	});
@@ -441,10 +443,26 @@ template <typename Hook>
 Error EffectModule::State::editSequence(const raw::EntryArguments& call, const Hook& hook)
 {
 	const bridge::SharedSequence shared(*call.in, profile);
-	Instance instance = bridge::decodeSequence(*call.in, shared, declaration->descriptor().sequenceType);
+	const auto decoded = [&] { return bridge::decodeSequence(*call.in, shared, declaration->descriptor().sequenceType); };
+	Instance instance = decoded();
+	const std::string former = instance.id();
 	// The first change makes a duplicated effect its own.
 	instance.takeOwnId();
-	if (Error error = hook(instance)) {
+	const bool isRenamed = instance.id() != former;
+	if (isRenamed) {
+		declaration->sequenceRenamed(former, instance);
+	}
+	Error error;
+	try {
+		error = hook(instance);
+	} catch (...) {
+		error = caught();
+	}
+	if (error) {
+		if (isRenamed) {
+			// Nothing is stored, so the data keeps its old identifier.
+			declaration->sequenceRenamed(instance.id(), decoded());
+		}
 		return error;
 	}
 	storeEdited(call, shared, instance);
@@ -467,17 +485,26 @@ Error EffectModule::State::event(const raw::EntryArguments& call)
 	}
 	const bridge::SharedSequence shared(*call.in, profile);
 	std::optional<Instance> instance;
+	const auto decoded = [&] { return bridge::decodeSequence(*call.in, shared, declaration->descriptor().sequenceType); };
 	const auto read = [&]() -> Instance& {
 		if (!instance) {
-			instance.emplace(bridge::decodeSequence(*call.in, shared, declaration->descriptor().sequenceType));
+			instance.emplace(decoded());
 		}
 		return *instance;
 	};
+	bool isRenamed = false;
+	const auto renamed = [&](const std::string& former) {
+		isRenamed = true;
+		declaration->sequenceRenamed(former, *instance);
+	};
 	bridge::CommandParams host(*call.in, call.params, profile, plugin);
 	bool edited = false;
-	const Error error = panels.answer({*declaration, *call.in, host, read}, extraOf<PF_EventExtra>(call), edited);
+	const Error error = panels.answer({*declaration, *call.in, host, read, renamed}, extraOf<PF_EventExtra>(call), edited);
 	if (!error && edited) {
 		storeEdited(call, shared, read());
+	} else if (isRenamed) {
+		// Nothing is stored, so the data keeps its old identifier.
+		declaration->sequenceRenamed(instance->id(), decoded());
 	}
 	return error;
 }

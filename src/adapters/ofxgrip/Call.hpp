@@ -11,11 +11,13 @@
 
 #include <aegrip/adapters/ofxgrip/Namespace.hpp>
 #include <aegrip/adapters/ofxgrip/RenderSnapshot.hpp>
+#include <aegrip/core/Scene.hpp>
 #include <aegrip/core/Services.hpp>
 
 #include "../shared/NativeValues.hpp"
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string_view>
 
@@ -41,9 +43,14 @@ struct Call {
 	/*! The region of a clip at a time, or nothing for one without an image. Empty where the host does not
 	    tell. */
 	std::function<std::optional<RectD>(std::string_view clip, Time time)> clipRegion;
+	/*! Puts the composition's camera and lights into a scene. Empty outside the start of a render. */
+	std::function<void(SceneSnapshot& scene)> useComposition;
 	/*! The keyed data, read at its first use and written once. */
 	std::optional<InstanceState> state;
 	bool stateChanged{false};
+	std::unique_ptr<ProgressDialog> progress;
+	/*! The user cancelled the progress window. */
+	bool cancelled{false};
 
 	Moment moment() const { return values != nullptr ? values->moment() : renders.value_or(Moment{}); }
 	/*! From full-size square pixels to the pixels of the native layer. */

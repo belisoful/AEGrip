@@ -1,7 +1,26 @@
 diff --git a/src/gpu/MetalBackend.cpp b/src/gpu/MetalBackend.cpp
 --- a/src/gpu/MetalBackend.cpp
 +++ b/src/gpu/MetalBackend.cpp
-@@ -185,6 +185,8 @@ MetalPixelFormat metalPixelFormatFor(BitDepth depth, Components components) noex
+@@ -5,6 +5,8 @@
+ #include <Foundation/Foundation.hpp>
+ #include <Metal/Metal.hpp>
+ 
++#include <CoreFoundation/CoreFoundation.h>
++
+ #include <algorithm>
+ #include <cstring>
+ #include <map>
+@@ -33,7 +35,8 @@ public:
+ 	~OwnedString()
+ 	{
+ 		if (string_ != nullptr) {
+-			string_->release();
++			// A short string can be a tagged pointer, which is no address of a C++ object.
++			CFRelease(static_cast<const void*>(string_));
+ 		}
+ 	}
+ 	OwnedString(const OwnedString&) = delete;
+@@ -185,6 +188,8 @@ MetalPixelFormat metalPixelFormatFor(BitDepth depth, Components components) noex
  	case BitDepth::Half: return rgba ? MetalPixelFormat::RGBA16Float : MetalPixelFormat::R16Float;
  	case BitDepth::UInt16: return rgba ? MetalPixelFormat::RGBA16Unorm : MetalPixelFormat::R16Unorm;
  	case BitDepth::UInt8: return rgba ? MetalPixelFormat::RGBA8Unorm : MetalPixelFormat::R8Unorm;

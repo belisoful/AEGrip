@@ -106,6 +106,22 @@ Error PreRender::replaceValue(ParameterId id, ParamValue value)
 	return Error::none();
 }
 
+std::optional<CompositionCamera> PreRender::camera(HostTime time)
+{
+	if (!declaration_.descriptor().readsCamera) {
+		misuse("the effect reads the composition's camera, and its descriptor does not state readsCamera");
+	}
+	return profile().supports(Capability::CompositionScene) ? host_.camera(time) : std::nullopt;
+}
+
+std::vector<CompositionLight> PreRender::lights(HostTime time)
+{
+	if (!declaration_.descriptor().readsLights) {
+		misuse("the effect reads the composition's lights, and its descriptor does not state readsLights");
+	}
+	return profile().supports(Capability::CompositionScene) ? host_.lights(time) : std::vector<CompositionLight>{};
+}
+
 void PreRender::requireResult() const
 {
 	if (!hasResult_) {

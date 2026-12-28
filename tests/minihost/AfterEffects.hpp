@@ -111,6 +111,33 @@ struct Mask {
 	std::vector<PF_PathVertex> vertices;
 };
 
+/*! A layer of the composition besides the effect's own: a light, the camera, or another picture. */
+struct CompositionLayer {
+	AEGP_ObjectType object{AEGP_ObjectType_LIGHT};
+	/*! `AEGP_LightType_PARALLEL` and so on. */
+	int light{AEGP_LightType_POINT};
+	/*! Where the layer is at a time of the composition, row by row, with the place in the last row. */
+	std::function<A_Matrix4(double seconds)> toWorld;
+	bool on{true};
+	AEGP_ColorVal color{1, 1, 1, 1};
+	double intensity{100};  /*!< Percent. */
+	double coneAngle{90};
+	double coneFeather{50};  /*!< Percent. */
+};
+
+/*! The composition the effect's layer is in. */
+struct Composition {
+	/*! The camera that shows it. */
+	std::optional<CompositionLayer> camera;
+	double distanceToImagePlane{100};
+	A_short imageWidth{40};
+	A_short imageHeight{30};
+	/*! Where the effect's layer starts, in seconds. */
+	double layerStart{0};
+	/*! The other layers, from the top of the timeline. */
+	std::vector<CompositionLayer> layers;
+};
+
 /*! An effect as a project file keeps it: the sequence data, and the values by their disk IDs. */
 struct Project {
 	struct Saved {
@@ -191,6 +218,7 @@ public:
 	std::map<int, Picture> layers;
 	/*! The layer's masks by their path ID. */
 	std::map<PF_PathID, Mask> masks;
+	Composition composition;
 	/*! The keyframes of a parameter, in seconds. */
 	std::map<int, std::vector<double>> keys;
 	A_long number{0};  /*!< The applied effect. Its copies have the same one. */
@@ -239,6 +267,12 @@ public:
 	std::set<int> changedParams;       /*!< The parameters the last command changed. */
 	PF_RationalScale pixelAspect{1, 1};
 	A_long time{0};
+	/*! The frames the effect rendered in a command, in seconds. */
+	std::vector<double> layerFrames;
+	/*! The titles of the progress windows. */
+	std::vector<std::string> progressTitles;
+	/*! The user cancels the progress window at this update, counted from 0. */
+	int cancelProgressAt{-1};
 	int renderCopies{0};              /*!< How often the render threads got new sequence data. */
 	std::map<int, PF_ParamDef> shown;  /*!< What the effect changed in the panel. */
 	std::set<int> hidden;              /*!< The parameters whose stream is hidden. */

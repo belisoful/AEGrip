@@ -1,6 +1,6 @@
 # AEGrip Plan
 
-Date: 2026-12-27. Status: in work. Steps 1 to 8 are done. `Layering.md` holds the design.
+Date: 2026-12-27. Status: in work. Steps 1 to 9 are done. `Layering.md` holds the design.
 
 ## 1. Goal
 
@@ -35,9 +35,10 @@ and one sample.
 | State | Sequence data, arbitrary data, shared state | Compute cache |
 | After Effects render | SmartFX, multi-frame rendering, 8, 16, and 32 bits, Metal | DirectX 12, CUDA |
 | Premiere render | Software in BGRA 8 and 32 float, GPU filter on Metal | YUV frames, DirectX 12, CUDA |
-| User interface | Events, Drawbot kit, one overlay part, one effect control | More parts |
-| Host modules | Hidden streams, clip and sequence facts | Transitions, camera, lights, scripts |
-| Archetypes, features | Those that the adapters need: the kernel effect, licensing, versioning, visibility, About, debug menu, localization, instance tracker | Others |
+| User interface | Events, Drawbot kit, overlay parts, editors in a parameter's row, a window per effect | — |
+| Host modules | Hidden streams, clip and sequence facts, the composition's camera and lights | Premiere's list of transitions, scripts |
+| Archetypes, features | Those that the adapters need: the kernel effect, licensing, versioning, visibility, About, debug menu, localization, instance tracker, analysis, inference, channel, window, Space, physics bake | A RealityKit engine |
+| Languages | C++ | A C interface and a Rust crate, if the developer wants them |
 | Adapters | FxGrip and OfxGrip | — |
 | Mini host | After Effects and Premiere profiles | DirectX 12 and CUDA frames |
 | Samples | One native effect, and one for each adapter | `AEGrip-Examples` |
@@ -58,7 +59,7 @@ target presets, a rule, and a placed image.
 | 6 | User interface. Done 2026-12-26 | After Effects | Events and drawing pass in the mini host |
 | 7 | Features the adapters need, and the FxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in FxGrip's model passes in the mini host |
 | 8 | The OfxGrip adapter. Done 2026-12-27 | For the mini host tests | An effect written in OfxGrip's model passes in the mini host |
-| 9 | The port matrix, with the parts that step 7 left to it (below). Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason | No | No row is open |
+| 9 | The port matrix, with the parts that steps 7 and 8 left to it. Done 2026-12-27. Every FxGrip and OfxGrip part is ported, replaced, or marked as impossible on Adobe hosts with the reason. A part outside the contents of 0.1 is marked After 0.1 | For the mini host tests | No row is open |
 | 10 | Documentation and the code audit | — | Every finding is fixed or accepted by the developer |
 
 Steps 1 to 3 need no SDK. `AEGRIP_AE_SDK` names the After Effects SDK's folder from step 4 on. Without
@@ -79,20 +80,18 @@ After step 8 an effect written in OfxGrip's model renders on After Effects' CPU 
 path, and in Premiere's GPU filter on Metal. Its components, its overlay, its changes, and its archetypes for filters,
 transforms, generators, and transitions work. This is checked in the mini host.
 
-Step 8 leaves these parts of OfxGrip's model to step 9: the editors for curves and text, the archetypes for inference
-and Space, analysis, and a transition that Premiere lists as one. A retimer, a paint effect, and a multi-plane effect
-have no form in Adobe's hosts.
+After step 9 no row of the port matrix is open. An effect reads a layer frame by frame at a click, tracks an object, runs a
+model, draws a 3D scene with particles, and links with a companion application. Text, curves, gradients, histograms, and
+tracker options have editors in their rows. This is checked in the mini host. Four parts are left for after 0.1, each with
+its reason in `Parity.md`: the CUDA backend, a RealityKit engine, an entry in Premiere's list of transitions, and the C
+interface with the Rust crate. A retimer, a paint effect, and a multi-plane effect have no form in Adobe's hosts.
 
-Step 7 leaves these parts of FxGrip's model to step 9. Step 7's goal needs none of them, and each has a row in `Parity.md`:
+The matrix is `Parity.md`.
 
-- Analysis and object tracking. An analyzer button reports a click, and nothing hands it frames yet.
-- Channel relay, native windows, and inference.
-- The editors for gradients, curves, histograms, and trackers, and overlay parts named by a manifest. A
-  subclass of `ManifestEffect` can add native controls meanwhile.
-- Transform, generator, and transition archetypes, and the component parameters.
-- Space, particles, and simulations.
-
-The matrix of step 9 is `Parity.md`. It grows with each step.
+Known for the audit of step 10: in the OfxGrip adapter, `KernelPrograms::loadOn`, `pixelStageRunsOn`, and
+`resampleStageRunsOn` ask the machine whether an effect declares a GPU render. The resource takes that answer from the
+machine that builds the plug-in. A build machine without Metal then gives a resource that differs from the flags at run
+time. `SpaceStage::runsOn` asks for the kernel alone.
 
 ## 5. The live phase
 
@@ -172,4 +171,14 @@ repository of decision 7 exists. Publishing it waits for a yes.
 | Are the vertices of a mask in full-size layer pixels? | Read so, and scaled by the downsample factors |
 | Does a 3D point follow the downsample factors as a point does? | Assumed |
 | Does a message without the error flag show as plain information after a click? | Assumed |
+| Is the time of a layer's render options the layer's own time? | Read so. Analysis depends on it |
+| Does a layer rendered outside a render state its origin when an effect before this one grew it? | Read so |
+| Does a downsample factor of 1 give an analysis full resolution? (Q-AE-014) | It is asked for |
+| Does After Effects show its own progress dialog beside an effect's? | One is assumed |
+| Does Premiere hand an effect a layer's pixels in a change by the user? | No. An analysis returns `Unsupported` there |
+| Does After Effects show a generated movie when it finishes outside a command? | Only when the host asks for the frame again |
+| Do the camera and light functions work in the pre-render command on render threads? A header names three other commands | They are called there. A failure keeps the effect's own scene |
+| In which direction and unit is the effect camera's matrix? What does the function give without a camera? | Read as the camera's axes and place in the composition, in pixels. A composition without a camera is assumed to give an error or no camera |
+| Does the camera's image plane shrink at a reduced resolution, and does it follow a pixel aspect other than 1? | Full-size square pixels are assumed |
+| Is a light's cone feather a share of the cone? | Read so |
 | Does every After Effects and Premiere quirk in the registry hold? | Each stays `reported` |

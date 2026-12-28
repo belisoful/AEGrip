@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <utility>
 
 AEGRIP_NAMESPACE_BEGIN
@@ -55,6 +56,8 @@ struct ControlAccess {
 	ParamHost* host{nullptr};
 	/*! The sequence data, read when a control asks for it. */
 	std::function<Instance&()> instance;
+	/*! Runs when the first change gives the sequence data an identifier of its own. */
+	std::function<void(const std::string& former)> renamed;
 	ControlPanel panel{ControlPanel::Composition};
 	double pixelAspect{1};   /*!< The width of a layer pixel over its height. */
 	bool writable{false};    /*!< A click, a drag, or a key. Adobe accepts a change in no other event. */

@@ -216,6 +216,33 @@ Error AdobeServices::setCurrent(ParameterId id, const Value& value)
 	return bus_.post(post);
 }
 
+Result<AnalysisInput> AdobeServices::analysisInput()
+{
+	if (context_.values == nullptr || phase_ != Phase::InstanceChanged) {
+		return wrongPhase("An analysis runs");
+	}
+	return adapters::analysisInput(*context_.values);
+}
+
+Error AdobeServices::progressStart(std::string_view label)
+{
+	cancelled_ = false;
+	progress_ = context_.values == nullptr ? nullptr : context_.values->startProgress(std::string(label));
+	return Error::none();
+}
+
+Error AdobeServices::progressUpdate(double fraction)
+{
+	cancelled_ = cancelled_ || (progress_ != nullptr && !progress_->update(fraction));
+	return cancelled_ ? Error::cancelled() : Error::none();
+}
+
+Error AdobeServices::progressEnd()
+{
+	progress_.reset();
+	return Error::none();
+}
+
 void AdobeServices::recordFontFamily(const LoweredParameter& parameter)
 {
 	if (parameter.spec.type != ParameterType::FontMenu || context_.values == nullptr) {

@@ -1,0 +1,22 @@
+diff --git a/src/core/LiveImage.cpp b/src/core/LiveImage.cpp
+--- a/src/core/LiveImage.cpp
++++ b/src/core/LiveImage.cpp
+@@ -30,6 +30,10 @@ float component(const std::uint8_t* pixel, std::size_t index) noexcept
+ 		std::uint16_t value = 0;
+ 		std::memcpy(&value, pixel + index * sizeof value, sizeof value);
+ 		return static_cast<float>(value) / 65535.0f;
++	} else if constexpr (depth == BitDepth::UInt15) {
++		std::uint16_t value = 0;
++		std::memcpy(&value, pixel + index * sizeof value, sizeof value);
++		return std::min(static_cast<float>(value) / 32768.0f, 1.0f);
+ 	} else {
+ 		float value = 0;
+ 		if constexpr (depth == BitDepth::Half) {
+@@ -126,6 +130,7 @@ ImageBuffer snapshotOf(const ImageView& image, const RectI& bounds)
+ 	switch (image.desc.depth) {
+ 	case BitDepth::UInt8: fill<BitDepth::UInt8>(image, out.view(), samples); break;
+ 	case BitDepth::UInt16: fill<BitDepth::UInt16>(image, out.view(), samples); break;
++	case BitDepth::UInt15: fill<BitDepth::UInt15>(image, out.view(), samples); break;
+ 	case BitDepth::Half: fill<BitDepth::Half>(image, out.view(), samples); break;
+ 	case BitDepth::Float: fill<BitDepth::Float>(image, out.view(), samples); break;
+ 	case BitDepth::None: break;

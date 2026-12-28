@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <string_view>
+#include <vector>
 
 AEGRIP_NAMESPACE_BEGIN
 
@@ -75,6 +76,19 @@ template <>
 inline constexpr SuiteName kSuiteName<AEGP_StreamSuite5>{kAEGPStreamSuite, kAEGPStreamSuiteVersion5};
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_DynamicStreamSuite4>{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4};
+template <>
+inline constexpr SuiteName kSuiteName<AEGP_LayerRenderOptionsSuite2>{kAEGPLayerRenderOptionsSuite, kAEGPLayerRenderOptionsSuiteVersion2};
+template <>
+inline constexpr SuiteName kSuiteName<AEGP_RenderSuite5>{kAEGPRenderSuite, kAEGPRenderSuiteVersion5};
+template <>
+inline constexpr SuiteName kSuiteName<AEGP_WorldSuite3>{kAEGPWorldSuite, kAEGPWorldSuiteVersion3};
+template <>
+inline constexpr SuiteName kSuiteName<AEGP_LayerSuite8>{kAEGPLayerSuite, kAEGPLayerSuiteVersion8};
+template <>
+inline constexpr SuiteName kSuiteName<AEGP_LightSuite2>{kAEGPLightSuite, kAEGPLightSuiteVersion2};
+/*! The first version with a progress window. */
+template <>
+inline constexpr SuiteName kSuiteName<PFAppSuite6>{kPFAppSuite, kPFAppSuiteVersion6};
 /*! The oldest version that redraws a part of a panel, which Adobe's own samples use. */
 template <>
 inline constexpr SuiteName kSuiteName<PFAppSuite4>{kPFAppSuite, kPFAppSuiteVersion4};
@@ -193,6 +207,10 @@ inline void disposeHandle(const PF_InData& in, PF_Handle handle) noexcept
 
 /*! Copies a text into a fixed array of the host and cuts it at the start of a character. */
 void copyText(std::string_view text, char* out, std::size_t capacity) noexcept;
+
+/*! The text as Drawbot and the dialogs take it: UTF-16 with a zero at the end. A broken character gives
+    U+FFFD. */
+std::vector<A_UTF16Char> toUtf16(std::string_view utf8);
 
 }  // namespace bridge
 

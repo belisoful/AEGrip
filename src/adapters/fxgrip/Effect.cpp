@@ -3,14 +3,23 @@
 #include <aegrip/adapters/fxgrip/Effect.hpp>
 
 #include "AdobeServices.hpp"
+#include "Controls.hpp"
 #include "Lowering.hpp"
+#include "Views.hpp"
 
+#include <aegrip/adapters/fxgrip/ChannelPreset.hpp>
+#include <aegrip/adapters/fxgrip/ObjectTrackerAnalysis.hpp>
 #include <aegrip/adapters/fxgrip/Regression.hpp>
+#include <aegrip/adapters/fxgrip/SceneParameters.hpp>
 #include <aegrip/adapters/fxgrip/Telemetry.hpp>
 #include <aegrip/ae/features/About.hpp>
+#include <aegrip/ae/features/Channel.hpp>
+#include <aegrip/ae/features/CompositionScene.hpp>
 #include <aegrip/ae/features/Debug.hpp>
+#include <aegrip/ae/features/EffectWindow.hpp>
 #include <aegrip/ae/features/InstanceTracker.hpp>
 #include <aegrip/ae/features/Localization.hpp>
+#include <aegrip/ae/features/SimulationBake.hpp>
 #include <aegrip/ae/features/Versioning.hpp>
 #include <aegrip/core/CustomInterpolation.hpp>
 #include <aegrip/gpu/AlphaConversion.hpp>
@@ -47,6 +56,7 @@ struct RenderPlan {
 		LayerExtent extent;
 	};
 	RenderSnapshot snapshot;
+	std::shared_ptr<const FrameData> analysis;
 	/*! The output is the first input as it is. */
 	bool identity{false};
 	std::vector<Input> inputs;
@@ -61,7 +71,7 @@ const HostProfile& unnamedHost()
 
 bool isButton(ParameterType type) noexcept
 {
-	return type == ParameterType::PushButton || type == ParameterType::Analyzer || type == ParameterType::Help;
+	return type == ParameterType::PushButton || type == ParameterType::Analyzer || type == ParameterType::Help || isView(type);
 }
 
 }  // namespace
@@ -76,6 +86,11 @@ const InputImage* RenderContext::inputAt(std::string_view clip, Time at) const n
 		}
 	}
 	return nullptr;
+}
+
+FramePass RenderContext::pass() const
+{
+	return {renderWindow, &services.threading(), [this] { return abortRequested(); }};
 }
 
 Error RenderContext::forEachBand(const std::function<void(const RectI& band)>& work, unsigned bandCount) const
@@ -149,6 +164,115 @@ Parameter* Effect::param(std::string_view key)
 	return parameters_ ? parameters_->find(key) : nullptr;
 }
 
+ObjectSet& Effect::kept()
+{
+	if (!kept_) {
+		throw AEGripException(Error::make(ErrorCode::BadHandle, "The effect is not attached to an applied effect"));
+	}
+	return *kept_;
+}
+
+InstanceWindow& Effect::window()
+{
+	if (!window_) {
+		if (!makeWindow_) {
+			throw AEGripException(Error::make(ErrorCode::BadHandle, "The effect is not attached to an applied effect"));
+		}
+		window_ = makeWindow_();
+	}
+	return *window_;
+}
+
+std::shared_ptr<LiveImagePublisher> Effect::liveImage(std::string_view key)
+{
+	ParameterService& params = services().parameters();
+	const ParameterSpec* spec = params.spec(params.idForKey(key));
+	if (!kept_ || spec == nullptr || spec->type != ParameterType::LiveImage) {
+		return nullptr;
+	}
+	return kept_->of<LiveImages>([] { return std::make_shared<LiveImages>(); })->of(*spec);
+}
+
+Error Effect::publishPreset(std::string_view name, bool keyframes, ChannelMessage* out)
+{
+	if (channel_ == nullptr) {
+		return Error::make(ErrorCode::Unsupported, "The manifest declares no channel");
+	}
+	PresetCaptureOptions options;
+	options.keyframes = keyframes;
+	const Preset preset = presets().capture(name, "", options);
+	return channel_->publish(services().identity().instanceId, preset.toPlist(), name, out);
+}
+
+namespace {
+
+/*! Runs the manifest's object trackers and the effect's hook over each frame. */
+class EffectPass final : public AnalysisPass {
+public:
+	explicit EffectPass(Effect& effect) : effect_(effect), trackers_(effect.services().parameters()) {}
+	void began(Time first) override { trackers_.begin(first); }
+	Error analyze(const ImageView& frame, Time time, long frameIndex, Bytes& record, bool& store) override
+	{
+		const RectI& layer = frame.desc.regionOfDefinition;
+		trackers_.analyze(frame, frameIndex, {static_cast<double>(layer.x1), static_cast<double>(layer.y1), static_cast<double>(layer.x2), static_cast<double>(layer.y2)});
+		return effect_.onAnalyzeFrame(frame, time, frameIndex, record, store);
+	}
+	Error finish(FrameData& records) { return trackers_.end(records); }
+
+private:
+	Effect& effect_;
+	ObjectTrackerAnalysis trackers_;
+};
+
+}  // namespace
+
+std::shared_ptr<const FrameData> Effect::analysis()
+{
+	if (analysis_ == nullptr && analysisFrames_ != nullptr) {
+		Bytes stored;
+		if (services().persistence().load(analysisFrames_->key(), stored).ok()) {
+			analysis_ = analysisFrames_->read(stored);
+		}
+	}
+	return analysis_;
+}
+
+std::optional<Bytes> Effect::analysisRecordAt(Time time)
+{
+	const std::shared_ptr<const FrameData> records = analysis();
+	return records == nullptr ? std::nullopt : records->latestAtOrBefore(static_cast<long>(std::floor(time + 1e-9)));
+}
+
+AnalysisResult Effect::runAnalysis(const AnalysisRequest& request)
+{
+	AnalysisResult result;
+	if (analysisFrames_ == nullptr || !analysisInput_) {
+		result.error = Error::make(ErrorCode::Unsupported, "The effect has no analysis store. Declare an Analyzer or set the property analysis");
+		return result;
+	}
+	const Result<AnalysisInput> input = analysisInput_();
+	if (!input) {
+		result.error = input.error();
+		return result;
+	}
+	const std::shared_ptr<const FrameData> before = request.clearFirst ? nullptr : analysis();
+	FrameData data = before == nullptr ? analysisFrames_->make() : analysisFrames_->copy(*before);
+	if (const double rate = services().time().frameRate(); rate > 0) {
+		data.frameDuration = 1 / rate;
+	}
+	EffectPass pass(*this);
+	result = aegrip::runAnalysis(input.value(), request, pass, data);
+	if (result.error) {
+		return result;
+	}
+	result.error = pass.finish(data);
+	if (Error error = services().persistence().store(analysisFrames_->key(), StoredFrames::encode(data)); error && !result.error) {
+		result.error = std::move(error);
+	}
+	analysis_ = std::make_shared<const FrameData>(std::move(data));
+	return result;
+}
+
 Error Effect::rerollRandom(std::string_view key)
 {
 	ParameterService& params = services().parameters();
@@ -213,9 +337,19 @@ Error Effect::onInstanceChanged(const ChangeEvent&)
 	return Error::none();
 }
 
+Error Effect::onAnalyzeFrame(const ImageView&, Time, long, Bytes&, bool&)
+{
+	return Error::none();
+}
+
 Error Effect::onParameterClicked(ParameterId)
 {
 	return Error::none();
+}
+
+std::unique_ptr<OverlayControl> Effect::createOverlay(OverlayParameters&)
+{
+	return nullptr;
 }
 
 Error Effect::onBuildSnapshot(RenderSnapshotBuilder&, const RenderInfo&)
@@ -250,15 +384,29 @@ std::string Effect::interpolateCustom(const ParameterSpec&, std::string_view lef
 
 // ---- The core and a command's session -------------------------------------------------------------------
 
-/*! What the process keeps for an effect. Constant after `declareParams`. */
-struct ManifestEffect::Core {
+class Session;
+
+/*! What every object of an effect gets. */
+struct SharedParts {
 	std::unique_ptr<EffectFactory> factory;
+	const Licensing* licensing{nullptr};
+	const StringTable* strings{nullptr};
+	const InstanceObjects* objects{nullptr};
+	const EffectWindow* windows{nullptr};
+	const Channel* channel{nullptr};
+	/*! Null without the property `physicsBake`. */
+	const PhysicsBake* bakes{nullptr};
+	/*! Null for an effect without an analysis. */
+	std::unique_ptr<StoredFrames> analysis;
+};
+
+/*! What the process keeps for an effect. Constant after `declareParams`. */
+struct ManifestEffect::Core : SharedParts {
 	std::filesystem::path plugin;
 	std::shared_ptr<SystemPaths> paths;
 	std::unique_ptr<LoweredManifest> lowered;
 	Identity identity;
-	const Licensing* licensing{nullptr};
-	const StringTable* strings{nullptr};
+	ChannelOptions channelOptions;
 	std::vector<PanelRule> rules;
 
 	const EffectManifest& manifest() const { return lowered->manifest(); }
@@ -266,13 +414,27 @@ struct ManifestEffect::Core {
 	void addFeatures(EffectDescriptor& descriptor);
 	std::vector<SchemaMoves> moves() const;
 	void parseRules();
-	ServiceContext context(const HostProfile& profile, NativeValues* values) const { return {*lowered, identity, profile, *paths, values, nullptr, {}, std::nullopt}; }
+	/*! The effect's identity with an applied effect's own identifier. */
+	Identity identityOf(const std::string& instanceId) const
+	{
+		Identity out = identity;
+		out.instanceId = instanceId;
+		return out;
+	}
+	ServiceContext context(const Identity& who, const HostProfile& profile, NativeValues* values) const { return {*lowered, who, profile, *paths, values, nullptr, {}, std::nullopt}; }
+	void receive(Session& session, ParamChange& change) const;
+	/*! Runs the author's hooks for parameters that got a value, then stores what the hooks left.
+	    `after` runs between the two. */
+	using Changes = std::vector<std::pair<const LoweredParameter*, std::string>>;
+	Error follow(const Identity& who, NativeValues& values, const Changes& changes, const std::function<void(Session&)>& after) const;
+	/*! `follow` for a gesture in a row or over the layer. */
+	Error gestureEnded(UiParameters& params, const std::set<ParameterId>& changed) const;
 };
 
 /*! An author's object for one command. */
 class Session {
 public:
-	Session(const EffectFactory& factory, const Licensing* licensing, const StringTable* strings, ServiceContext context, Phase phase);
+	Session(const SharedParts& parts, ServiceContext context, Phase phase);
 	~Session() { effect_->extensions().unloadAll(); }
 	Session(const Session&) = delete;
 	Session& operator=(const Session&) = delete;
@@ -285,6 +447,8 @@ public:
 		return effect_->bus().post(event, reverse);
 	}
 	Error changed(const LoweredParameter* parameter, const std::string& name);
+	/*! Gives a render the records its pre-render found. */
+	void setAnalysis(std::shared_ptr<const FrameData> records) { effect_->analysis_ = std::move(records); }
 
 private:
 	void loadExtensions(Phase phase);
@@ -293,17 +457,26 @@ private:
 	AdobeServices* services_{nullptr};
 };
 
-Session::Session(const EffectFactory& factory, const Licensing* licensing, const StringTable* strings, ServiceContext context, Phase phase) : effect_(factory.create())
+Session::Session(const SharedParts& parts, ServiceContext context, Phase phase) : effect_(parts.factory->create())
 {
 	if (!effect_) {
 		throw AEGripException(Error::make(ErrorCode::Failed, "The effect's factory made no object"));
 	}
 	Effect& effect = *effect_;
 	effect.manifest_ = &context.lowered.manifest();
-	effect.licensing_ = licensing;
-	effect.strings_ = strings;
+	effect.licensing_ = parts.licensing;
+	effect.strings_ = parts.strings;
+	// The blending of keyframes and the values of an old project belong to no applied effect.
+	if (const std::string& id = context.identity.instanceId; !id.empty()) {
+		effect.kept_ = parts.objects->all(id);
+		effect.makeWindow_ = [windows = parts.windows, id] { return windows->of(id); };
+		effect.channel_ = parts.channel;
+		effect.bake_ = parts.bakes == nullptr ? nullptr : parts.bakes->bake(id);
+	}
 	auto services = std::make_unique<AdobeServices>(std::move(context), *effect.bus_);
 	services_ = services.get();
+	effect.analysisFrames_ = parts.analysis.get();
+	effect.analysisInput_ = [services = services_] { return services->analysisInput(); };
 	effect.services_ = std::move(services);
 	services_->setPhase(Phase::CreateInstance);
 	effect.parameters_ = std::make_unique<ParameterModel>(services_->parameters());
@@ -384,6 +557,12 @@ Error Session::clicked(const ParameterSpec& spec, const ChangeEvent& change)
 	}
 	if (Error error = effect_->onParameterClicked(spec.id)) {
 		return error;
+	}
+	if (!action && isView(spec.type)) {
+		return presentView(spec, effect_->window(), effect_->liveImage(spec.key));
+	}
+	if (!action && spec.type == ParameterType::Analyzer) {
+		return effect_->runAnalysis().error;
 	}
 	return action ? action(spec.id, change.time) : Error::none();
 }
@@ -470,12 +649,24 @@ void ManifestEffect::Core::parseRules()
 void ManifestEffect::Core::addFeatures(EffectDescriptor& descriptor)
 {
 	const EffectManifest& m = manifest();
+	objects = &descriptor.add<InstanceObjects>();
+	windows = &descriptor.add<EffectWindow>();
+	if (m.property("channel", false)) {
+		channelOptions = ChannelOptions::fromManifest(m);
+		const EffectIdentity& who = m.identity;
+		const ChannelIdentity self{who.uuid, who.pluginId, who.name, m.version.toString()};
+		const std::filesystem::path folder = paths->channelDirectory();
+		channel = &descriptor.add<Channel>(self, !folder.is_absolute() ? nullptr : std::make_shared<const ChannelMailbox>(folder), channelOptions.settings);
+	}
+	if (m.property("physicsBake", false)) {
+		bakes = &descriptor.add<PhysicsBake>(paths);
+	}
 	if (m.property("trackInstances", false)) {
 		descriptor.add<InstanceTracker>();
 	}
 	descriptor.add<Versioning>(StoredVersion{m.schemaVersion, m.version}, moves(), [this](const StoredVersion& from, const StoredVersion& to, MigrationValues& values) {
 		const std::unique_ptr<NativeValues> native = valuesOf(values);
-		Session session(*factory, licensing, strings, context(values.profile(), native.get()), Phase::None);
+		Session session(*this, context(identity, values.profile(), native.get()), Phase::None);
 		return session.effect().onMigrate(from.schema, to.schema, from.plugin);
 	});
 	Licensing* made = nullptr;
@@ -503,6 +694,38 @@ void ManifestEffect::Core::addFeatures(EffectDescriptor& descriptor)
 		if (std::optional<StringTable> table = findStringTable(plugin, preferredLanguages())) {
 			strings = &descriptor.add<Localization>(std::move(*table)).table();
 		}
+	}
+}
+
+/*! Applies the presets a companion sent. They join the user's change in one step of the undo history. */
+void ManifestEffect::Core::receive(Session& session, ParamChange& change) const
+{
+	if (channel == nullptr) {
+		return;
+	}
+	if (channelOptions.applyOnReceive) {
+		PresetApplyOptions options;
+		options.ignoreKeyframes = !channelOptions.keyframes;
+		channel->receive(change, [&](const ChannelMessage& message, ParamChange&) {
+			Preset preset;
+			if (Error error = channelPreset(message, preset)) {
+				return error;
+			}
+			return session.effect().presets().apply(preset, options);
+		});
+	}
+	const LoweredParameter* shown = channelOptions.statusKey.empty() ? nullptr : lowered->find(channelOptions.statusKey);
+	if (shown == nullptr || (shown->spec.type != ParameterType::Status && shown->spec.type != ParameterType::String)) {
+		return;
+	}
+	ParameterService& params = session.effect().services().parameters();
+	const std::string text = channel->statusText();
+	Value current;
+	if (params.getCurrent(shown->spec.id, current).ok() && current == Value(text)) {
+		return;
+	}
+	if (Error error = params.setCurrent(shown->spec.id, Value(text))) {
+		systemLog().warning("The channel's status was not written: " + error.describe());
 	}
 }
 
@@ -540,6 +763,10 @@ void ManifestEffect::setup(EffectDescriptor& descriptor)
 	const std::vector<ParameterSpec> all = manifest.flattenedParameters();
 	const bool hasPresets = std::any_of(all.begin(), all.end(), [](const ParameterSpec& spec) { return spec.type == ParameterType::Presets; });
 	core.lowered = std::make_unique<LoweredManifest>(std::move(manifest), core.plugin, hasPresets ? core.paths->userSupportDirectory() : std::filesystem::path());
+	const bool analyzes = std::any_of(all.begin(), all.end(), [](const ParameterSpec& spec) { return spec.type == ParameterType::Analyzer || spec.type == ParameterType::ObjectTracker; });
+	if (analyzes || core.manifest().property("analysis", false)) {
+		core.analysis = std::make_unique<StoredFrames>(std::string(Analysis::kStateKey), core.paths, "analysis");
+	}
 	core.lowered->describe(descriptor);
 	core.addFeatures(descriptor);
 	core.parseRules();
@@ -585,10 +812,9 @@ void ManifestEffect::teardown()
 Error ManifestEffect::sequenceCreated(Instance& instance) const
 {
 	const Core& core = *core_;
-	Identity identity = core.identity;
-	identity.instanceId = instance.id();
-	ServiceContext context{*core.lowered, identity, unnamedHost(), *core.paths, nullptr, nullptr, {}, std::nullopt};
-	Session session(*core.factory, core.licensing, core.strings, std::move(context), Phase::CreateInstance);
+	const Identity identity = core.identityOf(instance.id());
+	ServiceContext context = core.context(identity, unnamedHost(), nullptr);
+	Session session(core, std::move(context), Phase::CreateInstance);
 	session.post(EventId::FinishSetup);
 	session.post(EventId::AddedToDocument);
 	return Error::none();
@@ -597,12 +823,11 @@ Error ManifestEffect::sequenceCreated(Instance& instance) const
 void ManifestEffect::sequenceDestroyed(const Instance& instance) const
 {
 	const Core& core = *core_;
-	Identity identity = core.identity;
-	identity.instanceId = instance.id();
-	ServiceContext context{*core.lowered, identity, unnamedHost(), *core.paths, nullptr, nullptr, {}, std::nullopt};
+	const Identity identity = core.identityOf(instance.id());
+	ServiceContext context = core.context(identity, unnamedHost(), nullptr);
 	// The instance ends whatever the author's code does, and the features still get their turn.
 	try {
-		Session session(*core.factory, core.licensing, core.strings, std::move(context), Phase::Destroy);
+		Session session(core, std::move(context), Phase::Destroy);
 		session.post(EventId::DestroyInstance, true);
 	} catch (const std::exception& failure) {
 		systemLog().error(std::string("The effect failed while an instance ended: ") + failure.what());
@@ -623,16 +848,26 @@ Error ManifestEffect::paramChanged(ParamChange& change) const
 		}
 		name = clip->spec.name;
 	}
-	Identity identity = core.identity;
-	identity.instanceId = change.instance().id();
 	const std::unique_ptr<NativeValues> values = valuesOf(change);
-	ServiceContext context{*core.lowered, identity, change.profile(), *core.paths, values.get(), nullptr, {}, std::nullopt};
-	Session session(*core.factory, core.licensing, core.strings, std::move(context), Phase::InstanceChanged);
-	if (parameter != nullptr) {
-		session.services().recordFontFamily(*parameter);
-	}
+	return core.follow(core.identityOf(change.instance().id()), *values, {{parameter, name}}, [&](Session& session) { core.receive(session, change); });
+}
+
+Error ManifestEffect::Core::follow(const Identity& who, NativeValues& values, const Changes& changes, const std::function<void(Session&)>& after) const
+{
+	Session session(*this, context(who, values.profile(), &values), Phase::InstanceChanged);
 	session.post(EventId::BeginInstanceChanged);
-	const Error failed = session.changed(parameter, name);
+	Error failed;
+	for (const auto& [parameter, name] : changes) {
+		if (parameter != nullptr) {
+			session.services().recordFontFamily(*parameter);
+		}
+		if (!failed) {
+			failed = session.changed(parameter, name);
+		}
+	}
+	if (!failed && after) {
+		after(session);
+	}
 	session.post(EventId::EndInstanceChanged);
 	// What was stored before a failure belongs to values that were written before it.
 	const Error flushed = session.post(EventId::Flush);
@@ -640,11 +875,40 @@ Error ManifestEffect::paramChanged(ParamChange& change) const
 	return failed ? failed : flushed ? flushed : stored;
 }
 
+Error ManifestEffect::Core::gestureEnded(UiParameters& params, const std::set<ParameterId>& changed) const
+{
+	Changes changes;
+	for (const ParameterId id : changed) {
+		if (const LoweredParameter* parameter = lowered->ownerOf(id)) {
+			changes.emplace_back(parameter, parameter->spec.key);
+		}
+	}
+	const std::unique_ptr<NativeValues> values = valuesOf(params);
+	return follow(identityOf(params.editInstance().id()), *values, changes, {});
+}
+
+std::unique_ptr<EffectControl> ManifestEffect::createControl(ParameterId id, UiParameters& params) const
+{
+	const LoweredParameter* parameter = core_->lowered->find(id);
+	return parameter == nullptr ? nullptr : makeRow(params, parameter->spec, [core = core_.get()](UiParameters& at, const std::set<ParameterId>& changed) { return core->gestureEnded(at, changed); });
+}
+
+std::unique_ptr<EffectControl> ManifestEffect::createOverlay(UiParameters& params) const
+{
+	const Core& core = *core_;
+	const OverlayMaker maker = [&](OverlayParameters& values) {
+		const Identity identity = core.identityOf(params.instance().id());
+		const std::unique_ptr<NativeValues> native = valuesOf(params);
+		Session session(core, core.context(identity, params.profile(), native.get()), Phase::UpdateInterface);
+		return session.effect().createOverlay(values);
+	};
+	return makeOverlay(params, *core.lowered, maker, [&core](UiParameters& at, const std::set<ParameterId>& changed) { return core.gestureEnded(at, changed); });
+}
+
 Error ManifestEffect::updateParamsUI(ParamAppearance& params, const Instance& instance) const
 {
 	const Core& core = *core_;
-	Identity identity = core.identity;
-	identity.instanceId = instance.id();
+	const Identity identity = core.identityOf(instance.id());
 	const std::unique_ptr<NativeValues> values = valuesOf(params);
 	EventBus bus;
 	AdobeServices services({*core.lowered, identity, params.profile(), *core.paths, values.get(), nullptr, {}, std::nullopt}, bus);
@@ -668,6 +932,8 @@ private:
 		bool hasRegions{false};
 	};
 	void buildSnapshot();
+	void followTrackers(RenderSnapshotBuilder& builder, Time now);
+	void addScene(RenderSnapshotBuilder& builder, Time now);
 	bool passThrough();
 	RectD outputRegion();
 	std::map<std::string, std::vector<FrameRange>> frames();
@@ -749,6 +1015,11 @@ void Planner::buildSnapshot()
 		}
 		builder.set(spec.id, std::move(value));
 	}
+	plan_.analysis = effect().analysis();
+	followTrackers(builder, now);
+	if (lowered_.manifest().property("scene", false)) {
+		addScene(builder, now);
+	}
 	throwIf(effect().onBuildSnapshot(builder, info));
 	SnapshotEvent event(builder);
 	throwIf(effect().bus().post(event));
@@ -761,6 +1032,49 @@ void Planner::buildSnapshot()
 			}
 		});
 	}
+}
+
+void Planner::followTrackers(RenderSnapshotBuilder& builder, Time now)
+{
+	ParameterService& params = session_.services().parameters();
+	const auto current = [&params](ParameterId id) {
+		Value value;
+		throwIf(params.getCurrent(id, value));
+		return value;
+	};
+	const RectD layer{0, 0, info_.layerWidth / info_.downsample.x, info_.layerHeight / info_.downsample.y};
+	for (const LoweredParameter& parameter : lowered_.parameters()) {
+		if (parameter.spec.type != ParameterType::ObjectTracker) {
+			continue;
+		}
+		const Value text = current(parameter.spec.id);
+		ObjectTrackerData data;
+		if (!text.is<std::string>() || !ObjectTrackerData::fromText(text.as<std::string>(), data).ok()) {
+			continue;
+		}
+		const auto linked = [this](ParameterId id) { return lowered_.find(id) != nullptr; };
+		followTracker(parameter.spec.id, data, static_cast<long>(std::floor(now + 1e-9)), layer, plan_.analysis.get(), [&](ParameterId id) { return linked(id) ? current(id) : Value(); }, [&](ParameterId id, Value value) {
+			if (linked(id)) {
+				builder.set(id, std::move(value));
+			}
+		});
+	}
+}
+
+void Planner::addScene(RenderSnapshotBuilder& builder, Time now)
+{
+	ParameterService& params = session_.services().parameters();
+	SceneSnapshot scene;
+	throwIf(captureScene(params, now, info_.frameRate.value(), scene));
+	Value follows(false);
+	const ParameterId toggle = params.idForKey(kSceneCompositionKey);
+	if (toggle != kParameterIdNone) {
+		throwIf(params.getCurrent(toggle, follows));
+	}
+	if (follows.toBool(false)) {
+		useComposition(pre_, scene);
+	}
+	builder.setExtra(std::string(kSceneSnapshotKey), scene.encode());
 }
 
 RegionArgs Planner::args(const RectD& wanted)
@@ -838,12 +1152,14 @@ void Planner::run()
 		const PixelRect result = pre_.requested().intersect(largest);
 		pre_.setResult(result, largest);
 		if (!result.empty()) {
+			const bool tiles = lowered_.manifest().capabilities.supportsTiles;
 			const RectD wanted = regionOf(result, info_.downsample, info_.layerHeight);
 			const auto areas = regions(wanted);
 			const auto times = frames();
 			for (const LoweredClip& each : lowered_.clips()) {
 				const auto area = areas.find(each.spec.name);
-				const PixelRect pixels = pixelsOf(area == areas.end() ? wanted : area->second, info_.downsample, info_.layerHeight);
+				const RectD standard = tiles ? wanted : clipRegion(each.spec.name).value_or(wanted);
+				const PixelRect pixels = pixelsOf(area == areas.end() ? standard : area->second, info_.downsample, info_.layerHeight);
 				const auto named = times.find(each.spec.name);
 				if (named == times.end()) {
 					addInput(each, plan_.snapshot.info().time, pixels);
@@ -869,7 +1185,8 @@ Error ManifestEffect::preRender(PreRender& pre) const
 {
 	const Core& core = *core_;
 	const std::unique_ptr<NativeValues> values = valuesOf(pre);
-	Session session(*core.factory, core.licensing, core.strings, core.context(pre.profile(), values.get()), Phase::BuildSnapshot);
+	const Identity identity = core.identityOf(pre.snapshot().instanceId());
+	Session session(core, core.context(identity, pre.profile(), values.get()), Phase::BuildSnapshot);
 	Planner(pre, session, *core.lowered).run();
 	return Error::none();
 }
@@ -888,11 +1205,13 @@ Error ManifestEffect::render(const aegrip::RenderFrame& frame) const
 	}
 
 	const RenderSnapshot snapshot = RenderSnapshotBuilder(plan.snapshot).setLicense(Licensing::statusOf(frame.snapshot())).build();
-	ServiceContext services = core.context(frame.profile(), nullptr);
+	const Identity identity = core.identityOf(frame.snapshot().instanceId());
+	ServiceContext services = core.context(identity, frame.profile(), nullptr);
 	services.threading = &frame.threading();
 	services.aborted = pass.abort;
 	services.moment = Moment{info.time, info.frameRate, info.duration, {{static_cast<double>(info.layerWidth), static_cast<double>(info.layerHeight)}, info.downsample}, info.pixelAspect};
-	Session session(*core.factory, core.licensing, core.strings, std::move(services), Phase::Render);
+	Session session(core, std::move(services), Phase::Render);
+	session.setAnalysis(plan.analysis);
 	RenderContext context(snapshot, frame, session.services());
 	context.renderWindow = window;
 	for (const RenderPlan::Input& input : plan.inputs) {

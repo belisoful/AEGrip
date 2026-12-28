@@ -186,6 +186,8 @@ struct ClipSpec {
 /*! What the effect can do, which the adapter declares to the host. The GPU flags are the paths
     the effect's kernels resolve on; the engine computes them in phase 3. */
 struct Capabilities {
+	/*! Whether a render needs only the part of its clips that the host asks for. Without tiles a render
+	    gets whole clips, and still writes the part the host asks for. */
 	bool supportsTiles{true};
 	bool supportsMultiResolution{true};
 	bool temporalClipAccess{false};

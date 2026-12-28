@@ -1,0 +1,13 @@
+diff --git a/include/aegrip/gpu/KernelScene.hpp b/include/aegrip/gpu/KernelScene.hpp
+--- a/include/aegrip/gpu/KernelScene.hpp
++++ b/include/aegrip/gpu/KernelScene.hpp
+@@ -29,6 +29,9 @@ inline constexpr int kSceneSpriteRows = 4096;
+ /*! One frame for the kernel renderer, with images in any form the kernel engine binds.
+     Introduced in AEGrip 0.1.0. */
+ struct KernelSceneRequest {
++	/*! Whether the GPU frames start at the bottom row. Clear for frames that start at the top row.
++	    Introduced in AEGrip 0.1.0. */
++	bool rowsAscend{true};
+ 	SceneSnapshot scene;
+ 	/*! The source layer. A disconnected image draws no layer. */
+ 	KernelImage source;

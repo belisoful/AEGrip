@@ -3,12 +3,14 @@
 #include <aegrip/adapters/ofxgrip/Registration.hpp>
 
 #include "Call.hpp"
+#include "Controls.hpp"
 #include "InstanceActions.hpp"
 #include "Lowering.hpp"
 #include "Objects.hpp"
 #include "Overlay.hpp"
 #include "Planner.hpp"
 
+#include <aegrip/ae/features/CompositionScene.hpp>
 #include <aegrip/ae/features/Licensing.hpp>
 #include <aegrip/ae/host/SystemServices.hpp>
 #include <aegrip/gpu/AlphaConversion.hpp>
@@ -207,6 +209,11 @@ void ImageEffectPlugin::sequenceDestroyed(const Instance& instance) const
 	core_->objects.ended(instance.id());
 }
 
+void ImageEffectPlugin::sequenceRenamed(const std::string& from, const Instance& instance) const
+{
+	core_->objects.renamed(from, instance.id());
+}
+
 Error ImageEffectPlugin::paramChanged(ParamChange& change) const
 {
 	Core& core = *core_;
@@ -243,6 +250,22 @@ std::unique_ptr<EffectControl> ImageEffectPlugin::createOverlay(UiParameters& pa
 	return makeOverlay(params, [core = core_.get()](const std::string& id) { return core->object(id); });
 }
 
+std::unique_ptr<EffectControl> ImageEffectPlugin::createControl(ParameterId parameter, UiParameters& params) const
+{
+	const LoweredParam* param = core_->lowered->ownerOf(parameter);
+	return param == nullptr ? nullptr : makeRow(params, *param, [core = core_.get()](UiParameters& at, const LoweredParam& edited) {
+		const std::unique_ptr<NativeValues> values = adapters::valuesOf(at);
+		Call call(at.profile());
+		call.values = values.get();
+		const CallScope scope(call);
+		const std::shared_ptr<ImageEffect> object = core->object(at.editInstance().id());
+		InstanceChangedArgs args;
+		args.name = edited.declared->name;
+		args.time = object->host().time().currentTime();
+		return InstanceActions::changed(*object, args);
+	});
+}
+
 Error ImageEffectPlugin::preRender(PreRender& pre) const
 {
 	Core& core = *core_;
@@ -252,6 +275,7 @@ Error ImageEffectPlugin::preRender(PreRender& pre) const
 	const CallScope scope(call);
 	Planner planner(pre, core.object(pre.snapshot().instanceId()), *core.lowered);
 	call.clipRegion = [&planner](std::string_view clip, Time time) { return planner.clipRegion(clip, time); };
+	call.useComposition = [&pre](SceneSnapshot& scene) { useComposition(pre, scene); };
 	planner.run();
 	return Error::none();
 }

@@ -5,6 +5,8 @@
 #include "Call.hpp"
 #include "Lowering.hpp"
 
+#include <aegrip/core/Curve.hpp>
+
 #include <algorithm>
 #include <utility>
 
@@ -17,24 +19,27 @@ Error unsupported(const char* what)
 	return Error::make(ErrorCode::Unsupported, std::string("Adobe's hosts do not let an effect change ") + what);
 }
 
-/*! A curve as straight lines between its points. One without points gives the position back. */
-double curveAt(std::vector<Point2D> points, double position)
+/*! The values of a curve at even steps from `low` to `high`, on the spline the curve's editor draws. One
+    without points gives the positions back. */
+std::vector<double> curveSteps(const std::vector<Point2D>& points, double low, double high, int count)
 {
-	if (points.empty()) {
-		return position;
-	}
-	std::sort(points.begin(), points.end(), [](const Point2D& a, const Point2D& b) { return a.x < b.x; });
-	if (position <= points.front().x) {
-		return points.front().y;
-	}
-	for (std::size_t i = 1; i < points.size(); ++i) {
-		if (position <= points[i].x) {
-			const double span = points[i].x - points[i - 1].x;
-			const double t = span > 0 ? (position - points[i - 1].x) / span : 1;
-			return points[i - 1].y * (1 - t) + points[i].y * t;
+	const auto positionAt = [&](int i) { return count < 2 ? low : low + (high - low) * i / (count - 1); };
+	std::vector<double> out(static_cast<std::size_t>(count));
+	if (points.size() < 2) {
+		for (int i = 0; i < count; ++i) {
+			out[static_cast<std::size_t>(i)] = points.empty() ? positionAt(i) : points.front().y;
 		}
+		return out;
 	}
-	return points.back().y;
+	const double span = high > low ? high - low : 1;
+	std::vector<CurvePoint> placed;
+	for (const Point2D& point : points) {
+		placed.push_back({static_cast<float>((point.x - low) / span), static_cast<float>(point.y)});
+	}
+	std::vector<float> values(out.size());
+	buildCurveLut(placed, values);
+	std::copy(values.begin(), values.end(), out.begin());
+	return out;
 }
 
 Error noCurve(const ParametricParam& param, int curve)
@@ -300,7 +305,7 @@ Error ParamSet::curveValue(const ParametricParam& param, int curve, Time time, d
 {
 	std::vector<Point2D> points;
 	Error error = curvePoints(param, curve, time, points);
-	out = curveAt(std::move(points), position);
+	out = curveSteps(points, position, position, 1).front();
 	return error;
 }
 
@@ -533,10 +538,7 @@ void ParamSet::readInto(RenderSnapshotBuilder& builder, Time time) const
 		const int count = std::max(2, d.curveSamples);
 		std::vector<std::vector<double>> samples;
 		for (const std::vector<Point2D>& curve : points) {
-			std::vector<double>& row = samples.emplace_back();
-			for (int i = 0; i < count; ++i) {
-				row.push_back(curveAt(curve, d.curveRange.x + (d.curveRange.y - d.curveRange.x) * i / (count - 1)));
-			}
+			samples.push_back(curveSteps(curve, d.curveRange.x, d.curveRange.y, count));
 		}
 		builder.setExtra(curveSamplesKey(d.name), encodeCurveSamples(d.curveRange, samples));
 	}

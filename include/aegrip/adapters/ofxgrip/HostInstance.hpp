@@ -23,6 +23,7 @@
 
 #include <aegrip/adapters/ofxgrip/EffectLock.hpp>
 #include <aegrip/adapters/ofxgrip/RenderSnapshot.hpp>
+#include <aegrip/ae/features/Analysis.hpp>
 #include <aegrip/ae/host/HostProfile.hpp>
 #include <aegrip/core/Image.hpp>
 #include <aegrip/core/Services.hpp>
@@ -75,6 +76,8 @@ public:
 
 	/*! Whether a parameter can be written now. */
 	bool canWrite() const noexcept;
+	/*! The frames of the source clip, for the `Analysis` component. Valid in a change of a parameter. */
+	Result<AnalysisInput> analysisInput();
 	/*! What a snapshot says about a frame, with the timing of the clips named. */
 	RenderInfo renderInfo(const RenderMoment& moment, EffectKind context, const std::vector<std::string>& inputs);
 
@@ -90,9 +93,9 @@ private:
 	Error setPersistentMessage(MessageKind kind, std::string_view id, std::string_view text) override { return message(kind, id, text); }
 	Error clearPersistentMessage() override { return Error::none(); }
 	bool abortRequested() override;
-	Error progressStart(std::string_view) override { return Error::none(); }
-	Error progressUpdate(double) override { return Error::none(); }
-	Error progressEnd() override { return Error::none(); }
+	Error progressStart(std::string_view label) override;
+	Error progressUpdate(double fraction) override;
+	Error progressEnd() override;
 	// ThreadingService, on the command's own thread
 	unsigned cpuCount() override { return 1; }
 	Error parallelFor(unsigned count, const std::function<void(unsigned index, unsigned count)>& work) override;

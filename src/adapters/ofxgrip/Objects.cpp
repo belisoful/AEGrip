@@ -61,6 +61,22 @@ void Objects::ended(const std::string& id)
 	entries_.erase(found);
 }
 
+void Objects::renamed(const std::string& from, const std::string& to)
+{
+	const std::lock_guard<std::mutex> lock(mutex_);
+	const auto found = entries_.find(from);
+	if (found == entries_.end() || --found->second.copies > 0) {
+		Entry& entry = entries_[to];
+		++entry.copies;
+		entry.used = ++clock_;
+		return;
+	}
+	Entry entry = std::move(found->second);
+	entries_.erase(found);
+	entry.copies = 1;
+	entries_.insert_or_assign(to, std::move(entry));
+}
+
 void Objects::clear()
 {
 	std::map<std::string, Entry> leaving;

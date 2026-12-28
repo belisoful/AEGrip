@@ -99,16 +99,15 @@ bool reordersChannels(const KernelDispatch& dispatch, bool& unsupported)
 	return any;
 }
 
-/*! A view that holds the rows in the opposite order. */
-ImageView mirrored(const ImageView& image) noexcept
+}  // namespace
+
+ImageView mirroredRows(const ImageView& image) noexcept
 {
 	ImageView out = image;
 	out.data = image.pixel(image.desc.bounds.x1, image.desc.bounds.y2 - 1);
 	out.rowBytes = -image.rowBytes;
 	return out;
 }
-
-}  // namespace
 
 Error KernelEngine::run(const KernelDispatch& dispatch)
 {
@@ -141,7 +140,7 @@ Error KernelEngine::run(const KernelDispatch& dispatch)
 			continue;
 		}
 		KernelImage device;
-		if (Error e = target->uploadImage(dispatch.destination, dispatch.rowsAscend ? image.cpu : mirrored(image.cpu), device)) {
+		if (Error e = target->uploadImage(dispatch.destination, dispatch.rowsAscend ? image.cpu : mirroredRows(image.cpu), device)) {
 			return e.with("parameter", std::to_string(id));
 		}
 		device.colorManaged = image.colorManaged;

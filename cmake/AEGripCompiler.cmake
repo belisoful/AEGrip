@@ -41,6 +41,10 @@ if(AEGRIP_SANITIZER)
     string(REPLACE ";" "," _aegrip_sanitizers "${AEGRIP_SANITIZER}")
     target_compile_options(aegrip_options INTERFACE -fsanitize=${_aegrip_sanitizers} -fno-omit-frame-pointer)
     target_link_options(aegrip_options INTERFACE -fsanitize=${_aegrip_sanitizers})
+    # Without this, a program prints the undefined behavior it finds and its test still passes.
+    if("undefined" IN_LIST AEGRIP_SANITIZER)
+      target_compile_options(aegrip_options INTERFACE -fno-sanitize-recover=undefined)
+    endif()
   endif()
 endif()
 

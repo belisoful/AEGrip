@@ -18,6 +18,9 @@ add_executable(aegrip_core_tests
   core/ChannelOrderTests.cpp
   core/CodecTests.cpp
   core/ColorGamutTests.cpp
+  core/CompressedImageTests.cpp
+  core/CurveEditorTests.cpp
+  core/CurveSetEditorTests.cpp
   core/CurveTests.cpp
   core/CustomInterpolationTests.cpp
   core/DigestTests.cpp
@@ -26,12 +29,24 @@ add_executable(aegrip_core_tests
   core/FlatTypeTests.cpp
   core/FolderWatcherTests.cpp
   core/FontCatalogTests.cpp
+  core/FrameDataTests.cpp
   core/FxFactoryLicensingTests.cpp
+  core/GradientEditorTests.cpp
   core/GradientTests.cpp
+  core/HistogramEditorTests.cpp
   core/HistogramTests.cpp
+  core/ImageCompressionTests.cpp
   core/ImageTests.cpp
+  core/InferenceDiskCacheTests.cpp
+  core/InferenceTests.cpp
   core/JsonValueTests.cpp
   core/KernelTests.cpp
+  core/LiveImageTests.cpp
+  core/MacClassNamesTests.cpp
+  core/MediaViewTests.cpp
+  core/NativeWindowTests.cpp
+  core/ObjectTrackerDataTests.cpp
+  core/ObjectTrackerTests.cpp
   core/OverlayPathTests.cpp
   core/OverlayPointTests.cpp
   core/OverlayTests.cpp
@@ -44,23 +59,69 @@ add_executable(aegrip_core_tests
   core/StoreKitLicensingTests.cpp
   core/StoreKitTransactionTests.cpp
   core/StringTableTests.cpp
+  core/TextImageTests.cpp
   core/TimecodeTests.cpp
+  core/TrackerOptionsEditorTests.cpp
   core/Transform2DTests.cpp
   core/TypesTests.cpp
+  core/UrlWhitelistTests.cpp
   core/UuidTests.cpp
   core/ValueDictionaryTests.cpp
   core/ValueTests.cpp
   core/WatermarkTests.cpp)
 target_link_libraries(aegrip_core_tests PRIVATE AEGrip::stores AEGrip::tools aegrip_test_main nlohmann_json::nlohmann_json)
+if(APPLE)
+  # The framework's view classes under their own names: a test program is no bundle and has no prefix.
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/classes/AEGripClassNames.h" CONTENT "")
+  get_property(_class_sources GLOBAL PROPERTY AEGRIP_MAC_CLASS_SOURCES)
+  set(_mac_tests core/ContentViewTests.mm core/MediaViewMacTests.mm core/PanelWindowTests.mm)
+  target_sources(aegrip_core_tests PRIVATE ${_mac_tests} ${_class_sources})
+  target_include_directories(aegrip_core_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/classes")
+  set_source_files_properties(${_mac_tests} ${_class_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(aegrip_core_tests PRIVATE "-framework AVFoundation" "-framework AVKit" "-framework WebKit")
+endif()
 target_include_directories(aegrip_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(aegrip_core_tests PRIVATE AEGRIP_KERNEL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/kernels")
 gtest_discover_tests(aegrip_core_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
+
+# Scenes, particles, and simulations.
+add_executable(aegrip_space_tests
+  core/FmmExpansionTests.cpp
+  core/FmmKernelsTests.cpp
+  core/FmmTests.cpp
+  core/FmmTreeTests.cpp
+  core/InteractionFieldTests.cpp
+  core/ParticleEmitterTests.cpp
+  core/ParticleSystemTests.cpp
+  core/SceneEngineTests.cpp
+  core/SceneKitEngineTests.cpp
+  core/SceneTests.cpp
+  core/SimulationStoreTests.cpp
+  core/SpaceMotionTests.cpp)
+target_link_libraries(aegrip_space_tests PRIVATE AEGrip::tools aegrip_test_main)
+target_include_directories(aegrip_space_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+if(APPLE)
+  target_sources(aegrip_space_tests PRIVATE core/SceneKitInteractionTests.mm core/SceneKitPhysicsTests.mm)
+  set_source_files_properties(core/SceneKitInteractionTests.mm core/SceneKitPhysicsTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
+gtest_discover_tests(aegrip_space_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
+
+# The InferKit backend against a stand-in library that exports InferKit's C interface.
+add_library(aegrip_fake_inferkit MODULE fixtures/inferkit/FakeInferKit.cpp)
+target_link_libraries(aegrip_fake_inferkit PRIVATE nlohmann_json::nlohmann_json)
+set_target_properties(aegrip_fake_inferkit PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+add_executable(aegrip_inference_tests inference/InferKitBackendTests.cpp)
+target_link_libraries(aegrip_inference_tests PRIVATE AEGrip::inference aegrip_test_main)
+target_compile_definitions(aegrip_inference_tests PRIVATE AEGRIP_FAKE_INFERKIT="$<TARGET_FILE:aegrip_fake_inferkit>")
+add_dependencies(aegrip_inference_tests aegrip_fake_inferkit)
+gtest_discover_tests(aegrip_inference_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 
 # FxGrip's model without a host: the parts of the adapter that come from OfxGrip.
 add_executable(aegrip_fxgrip_tests
   core/EventsTests.cpp
   core/ExtensionTests.cpp
   core/FlagsTests.cpp
+  core/InstanceChannelTests.cpp
   core/ManifestJsonTests.cpp
   core/ManifestTests.cpp
   core/MetaManagerTests.cpp
@@ -75,14 +136,16 @@ gtest_discover_tests(aegrip_fxgrip_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEO
 
 add_executable(aegrip_kernel_tests
   gpu/AlphaConversionTests.cpp
+  gpu/FrameExtrasTests.cpp
   gpu/KernelColorTests.cpp
   gpu/KernelEngineTests.cpp
   gpu/KernelFormatTests.cpp
+  gpu/KernelSceneTests.cpp
   gpu/PixelStageTests.cpp
   gpu/ResampleStageTests.cpp)
 target_link_libraries(aegrip_kernel_tests PRIVATE AEGrip::kernels aegrip_test_main)
 if(APPLE)
-  target_sources(aegrip_kernel_tests PRIVATE gpu/MetalBackendTests.cpp)
+  target_sources(aegrip_kernel_tests PRIVATE gpu/MetalBackendTests.cpp gpu/MetalLiveImageTests.cpp)
   target_link_libraries(aegrip_kernel_tests PRIVATE AEGrip::gpu_metal)
 endif()
 target_compile_definitions(aegrip_kernel_tests PRIVATE AEGRIP_KERNEL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/kernels")
@@ -98,7 +161,8 @@ add_executable(aegrip_ae_tests
   ae/ParamEditTests.cpp
   ae/PixelRectTests.cpp
   ae/PreRenderTests.cpp
-  ae/RenderFrameTests.cpp)
+  ae/RenderFrameTests.cpp
+  ae/RowControlTests.cpp)
 target_link_libraries(aegrip_ae_tests PRIVATE AEGrip::ae aegrip_test_main)
 aegrip_add_kernels(TARGET aegrip_ae_tests KERNELS fixtures/kernels/GripInspect.slang)
 if(APPLE)
@@ -107,7 +171,11 @@ endif()
 gtest_discover_tests(aegrip_ae_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 
 add_executable(aegrip_features_tests
+  features/AnalysisTests.cpp
   features/FeatureTests.cpp
+  features/InferenceTests.cpp
+  features/InstanceFeatureTests.cpp
+  features/SpaceTests.cpp
   features/SystemServicesTests.cpp)
 target_link_libraries(aegrip_features_tests PRIVATE AEGrip::features aegrip_test_main)
 gtest_discover_tests(aegrip_features_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
@@ -132,12 +200,18 @@ if(TARGET Soften)
     bridge/PremiereTests.cpp
     bridge/SoftenTests.cpp
     bridge/SpotlightTests.cpp
+    bridge/CompositionTests.cpp
+    bridge/InferenceEffectTests.cpp
+    bridge/InstanceDataTests.cpp
+    bridge/FxGripAnalysisTests.cpp
     bridge/FxGripEffectTests.cpp
     bridge/FxGripKernelTests.cpp
+    bridge/FxGripPanelTests.cpp
     bridge/OfxGripComponentTests.cpp
     bridge/OfxGripEffectTests.cpp
     bridge/OfxGripPanelTests.cpp
     bridge/OfxGripParamSetTests.cpp
+    bridge/SpaceEffectTests.cpp
     bridge/VignetteTests.cpp)
   target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge AEGrip::fxgrip AEGrip::ofxgrip AEGrip::features aegrip_minihost aegrip_test_main)
   aegrip_add_kernels(TARGET aegrip_bridge_tests KERNELS fixtures/kernels/GripInspect.slang fixtures/kernels/GripTrail.slang)

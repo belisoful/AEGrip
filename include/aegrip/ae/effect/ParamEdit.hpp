@@ -10,6 +10,7 @@
 #pragma once
 
 #include <aegrip/ae/effect/HostTime.hpp>
+#include <aegrip/ae/effect/InputFrames.hpp>
 #include <aegrip/ae/effect/Instance.hpp>
 #include <aegrip/ae/effect/Parameters.hpp>
 #include <aegrip/ae/host/HostProfile.hpp>
@@ -49,6 +50,10 @@ public:
 	virtual double pixelAspect() const { return 1; }
 	/*! Shows a text to the user after the command. A later text replaces it. */
 	virtual void showMessage(std::string text) = 0;
+	/*! Lends a frame of the effect's input at a layer time. */
+	virtual Error readInput(HostTime time, const InputUse& use);
+	/*! Never null. */
+	virtual std::unique_ptr<ProgressDialog> startProgress(const std::string& title);
 };
 
 /*! Reads the parameters' current values. */
@@ -141,6 +146,17 @@ public:
 		return handle.id == changed_;
 	}
 	Instance& instance() noexcept { return instance_; }
+
+	/*! Lends a frame of the effect's input at a layer time: the layer in full size with the effects before
+	    this one. It takes as long as a render, so read frames only for a click that asks for them. Q-AE-014
+	    says why the size is stated.
+
+		@return The error of `use`, `Cancelled` when the user stopped the render, or an error where the host
+		has no such function, as in Premiere Pro. */
+	Error readInput(HostTime time, const InputUse& use) { return host_.readInput(time, use); }
+	/*! A progress window for a long analysis. After Effects shows one at a time, and only once the work
+	    takes a while. Where the host has none, the object shows nothing and never cancels. */
+	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) { return host_.startProgress(title); }
 
 private:
 	ParameterId changed_;

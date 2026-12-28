@@ -14,7 +14,8 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Capability::Coun
 	"SixteenBitWorlds", "PixelFormatSuite", "GpuFilter",
 	"ParameterWrites", "OutputLargerThanLayer", "Point3DParameter",
 	"ButtonParameter", "CustomUI", "CustomUIOnStandardParameters",
-	"ParameterEnabledState", "UserInterface", "SharedEffectData",
+	"ParameterEnabledState", "UserInterface", "CompositionScene",
+	"SharedEffectData",
 };
 
 /*! The identifier's four characters, with a dot for one that does not print. */
@@ -50,7 +51,7 @@ HostProfile HostProfile::forHost(std::uint32_t applicationId, ApiVersion api)
 		profile.app_ = HostApp::AfterEffects;
 		offer({Capability::SmartRender, Capability::Aegp, Capability::SixteenBitWorlds, Capability::ParameterWrites, Capability::OutputLargerThanLayer,
 		       Capability::Point3DParameter, Capability::ButtonParameter, Capability::CustomUI, Capability::CustomUIOnStandardParameters, Capability::ParameterEnabledState,
-		       Capability::UserInterface});
+		       Capability::UserInterface, Capability::CompositionScene});
 		profile.setCapability(Capability::MultiFrameRendering, api >= kOldestAfterEffectsApi);
 	} else if (applicationId == kPremiereProId) {
 		// What Premiere Pro lacks here follows its reported quirks, so a refusal is the safe answer

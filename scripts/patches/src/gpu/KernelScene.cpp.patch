@@ -1,0 +1,11 @@
+diff --git a/src/gpu/KernelScene.cpp b/src/gpu/KernelScene.cpp
+--- a/src/gpu/KernelScene.cpp
++++ b/src/gpu/KernelScene.cpp
+@@ -152,6 +152,7 @@ Error renderSceneKernel(const KernelSceneRequest& request)
+ 	dispatch.cacheKey = kSceneKernelName;
+ 	dispatch.uniforms = packKernelUniforms(build->layout, build->plan, values, 1.0);
+ 	dispatch.constants = packKernelConstants(build->plan, values, 1.0);
++	dispatch.rowsAscend = request.rowsAscend;
+ 	dispatch.window = request.window.empty() ? destination.bounds : request.window;
+ 	dispatch.destination = request.destination;
+ 	dispatch.accelerator = request.accelerator;

@@ -86,6 +86,8 @@ EffectFlags deriveFlags(const EffectDescriptor& descriptor, const EffectFacts& f
 	flags.set(EffectFlag::CollapsedTopics, facts.hasCollapsedTopic);
 	flags.set(EffectFlag::ExternalDependencies, descriptor.externalDependencies);
 	flags.set(EffectFlag::DynamicFlags, descriptor.dynamicFlags);
+	flags.set(EffectFlag::CompositionCamera, descriptor.readsCamera);
+	flags.set(EffectFlag::CompositionLights, descriptor.readsLights);
 	// Names, labels, and the text of an arbitrary value are UTF-8 throughout AEGrip.
 	flags.set(EffectFlag::Utf8Text);
 	// After Effects gives a GPU frame in 32-bit float only.

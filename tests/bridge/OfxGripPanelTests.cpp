@@ -5,6 +5,9 @@
 
 #include "../minihost/Panels.hpp"
 
+#include <aegrip/core/CurveSetEditor.hpp>
+#include <aegrip/core/Dialogs.hpp>
+
 using namespace ofxmodel;
 using minihost::Drawing;
 using minihost::Panel;
@@ -47,6 +50,13 @@ protected:
 
 	std::unique_ptr<AppliedEffect> applied;
 	std::unique_ptr<Panel> panel;
+};
+
+/*! Answers every text dialog. */
+class Answering final : public aegrip::Dialogs {
+public:
+	std::optional<std::string> text(const aegrip::TextPrompt&) override { return "Answer"; }
+	std::optional<std::size_t> menu(const std::vector<aegrip::ViewMenuItem>&) override { return std::nullopt; }
 };
 
 }  // namespace
@@ -127,4 +137,83 @@ TEST_F(OfxGripPanel, AnEffectWithoutAnOverlayDrawsNothing)
 	open();
 	EXPECT_TRUE(panel->draw().empty());
 	EXPECT_FALSE(panel->click({20, 15}).drags);
+}
+
+// ---- the rows of the Effect Controls panel ----------------------------------------------------------------------
+
+class OfxGripRows : public OfxGripPanel {
+protected:
+	void SetUp() override
+	{
+		OfxGripPanel::SetUp();
+		aegrip::setDialogs(std::make_shared<Answering>());
+		script.context = [this](ContextDescriptor& context) {
+			title = context.params().addString("title").id(5).label("Title").defaultValue("Hello");
+			shape = context.params().addParametric("shape").id(6).label("Shape").curves(2).curveLabels({"Red", "Green"}).range(0, 2);
+			status = context.params().addString("status").id(7).label("Status").defaultValue("Idle").mode(StringMode::Label);
+		};
+		script.changed = [this](ImageEffect& effect, const InstanceChangedArgs& change) {
+			changed.push_back(change.name);
+			return change.name == "title" ? effect.params().set(status, "Named") : Error::none();
+		};
+		ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+		applied = std::make_unique<AppliedEffect>(*plugin, layer());
+		View view;
+		view.window = PF_Window_EFFECT;
+		panel = std::make_unique<Panel>(*applied, view);
+	}
+	void TearDown() override
+	{
+		aegrip::setDialogs(nullptr);
+		OfxGripPanel::TearDown();
+	}
+	std::vector<std::u16string> texts(A_long id)
+	{
+		std::vector<std::u16string> out;
+		for (const Drawing& each : panel->draw(index(id))) {
+			if (each.op == "text") {
+				out.push_back(each.text);
+			}
+		}
+		return out;
+	}
+	StringParam title;
+	StringParam status;
+	ParametricParam shape;
+	std::vector<std::string> changed;
+};
+
+TEST_F(OfxGripRows, ATextIsEditedInItsRowAndACaptionShowsWhatACommandWrote)
+{
+	const int row = index(5);
+	const minihost::Place corner = panel->row(row);
+	EXPECT_EQ(texts(5), std::vector<std::u16string>{u"Hello"});
+	EXPECT_EQ(texts(7), std::vector<std::u16string>{u"Idle"});
+	panel->click({corner.x + 5, corner.y + 5}, 1, PF_Mod_NONE, row);
+	panel->drag({corner.x + 5, corner.y + 5}, true);
+	EXPECT_EQ(changed, std::vector<std::string>{"title"});
+	EXPECT_EQ(texts(5), std::vector<std::u16string>{u"Answer"});
+	EXPECT_EQ(texts(7), std::vector<std::u16string>{u"Named"});
+	ASSERT_EQ(applied->render().error, PF_Err_NONE);
+	EXPECT_EQ(title.in(seen.back()), "Answer");
+}
+
+TEST_F(OfxGripRows, ACurveIsEditedInItsRow)
+{
+	const int row = index(6);
+	const PF_ParamDef& declared = plugin->params.at(static_cast<std::size_t>(row));
+	const aegrip::WindowSize size{static_cast<double>(declared.ui_width), static_cast<double>(declared.ui_height)};
+	aegrip::CurveSetEditor twin(std::vector<aegrip::CurveChannel>{{"1", "Red"}, {"2", "Green"}});
+	twin.setSize(size);
+	const RectD strip = twin.stripBounds(1);
+	const minihost::Place corner = panel->row(row);
+	const auto at = [&](double x, double y) { return minihost::Place{corner.x + strip.x1 + strip.width() * x, corner.y + size.height - (strip.y1 + strip.height() * y)}; };
+	EXPECT_TRUE(panel->click(at(0.5, 0.5), 1, PF_Mod_NONE, row).drags);
+	panel->drag(at(0.5, 0.8));
+	EXPECT_TRUE(changed.empty()) << "the gesture goes on";
+	panel->drag(at(0.5, 0.8), true);
+	EXPECT_EQ(changed, std::vector<std::string>{"shape"});
+	ASSERT_EQ(applied->render().error, PF_Err_NONE);
+	EXPECT_GT(shape.in(seen.back(), 1, 1.0), 0.65) << "the middle of a range from 0 to 2";
+	EXPECT_NEAR(shape.in(seen.back(), 0, 1.0), 0.5, 0.02) << "the other curve stays";
 }

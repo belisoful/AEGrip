@@ -85,6 +85,9 @@ public:
 	TimeService& time() override { return *this; }
 	PathService& paths() override { return context_.paths; }
 
+	/*! The input of an analysis. Valid in a user's click. */
+	Result<AnalysisInput> analysisInput();
+
 	/*! Gives the family text of a font menu the name the user picked. */
 	void recordFontFamily(const LoweredParameter& parameter);
 	/*! Shows every flag and label as it is now. A rule wins over a flag. */
@@ -123,10 +126,10 @@ private:
 	Error message(MessageKind kind, std::string_view id, std::string_view text) override;
 	Error setPersistentMessage(MessageKind kind, std::string_view id, std::string_view text) override { return message(kind, id, text); }
 	Error clearPersistentMessage() override { return Error::none(); }
-	bool abortRequested() override { return context_.aborted && context_.aborted(); }
-	Error progressStart(std::string_view) override { return Error::none(); }
-	Error progressUpdate(double) override { return Error::none(); }
-	Error progressEnd() override { return Error::none(); }
+	bool abortRequested() override { return cancelled_ || (context_.aborted && context_.aborted()); }
+	Error progressStart(std::string_view label) override;
+	Error progressUpdate(double fraction) override;
+	Error progressEnd() override;
 	// ThreadingService, on the command's own thread
 	unsigned cpuCount() override { return 1; }
 	Error parallelFor(unsigned count, const std::function<void(unsigned index, unsigned count)>& work) override;
@@ -153,6 +156,8 @@ private:
 	std::optional<InstanceState> state_;
 	std::optional<AppearanceChanges> appearance_;
 	bool dirty_{false};
+	std::unique_ptr<ProgressDialog> progress_;
+	bool cancelled_{false};
 };
 
 AEGRIP_FXGRIP_NAMESPACE_END

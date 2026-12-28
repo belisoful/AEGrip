@@ -125,8 +125,12 @@ Instance& UiParameters::editInstance()
 	static_cast<void>(instance());
 	Instance& out = access_.instance();
 	// The first change makes a duplicated effect its own.
+	const std::string former = out.id();
 	out.takeOwnId();
 	instanceEdited_ = true;
+	if (access_.renamed && out.id() != former) {
+		access_.renamed(former);
+	}
 	return out;
 }
 

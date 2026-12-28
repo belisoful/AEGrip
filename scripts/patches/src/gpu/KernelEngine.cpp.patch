@@ -1,7 +1,7 @@
 diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
 --- a/src/gpu/KernelEngine.cpp
 +++ b/src/gpu/KernelEngine.cpp
-@@ -53,6 +53,63 @@ std::vector<GpuApi> KernelEngine::availableApis() const
+@@ -53,6 +53,62 @@ std::vector<GpuApi> KernelEngine::availableApis() const
  	return out;
  }
  
@@ -51,8 +51,9 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
 +	return any;
 +}
 +
-+/*! A view that holds the rows in the opposite order. */
-+ImageView mirrored(const ImageView& image) noexcept
++}  // namespace
++
++ImageView mirroredRows(const ImageView& image) noexcept
 +{
 +	ImageView out = image;
 +	out.data = image.pixel(image.desc.bounds.x1, image.desc.bounds.y2 - 1);
@@ -60,12 +61,10 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
 +	return out;
 +}
 +
-+}  // namespace
-+
  Error KernelEngine::run(const KernelDispatch& dispatch)
  {
  	if (dispatch.layout == nullptr || dispatch.implementation == nullptr || dispatch.plan == nullptr) {
-@@ -66,12 +123,17 @@ Error KernelEngine::run(const KernelDispatch& dispatch)
+@@ -66,12 +122,17 @@ Error KernelEngine::run(const KernelDispatch& dispatch)
  	if (dispatch.implementation->api != api) {
  		return Error::make(ErrorCode::InvalidParameter, "The kernel implementation is for another API").with("api", std::string(toString(dispatch.implementation->api)));
  	}
@@ -84,12 +83,12 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  	}
  	KernelDispatch uploaded = dispatch;
  	for (auto& [id, image] : uploaded.keyedImages) {
-@@ -79,13 +141,13 @@ Error KernelEngine::run(const KernelDispatch& dispatch)
+@@ -79,13 +140,13 @@ Error KernelEngine::run(const KernelDispatch& dispatch)
  			continue;
  		}
  		KernelImage device;
 -		if (Error e = target->uploadImage(dispatch.destination, image.cpu, device)) {
-+		if (Error e = target->uploadImage(dispatch.destination, dispatch.rowsAscend ? image.cpu : mirrored(image.cpu), device)) {
++		if (Error e = target->uploadImage(dispatch.destination, dispatch.rowsAscend ? image.cpu : mirroredRows(image.cpu), device)) {
  			return e.with("parameter", std::to_string(id));
  		}
  		device.colorManaged = image.colorManaged;
@@ -100,7 +99,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  }
  
  Error KernelBackend::makeScratch(const KernelImage&, const RectI&, KernelImage&)
-@@ -107,10 +169,26 @@ bool KernelEngine::convertsColorOn(GpuApi api) const noexcept
+@@ -107,10 +168,26 @@ bool KernelEngine::convertsColorOn(GpuApi api) const noexcept
  
  namespace {
  
@@ -130,7 +129,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  }
  
  /*! One conversion pass on the frames' own backend: `source` into `destination` over `window`. */
-@@ -121,13 +199,14 @@ Error convertColor(KernelBackend& frames, const KernelColorBuild& build, const K
+@@ -121,13 +198,14 @@ Error convertColor(KernelBackend& frames, const KernelColorBuild& build, const K
  	pass.implementation = build.implementation;
  	pass.plan = &build.plan;
  	pass.cacheKey = kColorConvertKernelName;
@@ -148,7 +147,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  	pass.threading = around.threading;
  	pass.abort = around.abort;
  	return frames.dispatch(pass);
-@@ -154,38 +233,26 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
+@@ -154,38 +232,26 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
  	converted.window = window;
  	// The kernel can write a scratch image that covers the window alone.
  	converted.imageBounds = kernelImageBounds(dispatch);
@@ -203,7 +202,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  		return target.dispatch(converted);
  	}
  	KernelImage result;
-@@ -196,7 +263,7 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
+@@ -196,7 +262,7 @@ Error KernelEngine::runConverted(KernelBackend& target, const KernelDispatch& di
  	if (Error e = target.dispatch(converted)) {
  		return e;
  	}
@@ -212,7 +211,7 @@ diff --git a/src/gpu/KernelEngine.cpp b/src/gpu/KernelEngine.cpp
  }
  
  const KernelImage* kernelImageFor(const KernelDispatch& dispatch, const KernelBindingPlan::Texture& texture) noexcept
-@@ -226,7 +293,7 @@ RectI kernelImageBounds(const KernelDispatch& dispatch) noexcept
+@@ -226,7 +292,7 @@ RectI kernelImageBounds(const KernelDispatch& dispatch) noexcept
  
  GripTile makeKernelTile(const KernelDispatch& dispatch, const RectI& window, const std::vector<std::optional<RectI>>& bounds) noexcept
  {

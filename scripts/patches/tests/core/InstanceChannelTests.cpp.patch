@@ -1,0 +1,22 @@
+diff --git a/tests/core/InstanceChannelTests.cpp b/tests/core/InstanceChannelTests.cpp
+--- a/tests/core/InstanceChannelTests.cpp
++++ b/tests/core/InstanceChannelTests.cpp
+@@ -1,9 +1,8 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
++#include <aegrip/adapters/fxgrip/ChannelPreset.hpp>
+ #include <aegrip/core/InstanceChannel.hpp>
+ 
+-#include <aegrip/core/ChannelRelay.hpp>
+-
+ #include "../TestEnvironment.hpp"
+ 
+ #include <gtest/gtest.h>
+@@ -13,6 +12,7 @@
+ #include <fstream>
+ 
+ using namespace aegrip;
++using namespace aegrip::fxgrip;
+ 
+ namespace {
+ 

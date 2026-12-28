@@ -10,9 +10,8 @@
 #pragma once
 
 #include <aegrip/ae/effect/EffectFeature.hpp>
+#include <aegrip/ae/features/PerInstance.hpp>
 
-#include <map>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -26,16 +25,17 @@ public:
 	int priority() const noexcept override { return kPriority; }
 	Error sequenceCreated(Instance& instance) const override { return add(instance); }
 	Error sequenceRestored(Instance& instance) const override { return add(instance); }
-	void sequenceDestroyed(const Instance& instance) const override;
+	void sequenceDestroyed(const Instance& instance) const override { copies_.ended(instance.id()); }
+	void sequenceRenamed(const std::string& from, const Instance& instance) const override { copies_.renamed(from, instance.id()); }
 
 	/*! The identifiers of the live effects, in the order of the identifiers. A duplicated effect shares
 	    its source's identifier until its first change. */
 	std::vector<std::string> instances() const;
 
 private:
+	struct Nothing {};
 	Error add(const Instance& instance) const;
-	mutable std::mutex mutex_;
-	mutable std::map<std::string, int, std::less<>> copies_;
+	mutable PerInstance<Nothing> copies_;
 };
 
 AEGRIP_NAMESPACE_END

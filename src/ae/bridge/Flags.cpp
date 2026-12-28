@@ -38,6 +38,8 @@ constexpr std::array<FlagBits, static_cast<std::size_t>(EffectFlag::Count)> kBit
 	{EffectFlag::ExternalDependencies, PF_OutFlag_I_HAVE_EXTERNAL_DEPENDENCIES, 0},
 	{EffectFlag::DynamicFlags, 0, PF_OutFlag2_SUPPORTS_QUERY_DYNAMIC_FLAGS},
 	{EffectFlag::Utf8Text, 0, PF_OutFlag2_STRINGS_ARE_UTF8},
+	{EffectFlag::CompositionCamera, 0, PF_OutFlag2_I_USE_3D_CAMERA},
+	{EffectFlag::CompositionLights, 0, PF_OutFlag2_I_USE_3D_LIGHTS},
 }};
 
 /*! A text as Rez reads it. Every byte outside plain ASCII is written as a number. */

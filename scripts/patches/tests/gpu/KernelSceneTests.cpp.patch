@@ -1,0 +1,109 @@
+diff --git a/tests/gpu/KernelSceneTests.cpp b/tests/gpu/KernelSceneTests.cpp
+--- a/tests/gpu/KernelSceneTests.cpp
++++ b/tests/gpu/KernelSceneTests.cpp
+@@ -1,17 +1,12 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright © 2026 Belisoful
+ // The scene kernel against the reference engine: the CPU backend on every platform, Metal on
+-// macOS, Vulkan where a device opens, and CUDA where an NVIDIA device opens. A sample that lands
+-// exactly on a sprite's edge can fall either way under a different rounding, so a comparison
+-// allows a few pixels to differ.
++// macOS. A sample that lands exactly on a sprite's edge can fall either way under a different
++// rounding, so a comparison allows a few pixels to differ.
+ #include <aegrip/gpu/CpuKernelBackend.hpp>
+-#include <aegrip/gpu/CudaDriver.hpp>
+-#include <aegrip/gpu/CudaKernelBackend.hpp>
+ #include <aegrip/gpu/KernelEngine.hpp>
+ #include <aegrip/gpu/KernelScene.hpp>
+ 
+-#include "CudaDeviceContext.hpp"
+-
+ #if defined(AEGRIP_HAS_METAL)
+ #include <aegrip/gpu/MetalBackend.hpp>
+ #include <aegrip/gpu/MetalKernelBackend.hpp>
+@@ -139,8 +134,8 @@ TEST(KernelScene, TheSceneKernelHasABuildPerBackend)
+ {
+ 	EXPECT_TRUE(hasSceneKernelBuild(GpuApi::None));
+ 	EXPECT_TRUE(hasSceneKernelBuild(GpuApi::Metal));
+-	EXPECT_TRUE(hasSceneKernelBuild(GpuApi::Vulkan));
+-	EXPECT_TRUE(hasSceneKernelBuild(GpuApi::Cuda));
++	EXPECT_FALSE(hasSceneKernelBuild(GpuApi::Vulkan));
++	EXPECT_FALSE(hasSceneKernelBuild(GpuApi::Cuda));
+ 	EXPECT_FALSE(hasSceneKernelBuild(GpuApi::OpenCL));
+ 	KernelSceneEngine engine;
+ 	EXPECT_EQ(engine.name(), "Kernel");
+@@ -259,74 +254,6 @@ TEST(KernelScene, RefusesAMissingBuildAndABlindCamera)
+ 	EXPECT_FALSE(engine.render({request.scene, {}, true, {}, ImageView{}}).ok());
+ }
+ 
+-// Runs on a real device. It skips on a machine without an NVIDIA driver, and on a driver older
+-// than the toolkit that built the scene kernel's PTX.
+-TEST(KernelScene, CudaMatchesTheCpuKernelOnADevice)
+-{
+-	const cuda::CudaDriver* driver = cuda::CudaDriver::system();
+-	if (driver == nullptr) {
+-		GTEST_SKIP() << "No CUDA driver is installed";
+-	}
+-	const KernelImplementation* implementation = sceneKernelImplementation(GpuApi::Cuda);
+-	ASSERT_NE(implementation, nullptr);
+-	aegrip::testing::CudaDeviceContext context;
+-	if (!context.current()) {
+-		GTEST_SKIP() << context.unavailableReason();
+-	}
+-	CudaKernelBackend::registerWithEngine();
+-	auto& backend = *static_cast<CudaKernelBackend*>(KernelEngine::shared().backend(GpuApi::Cuda));
+-	if (!backend.accepts(*implementation)) {
+-		GTEST_SKIP() << "The driver (CUDA " << driver->version() << ") is older than the toolkit that built the PTX (CUDA " << cudaToolkitVersionOf(implementation->source) << ")";
+-	}
+-	const RectI bounds{0, 0, 120, 80};
+-	ImageBuffer source = gradientSource({0, 0, 96, 54});
+-	const std::vector<ParticleSprite> sprites = randomSprites(300, 0.08f);
+-	ImageBuffer want = makeImage(bounds);
+-	KernelSceneEngine cpu;
+-	ASSERT_TRUE(cpu.render({turnedScene(), source.view(), true, sprites, want.view()}).ok());
+-
+-	std::vector<cuda::CudaDevicePointer> allocations;
+-	// ImageBuffer rows are 16-byte multiples, so a float RGBA buffer has no row padding.
+-	auto upload = [&](const ImageBuffer& buffer) {
+-		cuda::CudaDevicePointer pointer = 0;
+-		EXPECT_EQ(driver->memAlloc(&pointer, buffer.bytes().size()), cuda::kCudaSuccess);
+-		EXPECT_EQ(driver->memcpyHtoD(pointer, buffer.bytes().data(), buffer.bytes().size()), cuda::kCudaSuccess);
+-		allocations.push_back(pointer);
+-		KernelImage k;
+-		k.connected = true;
+-		k.gpu.api = GpuApi::Cuda;
+-		k.gpu.handle = reinterpret_cast<void*>(static_cast<std::uintptr_t>(pointer));
+-		k.gpu.desc = buffer.desc();
+-		k.gpu.rowBytes = static_cast<std::ptrdiff_t>(buffer.rowBytes());
+-		return k;
+-	};
+-	ImageBuffer got = makeImage(bounds);
+-	KernelSceneRequest request;
+-	request.scene = turnedScene();
+-	request.source = upload(source);
+-	request.particles = sprites;
+-	request.destination = upload(got);
+-	const Error e = renderSceneKernel(request);
+-	ASSERT_TRUE(e.ok()) << e.describe();
+-	ASSERT_EQ(driver->streamSynchronize(nullptr), cuda::kCudaSuccess);
+-	cuda::CudaMemcpy2D copy;
+-	copy.sourceType = cuda::kCudaMemoryDevice;
+-	copy.sourceDevice = allocations.back();
+-	copy.sourcePitch = got.rowBytes();
+-	copy.destinationType = cuda::kCudaMemoryHost;
+-	copy.destinationHost = got.bytes().data();
+-	copy.destinationPitch = got.rowBytes();
+-	copy.widthBytes = got.rowBytes();
+-	copy.height = static_cast<std::size_t>(bounds.height());
+-	ASSERT_EQ(driver->memcpy2D(&copy), cuda::kCudaSuccess);
+-	for (cuda::CudaDevicePointer pointer : allocations) {
+-		driver->memFree(pointer);
+-	}
+-	EXPECT_GT(drawn(want), pixelCount(want) / 2);
+-	EXPECT_LE(differing(want, got, 1e-3f), pixelCount(want) / 200);
+-	KernelEngine::shared().releaseDeviceState();
+-}
+-
+ #if defined(AEGRIP_HAS_METAL)
+ TEST(KernelScene, MetalMatchesTheCpuKernel)
+ {
