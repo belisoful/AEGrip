@@ -171,7 +171,7 @@ add_executable(aegrip_ae_tests
   ae/RenderFrameTests.cpp
   ae/RowControlTests.cpp)
 target_link_libraries(aegrip_ae_tests PRIVATE AEGrip::ae aegrip_test_main)
-aegrip_add_kernels(TARGET aegrip_ae_tests KERNELS fixtures/kernels/GripInspect.slang)
+aegrip_add_kernels(TARGET aegrip_ae_tests KERNELS fixtures/kernels/GripCurves.slang fixtures/kernels/GripInspect.slang fixtures/kernels/GripTrail.slang)
 if(APPLE)
   target_link_libraries(aegrip_ae_tests PRIVATE AEGrip::gpu_metal)
 endif()
@@ -187,19 +187,7 @@ add_executable(aegrip_features_tests
 target_link_libraries(aegrip_features_tests PRIVATE AEGrip::features aegrip_test_main)
 gtest_discover_tests(aegrip_features_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120)
 
-# The mini host sends a plug-in the commands of After Effects. It needs Adobe's headers.
-if(TARGET Soften)
-  add_library(aegrip_minihost STATIC
-    minihost/AfterEffects.cpp
-    minihost/Memory.cpp
-    minihost/Panels.cpp
-    minihost/Pipl.cpp
-    minihost/Premiere.cpp)
-  target_link_libraries(aegrip_minihost PUBLIC AEGrip::ae AEGrip::ae_sdk)
-  if(TARGET AEGrip::gpu_metal)
-    target_link_libraries(aegrip_minihost PUBLIC AEGrip::gpu_metal)
-  endif()
-
+if(TARGET Soften AND TARGET AEGrip::minihost)
   add_executable(aegrip_bridge_tests
     bridge/BridgeTests.cpp
     bridge/FeatureTests.cpp
@@ -210,6 +198,7 @@ if(TARGET Soften)
     bridge/CompositionTests.cpp
     bridge/InferenceEffectTests.cpp
     bridge/InstanceDataTests.cpp
+    bridge/KeyframeTests.cpp
     bridge/FxGripAnalysisTests.cpp
     bridge/FxGripEffectTests.cpp
     bridge/FxGripKernelTests.cpp
@@ -220,8 +209,8 @@ if(TARGET Soften)
     bridge/OfxGripParamSetTests.cpp
     bridge/SpaceEffectTests.cpp
     bridge/VignetteTests.cpp)
-  target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge AEGrip::fxgrip AEGrip::ofxgrip AEGrip::features aegrip_minihost aegrip_test_main)
-  aegrip_add_kernels(TARGET aegrip_bridge_tests KERNELS fixtures/kernels/GripInspect.slang fixtures/kernels/GripTrail.slang)
+  target_link_libraries(aegrip_bridge_tests PRIVATE AEGrip::bridge AEGrip::fxgrip AEGrip::ofxgrip AEGrip::features AEGrip::minihost aegrip_test_main)
+  aegrip_add_kernels(TARGET aegrip_bridge_tests KERNELS fixtures/kernels/GripCurves.slang fixtures/kernels/GripInspect.slang fixtures/kernels/GripTrail.slang)
   target_include_directories(aegrip_bridge_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
   add_dependencies(aegrip_bridge_tests Soften Spotlight Vignette)
   if(APPLE)
@@ -234,7 +223,7 @@ if(TARGET Soften)
 
   if(AEGRIP_BUILD_PROBES)
     add_executable(aegrip_probe_tests bridge/ProbeTests.cpp)
-    target_link_libraries(aegrip_probe_tests PRIVATE AEGrip::bridge aegrip_minihost aegrip_test_main nlohmann_json::nlohmann_json)
+    target_link_libraries(aegrip_probe_tests PRIVATE AEGrip::bridge AEGrip::minihost aegrip_test_main nlohmann_json::nlohmann_json)
     get_property(_probes GLOBAL PROPERTY AEGRIP_PROBES)
     add_dependencies(aegrip_probe_tests ${_probes})
     target_compile_definitions(aegrip_probe_tests PRIVATE AEGRIP_PROBE_FOLDER="${PROJECT_BINARY_DIR}/probes")

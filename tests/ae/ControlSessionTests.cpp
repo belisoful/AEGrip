@@ -3,6 +3,7 @@
 // An effect's controls without a host: places, values, and the course of a drag.
 #include "Sample.hpp"
 
+#include <aegrip/ae/ui/ContentControl.hpp>
 #include <aegrip/ae/ui/ControlSession.hpp>
 
 #include <gtest/gtest.h>
@@ -179,6 +180,32 @@ TEST_F(Session, ADrawingKnowsTheScreen)
 	ASSERT_EQ(kit.count("text"), 1u);
 	EXPECT_EQ(kit.records.back().text, std::to_string(2.0));
 	EXPECT_EQ(map.unitsPerPixel(), (Point2D{0.5, 0.5}));
+}
+
+TEST_F(Session, ADragThatEndsAtANewPlaceTakesItsContentThere)
+{
+	struct Content final : ViewContent {
+		void draw(DrawKit&) override {}
+		void mouseDown(const ViewMouse& mouse) override { places.push_back(mouse.position.x); }
+		void mouseDragged(const ViewMouse& mouse) override { places.push_back(mouse.position.x); }
+		void mouseUp(const ViewMouse&) override { places.push_back(-1); }
+		std::vector<double> places;
+	};
+	const auto content = std::make_shared<Content>();
+	ControlSession shown(declared.declaration->params(), [&](UiParameters& params) { return std::make_unique<ContentControl>(params, content); });
+	const auto report = [&](ControlAction action, double x) {
+		ControlEvent event;
+		event.action = action;
+		event.point = map.toPanel({x, 50});
+		event.clicks = 1;
+		shown.handle(event, access(), map);
+	};
+	report(ControlAction::Press, 10);
+	report(ControlAction::Release, 40);
+	report(ControlAction::Press, 20);
+	report(ControlAction::Drag, 30);
+	report(ControlAction::Release, 30);
+	EXPECT_EQ(content->places, (std::vector<double>{10, 40, -1, 20, 30, -1}));
 }
 
 TEST_F(Session, NoControlAnswersNothing)

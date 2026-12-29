@@ -4,6 +4,8 @@
 #include "../TestEnvironment.hpp"
 #include "FxModel.hpp"
 
+#include <limits>
+
 #include <aegrip/adapters/fxgrip/Presets.hpp>
 #include <aegrip/adapters/fxgrip/Telemetry.hpp>
 
@@ -129,7 +131,8 @@ TEST_F(FxGripEffect, AButtonRunsItsActionAndStoresData)
 			EXPECT_FALSE(services.parameters().setCurrent(kCenter, Value(Point2D{8, 6})));
 			EXPECT_FALSE(services.parameters().setCurrent(kFont, Value(std::string("Nowhere Sans"))));
 			EXPECT_TRUE(services.parameters().setOptions(kLook, {}));
-			EXPECT_TRUE(services.parameters().deleteAllKeyframes(kGain));
+			EXPECT_FALSE(services.parameters().deleteAllKeyframes(kGain)) << "a parameter without any";
+			EXPECT_EQ(services.parameters().deleteAllKeyframes(kTitle).code(), ErrorCode::Unsupported);
 			EXPECT_FALSE(services.persistence().store("clicks", Bytes{1, 2, 3}));
 			EXPECT_TRUE(std::filesystem::exists(services.identity().bundlePath)) << services.identity().bundlePath;
 			EXPECT_FALSE(services.identity().instanceId.empty());
@@ -517,7 +520,9 @@ TEST_F(FxGripEffect, TheServicesAnswerWithinAdobesLimits)
 		EXPECT_FALSE(params.keyframeTime(kGain, 1, time));
 		EXPECT_NEAR(time, 2 * 24 / 1.001, 1e-6);
 		EXPECT_EQ(params.keyframeTime(kGain, 2, time).code(), ErrorCode::BadIndex);
-		EXPECT_EQ(params.set(kGain, 5, Value(1.0)).code(), ErrorCode::Unsupported) << "a keyframed value at another time";
+		EXPECT_FALSE(params.set(kGain, 5, Value(1.0))) << "a keyframed value at another time is a keyframe";
+		EXPECT_FALSE(params.keyframeCount(kGain, count));
+		EXPECT_EQ(count, 3);
 		EXPECT_FALSE(params.set(kAmount, 5, Value(0.25))) << "a value without keyframes is one value";
 		EXPECT_EQ(params.set(kAmount, 5, Value(std::string("much"))).code(), ErrorCode::Value);
 		EXPECT_EQ(params.setCurrent(kLook, Value(std::string("nothing"))).code(), ErrorCode::Value);
@@ -546,6 +551,11 @@ TEST_F(FxGripEffect, TheServicesAnswerWithinAdobesLimits)
 		EXPECT_FALSE(effect.services().feedback().message(MessageKind::Log, "l", "Noted."));
 		EXPECT_EQ(effect.services().time().projectPixelAspect(), 1);
 		EXPECT_EQ(effect.services().time().projectSize(), (Point2D{40, 30}));
+		const aegrip::ClipTiming timing = effect.services().time().clipTiming(aegrip::fxgrip::kClipSource);
+		EXPECT_TRUE(timing.connected);
+		EXPECT_EQ(std::pair(timing.first, timing.last), effect.services().time().timeBounds());
+		EXPECT_GT(timing.last, timing.first);
+		EXPECT_FALSE(effect.services().time().clipTiming("Nowhere").connected);
 		EXPECT_NE(effect.param(kGain), nullptr);
 		EXPECT_EQ(effect["gain"], effect[kGain]);
 		int flushes = 0;
@@ -565,6 +575,7 @@ TEST_F(FxGripEffect, TheServicesAnswerWithinAdobesLimits)
 		Value value;
 		int count = 0;
 		EXPECT_FALSE(params.get(kGain, 48, value)) << "a render reads other times too";
+		EXPECT_EQ(params.deleteAllKeyframes(kGain).code(), ErrorCode::WrongPhase);
 		EXPECT_EQ(params.setLabel(kGain, "x").code(), ErrorCode::WrongPhase);
 		EXPECT_EQ(params.setFlags(kGain, {}).code(), ErrorCode::WrongPhase);
 		EXPECT_EQ(params.keyframeCount(kGain, count).code(), ErrorCode::WrongPhase);
@@ -584,6 +595,71 @@ TEST_F(FxGripEffect, TheServicesAnswerWithinAdobesLimits)
 	ASSERT_EQ(effect.updateUI(), PF_Err_NONE);
 	EXPECT_EQ(std::string(effect.shown[index(kMacro)].PF_DEF_NAME), "Turbo");
 	EXPECT_EQ(effect.render().error, PF_Err_NONE);
+}
+
+TEST_F(FxGripEffect, APresetAnimationIsSpreadOverTheEffect)
+{
+	ErrorCode wrong[6]{};
+	script.changed = [&](Effect& effect, const ChangeEvent& change) {
+		if (change.parameter != kGo) {
+			return Error::none();
+		}
+		wrong[0] = effect.setKeyframeValues("title", {1}).code();
+		wrong[1] = effect.setKeyframeValues("gain", {}).code();
+		wrong[2] = effect.setKeyframeValues("gain", {1, 2}, {0.5}).code();
+		wrong[3] = effect.setKeyframeValues("gain", {1, 2}, {0.5, 0.5}).code();
+		wrong[4] = effect.setKeyframeValues("gain", {1, std::numeric_limits<double>::quiet_NaN()}).code();
+		wrong[5] = effect.setKeyframeValues("nothing", {1}).code();
+		return effect.setKeyframeValues("gain", {0, 2, 0}, {0, 0.25, 1});
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	effect.state.keys[index(kGain)] = {0.3, 0.6};
+	ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE) << effect.message;
+	for (const ErrorCode code : wrong) {
+		EXPECT_EQ(code, ErrorCode::InvalidParameter);
+	}
+	const std::vector<double>& keys = effect.state.keys[index(kGain)];
+	ASSERT_EQ(keys.size(), 3u);
+	EXPECT_EQ(keys[0], 0);
+	EXPECT_NEAR(keys[1], keys[2] / 4, 1e-3);
+	EXPECT_EQ(effect.undoGroups, 1);
+	script.changed = [](Effect& effect, const ChangeEvent& change) {
+		if (change.parameter != kGo) {
+			return Error::none();
+		}
+		EXPECT_EQ(effect.removeKeyframes("nothing").code(), ErrorCode::NotFound);
+		return effect.removeKeyframes("gain");
+	};
+	ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE) << effect.message;
+	EXPECT_TRUE(effect.state.keys[index(kGain)].empty());
+}
+
+TEST_F(FxGripEffect, AnEffectFindsItsSiblingsAndGoesToOne)
+{
+	std::vector<Time> starts;
+	script.changed = [&](Effect& effect, const ChangeEvent& change) {
+		if (change.parameter != kGo) {
+			return Error::none();
+		}
+		const auto found = effect.effectStarts();
+		EXPECT_TRUE(found.ok());
+		starts = found.ok() ? found.value() : std::vector<Time>{};
+		return starts.empty() ? Error::none() : effect.services().time().movePlayhead(starts.front());
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	minihost::CompositionLayer sibling{AEGP_ObjectType_AV, AEGP_LightType_NONE, {}};
+	sibling.start = 1.001;
+	sibling.effects = {minihost::CompositionLayer::kThisEffect};
+	effect.state.composition.layerStart = 2.002;
+	effect.state.composition.layers = {sibling};
+	ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE) << effect.message;
+	ASSERT_EQ(starts.size(), 2u);
+	EXPECT_NEAR(starts[0], -24, 1e-6);
+	EXPECT_NEAR(starts[1], 0, 1e-6);
+	ASSERT_TRUE(effect.state.composition.timeMarker);
+	EXPECT_NEAR(*effect.state.composition.timeMarker, 1.001, 1e-4);
 }
 
 TEST_F(FxGripEffect, AnObserverVetoesAWriteAndAnswersARead)
@@ -757,7 +833,7 @@ TEST_F(FxGripEffect, AnObjectWithoutAHostRefusesToServe)
 	loose.setChangeAction("b", {});
 	EXPECT_EQ(loose.changeAction("b"), nullptr);
 	const ManifestEffect early(std::make_unique<Factory>());
-	EXPECT_THROW(static_cast<void>(early.manifest()), aegrip::AEGripException);
+	EXPECT_THROW(static_cast<void>(early.declaredManifest()), aegrip::AEGripException);
 	EXPECT_TRUE(early.omittedParameters().empty());
 }
 

@@ -44,6 +44,7 @@ public:
 	virtual ParamValue read(ParameterId id) = 0;
 	virtual ParamValue readAt(ParameterId id, HostTime time) = 0;
 	virtual Result<std::vector<HostTime>> keyTimes(ParameterId id);
+	virtual Error editKeys(ParameterId id, ParamKeyEdit edit);
 	virtual bool writes() const { return false; }
 	virtual Error write(ParameterId id, ParamValue value);
 	virtual bool changesAppearance() const { return false; }
@@ -55,6 +56,8 @@ public:
 	virtual Error readInput(HostTime time, const InputUse& use);
 	/*! Never null. */
 	virtual std::unique_ptr<ProgressDialog> startProgress(const std::string& title);
+	virtual Error movePlayhead(HostTime time);
+	virtual Result<std::vector<HostTime>> effectStarts();
 	/*! The effect's keyed data, or nothing where the command cannot read it. */
 	virtual std::optional<InstanceState> state() { return std::nullopt; }
 };

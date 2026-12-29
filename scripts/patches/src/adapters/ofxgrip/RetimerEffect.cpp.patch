@@ -1,0 +1,13 @@
+diff --git a/src/adapters/ofxgrip/RetimerEffect.cpp b/src/adapters/ofxgrip/RetimerEffect.cpp
+--- a/src/adapters/ofxgrip/RetimerEffect.cpp
++++ b/src/adapters/ofxgrip/RetimerEffect.cpp
+@@ -32,7 +32,8 @@ struct Between {
+ void RetimerEffect::describe(EffectDescriptor& effect)
+ {
+ 	registerKernelBackends();
+-	effect.contexts = {EffectKind::Retimer};
++	// Adobe's hosts have no Retimer context.
++	effect.contexts = {EffectKind::Filter};
+ 	effect.temporalAccess = true;
+ 	configure(effect);
+ }

@@ -187,6 +187,9 @@ write returns an error where the host ignores it. `ParamChange` is that object, 
 
 **Appearance.** Hiding differs by host. After Effects needs a dynamic stream flag from the AEGP suites,
 and Premiere takes the invisible flag (Q-AE-007, Q-PPRO-004). `ParamAppearance::hidden` covers both.
+`ParamAppearance::setEntries` shows other labels in a menu, for a choice that depends on another one. A
+project stores the row, so the declaration has as many rows as the longest list. Premiere Pro ignores new
+labels, and the call returns an error there (Q-PPRO-003).
 
 ### 3.5 State
 
@@ -307,6 +310,11 @@ Conversions are exact, and the frame number is derived.
 - An effect that has a Slang kernel gets the CPU path, the After Effects GPU path, and the Premiere GPU
   filter. The author states `rendersOnGpu`. `FrameKernel` runs the kernel's build for the frame's device,
   and fails with a clear message where the kernel has none.
+- `KernelAlpha::Premultiplied` gives a kernel the color times its alpha, which it needs to filter or to blend. The
+  frame stays straight: a pass converts the inputs before the kernel and the result after it, on the frame's own
+  device. A `KernelRun` hands a kernel layers, pictures the effect drew, and places for them.
+- `drawTransformed` and `drawDissolve` draw a layer through a matrix and blend two layers, on both devices. An effect
+  needs no kernel of its own for them.
 - Metal serves both hosts on the Mac. CUDA and DirectX 12 follow on Windows. Until then a Windows build has no
   backend: `bridge::outFlags` leaves the GPU flag out of the resource and of the running effect, and frames render on
   the CPU.
@@ -416,6 +424,9 @@ aegrip_add_plugin(NAME Soften
   KERNELS Soften.slang)
 ```
 
+`RESOURCES` lists files and folders for the bundle, such as `Resources/de.lproj` with a string table. A folder keeps its
+name.
+
 A kernel's generated files stand beside it, among them `Soften.cpp`. An effect's source therefore takes
 another name than its kernel.
 
@@ -461,6 +472,7 @@ saves in `InstanceState`.
 | `Analysis` | Reads a layer frame by frame at a click, and saves a record for each frame. After Effects only |
 | `Inference` | Renders a frame through a model, or has a model make a movie |
 | `Channel` | Exchanges messages with a companion application |
+| `FontMenu` | Lists the fonts, and keeps the name of the chosen one |
 | `EffectWindow` | Gives each applied effect a window |
 | `Space` | Gives the effect a camera, lights, its layer as a plane, and particles |
 | `PhysicsBake` | Saves the steps of a simulation |
@@ -470,6 +482,11 @@ saves in `InstanceState`.
 
 **Results a render makes.** A render writes nothing into a project. A generated movie and the steps of a simulation stay
 in the process until the user's next change saves them.
+
+**What a change can do beside its own values.** A `ParamChange` also writes and removes keyframes (`setKeys`,
+`editKeys`), moves the time marker (`movePlayhead`), finds the layers with the effect (`effectStarts`), and opens the
+host's color picker (`pickColor`). They go through the suites for general plug-ins and the App suite. In Premiere Pro
+each of them returns `Unsupported`.
 
 **The composition's camera.** An effect works on its layer before After Effects places the layer. A 3D scene therefore
 shows the layer as if it filled the composition.
@@ -538,7 +555,9 @@ in FxGrip. An identity copies the frame as it is, without that conversion.
 
 - A parameter takes values while the host reports a change or a click, and at no other time.
 - The host reports no change for a value the effect writes, and none when the time moves.
-- A keyframed parameter takes a value at the current time only. An effect cannot delete keyframes.
+- A keyframed parameter takes a value at another time as a keyframe, and an effect can remove keyframes, in After
+  Effects only. Premiere Pro takes a value at the current time. A color with an alpha and a font take no keyframes.
+- `effectStarts` gives the times of the other layers with the effect in place of FxGrip's sibling objects.
 - The entries of a menu, a range, and a hint are fixed when the effect loads.
 - A render that reads a parameter at another time states `temporalClipAccess`, as for frames.
 - Other layers share the top left corner with the effect's layer.
@@ -562,6 +581,8 @@ descriptors, the parameter types, the components, and the archetypes. An author 
 | --- | --- |
 | One `ImageEffect` object per instance | One per applied effect. A table finds it by the identifier in the sequence data |
 | Contexts | The first the effect has of Filter, General, Generator, and Transition. An effect of Retimer or Paint alone is refused |
+| `RetimerEffect` | A filter that shows its layer at another time. The layer keeps its length |
+| Keyframes | Written and removed in After Effects |
 | Clips | The first is the effect's own layer. Each other clip is a layer parameter |
 | Transition | A filter. `SourceFrom` is the effect's layer, `SourceTo` a layer parameter, and `Transition` a slider in percent |
 | Parameter names | Names stay the key. The disk ID is the declared one, from 1 to 4999, or a hash of the name from 5000 to 9990 |

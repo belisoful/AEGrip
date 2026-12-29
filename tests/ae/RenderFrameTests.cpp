@@ -3,7 +3,9 @@
 #include "Sample.hpp"
 
 #include <aegrip/ae/effect/FrameKernel.hpp>
+#include <aegrip/ae/effect/FrameStage.hpp>
 #include <aegrip/ae/effect/RenderFrame.hpp>
+#include <aegrip/core/Curve.hpp>
 #include <aegrip/gpu/KernelCpu.hpp>
 
 #if defined(AEGRIP_HAS_METAL)
@@ -21,6 +23,8 @@
 #include <thread>
 
 AEGRIP_DECLARE_KERNEL(GripInspect);
+AEGRIP_DECLARE_KERNEL(GripTrail);
+AEGRIP_DECLARE_KERNEL(GripCurves);
 
 using namespace sample;
 
@@ -66,6 +70,7 @@ struct World {
 		pixels.rows = rows;
 	}
 	World(World&&) = default;
+	World& operator=(World&&) = default;
 	std::uint8_t* pixel(int x, int y)
 	{
 		const PixelRect& b = pixels.bounds;
@@ -487,6 +492,170 @@ TEST(FrameKernel, GivesTheKernelItsValuesInTheFramesPixels)
 
 	EXPECT_EQ(misuseOf(host, [&](const RenderFrame& frame) { return kernel.run(frame, {{"radios", 8.0}}); }), "the kernel has no key radios");
 	EXPECT_EQ(misuseOf(host, [&](const RenderFrame& frame) { return kernel.run(frame, {{"radius", 8.0}}); }), "the kernel gets no value for gain");
+}
+
+namespace {
+
+Error requestBoth(const Everything&, PreRender& pre)
+{
+	pre.request(Everything::kSource, kLayer);
+	pre.request(Everything::kMatte, kLayer);
+	pre.setResult(pre.requested(), kLayer);
+	return Error::none();
+}
+
+/*! A color without a place. */
+World filled(PixelFormat format, const PixelF& color)
+{
+	World world(format, kLayer);
+	const float channels[4] = {color.r, color.g, color.b, color.a};
+	for (int y = kLayer.top; y < kLayer.bottom; ++y) {
+		for (int x = kLayer.left; x < kLayer.right; ++x) {
+			for (std::size_t c = 0; c < 4; ++c) {
+				writeComponent(world.pixel(x, y), depthOf(format), channelIndex(channelOrderOf(format), c), channels[c]);
+			}
+		}
+	}
+	return world;
+}
+
+/*! Renders the part from two layers on the CPU, checks that a GPU gives the same, and returns the CPU's. */
+World onEachDevice(World& source, World& matte, const std::function<Error(const RenderFrame&)>& work, const std::function<Error(const Everything&, PreRender&)>& pre = requestBoth)
+{
+	const PixelFormat format = source.pixels.format;
+	World onCpu(format, kPart);
+	const auto run = [&](World& out) {
+		TestHost host(out);
+		host.layers[1] = &source;
+		host.layers[2] = &matte;
+		const Error error = render(host, work, pre);
+		EXPECT_TRUE(error.ok()) << error.describe();
+	};
+	run(onCpu);
+#if defined(AEGRIP_HAS_METAL)
+	if (const std::shared_ptr<metal::MetalContext> context = metal::MetalContext::systemDefault()) {
+		MetalKernelBackend::registerWithEngine();
+		World onGpu(format, kPart);
+		std::vector<metal::MetalBuffer> buffers;
+		std::vector<HostPixels> before;
+		for (World* world : {&source, &matte, &onGpu}) {
+			before.push_back(world->pixels);
+			buffers.push_back(context->newBuffer(world->bytes.size(), world->bytes.data()));
+			world->pixels.api = GpuApi::Metal;
+			world->pixels.queue = context->queue();
+			world->pixels.data = buffers.back().handle();
+		}
+		run(onGpu);
+		EXPECT_TRUE(context->waitIdle().ok());
+		std::memcpy(onGpu.bytes.data(), buffers[2].contents(), onGpu.bytes.size());
+		source.pixels = before[0];
+		matte.pixels = before[1];
+		onGpu.pixels = before[2];
+		for (int y = kPart.top; y < kPart.bottom; ++y) {
+			for (int x = kPart.left; x < kPart.right; ++x) {
+				expectNear(stored(onCpu, x, y), stored(onGpu, x, y), 1e-4f, "on the GPU at " + std::to_string(x) + "," + std::to_string(y));
+			}
+		}
+	}
+#endif
+	return onCpu;
+}
+
+/*! A blend of two straight colors by their alpha. */
+PixelF blended(const PixelF& a, const PixelF& b, float amount)
+{
+	const float alpha = a.a + (b.a - a.a) * amount;
+	const auto channel = [&](float x, float y) { return (x * a.a * (1 - amount) + y * b.a * amount) / alpha; };
+	return {channel(a.r, b.r), channel(a.g, b.g), channel(a.b, b.b), alpha};
+}
+
+std::shared_ptr<const ImageBuffer> picture(int side, const PixelF& color)
+{
+	ImageDesc desc;
+	desc.bounds = desc.regionOfDefinition = {0, 0, side, side};
+	auto made = std::make_shared<ImageBuffer>(desc);
+	for (int y = 0; y < side; ++y) {
+		for (int x = 0; x < side; ++x) {
+			std::memcpy(made->view().pixel(x, y), &color, sizeof color);
+		}
+	}
+	return made;
+}
+
+}  // namespace
+
+TEST(FrameKernel, APremultipliedKernelGetsItsLayersPicturesAndPlaces)
+{
+	const FrameKernel kernel(AEGRIP_KERNEL(GripTrail), KernelAlpha::Premultiplied);
+	const PixelF other{0.25f, 0.5f, 0, 0.25f};
+	World source = colored(PixelFormat::Bgra32f, kLayer);
+	World matte = filled(PixelFormat::Bgra32f, other);
+	const std::shared_ptr<const ImageBuffer> red = picture(6, {1, 0, 0, 1});
+	const std::shared_ptr<const ImageBuffer> green = picture(4, {0, 1, 0, 1});
+	const auto run = [&](double stampScale) {
+		return onEachDevice(source, matte, [&](const RenderFrame& frame) {
+			KernelRun given;
+			given.inputs = {{"mix", 0.25}, {"center", Point2D{80, 40}}, {"radius", 5.0}, {"boost", 1.0}, {"INVERT", false}};
+			given.layers = {{"previous", Everything::kMatte}};
+			given.pictures = {{"stamp", red}, {"ramp", green}};
+			given.placements = {{.key = "stamp", .center = {60, 30}, .scale = stampScale}};
+			return kernel.run(frame, given);
+		});
+	};
+	World out = run(1);
+	expectNear(stored(out, 52, 45), blended(colorAt(52, 45), other, 0.25f), 1e-5f, "both layers");
+	expectNear(stored(out, 80, 40), {0, 1, 0, 1}, 1e-5f, "the disk in the color of the ramp");
+	expectNear(stored(out, 60, 30), {1, 0, 0, 1}, 1e-5f, "the placed picture");
+	expectNear(stored(out, 66, 30), blended(colorAt(66, 30), other, 0.25f), 1e-5f, "beside the picture");
+	out = run(0);
+	expectNear(stored(out, 60, 30), blended(colorAt(60, 30), other, 0.25f), 1e-5f, "a picture without a size");
+}
+
+TEST(FrameKernel, EachCurveOfASetHasItsOwnRow)
+{
+	const FrameKernel kernel(AEGRIP_KERNEL(GripCurves));
+	const std::vector<CurveChannel> channels{{"tone", "Tone", CurveRole::Remap, CurveDomain::Linear}, {"hue", "Hue", CurveRole::Shift, CurveDomain::Circular}};
+	const auto curves = std::make_shared<const ImageBuffer>(curveSetImage(CurveSet{}, channels));
+	World source = filled(PixelFormat::Bgra32f, {0, 0, 0.75f, 1});
+	World matte = filled(PixelFormat::Bgra32f, {});
+	World out = onEachDevice(source, matte, [&](const RenderFrame& frame) {
+		KernelRun given;
+		given.pictures = {{"curves", curves}};
+		return kernel.run(frame, given);
+	});
+	expectNear(stored(out, 60, 30), {0.25f, 0.5f, 0.75f, 1}, 1e-4f, "the first curve is row 0");
+}
+
+TEST(FrameStage, ADissolveBlendsByAlpha)
+{
+	const PixelF other{0.25f, 0.5f, 0, 0.25f};
+	World source = colored(PixelFormat::Bgra32f, kLayer);
+	World matte = filled(PixelFormat::Bgra32f, other);
+	for (const float amount : {0.0f, 0.25f, 1.0f}) {
+		World out = onEachDevice(source, matte, [amount](const RenderFrame& frame) { return drawDissolve(frame, Everything::kSource, Everything::kMatte, amount); });
+		expectNear(stored(out, 70, 30), blended(colorAt(70, 30), other, amount), 1e-5f, std::to_string(amount));
+	}
+}
+
+TEST(FrameStage, ALayerIsDrawnThroughItsMatrix)
+{
+	World source = colored(PixelFormat::Bgra32f, kLayer);
+	World matte = filled(PixelFormat::Bgra32f, {});
+	const Transform2D matrix = Transform2D::translation({-60, 7}) * Transform2D::scaling({1, -1}).about({0, 50});
+	World out = onEachDevice(source, matte, [&](const RenderFrame& frame) { return drawTransformed(frame, Everything::kSource, matrix, ResampleFilter::Bilinear); }, [&](const Everything& effect, PreRender& pre) {
+		static_cast<void>(effect);
+		return requestTransformed(pre, Everything::kSource, matrix, ResampleFilter::Bilinear);
+	});
+	// The pixel shows the layer 60 to the right, mirrored about the middle, 7 rows up.
+	expectNear(stored(out, 70, 30), colorAt(130, 99 - 23), 1e-5f);
+	expectNear(stored(out, 50, 20), colorAt(110, 99 - 13), 1e-5f);
+}
+
+TEST(FrameStage, AMatrixMovesTheRectangleOfTheLayer)
+{
+	EXPECT_EQ(transformedRect({0, 0, 10, 10}, Transform2D::scaling({2, 0.25})), (PixelRect{0, 0, 20, 3}));
+	EXPECT_TRUE(transformedRect({}, Transform2D::scaling({2, 2})).empty());
+	EXPECT_TRUE(transformedRect({0, 0, 10, 10}, Transform2D::scaling({0, 1})).empty());
 }
 
 #if defined(AEGRIP_HAS_METAL)

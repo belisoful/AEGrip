@@ -11,6 +11,7 @@
 
 #include "Lowering.hpp"
 
+#include <aegrip/adapters/fxgrip/Effect.hpp>
 #include <aegrip/ae/ui/EffectControl.hpp>
 #include <aegrip/core/NativeWindow.hpp>
 
@@ -25,10 +26,13 @@ using GestureEnd = std::function<Error(UiParameters& params, const std::set<Para
 /*! Makes the author's overlay over the parameters of a panel, or null for an effect without one. */
 using OverlayMaker = std::function<std::unique_ptr<OverlayControl>(OverlayParameters& values)>;
 
+/*! Makes the author's view of a Custom parameter, or one without a content. */
+using CustomViewMaker = std::function<CustomView(ParameterId id, const CustomValue& value)>;
+
 /*! The size of a parameter's row, or an empty size for a parameter that the host shows itself. */
 WindowSize rowSize(const ParameterSpec& spec) noexcept;
 /*! The control of a parameter with a row size. */
-std::unique_ptr<EffectControl> makeRow(UiParameters& params, const ParameterSpec& spec, GestureEnd ended);
+std::unique_ptr<EffectControl> makeRow(UiParameters& params, const ParameterSpec& spec, const CustomViewMaker& custom, GestureEnd ended);
 /*! The overlay, or null. Call it in an event. */
 std::unique_ptr<EffectControl> makeOverlay(UiParameters& params, const LoweredManifest& lowered, const OverlayMaker& maker, GestureEnd ended);
 

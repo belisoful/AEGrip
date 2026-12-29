@@ -10,7 +10,8 @@
 	@discussion Adobe lets an effect do less than OpenFX does:
 	- A value is written only in a change of a parameter, and at the current time. A parameter with
 	  keyframes gets a keyframe there.
-	- Keyframes, the entries of a menu, and ranges cannot be changed. Those calls give `Unsupported`.
+	- The entries of a menu and ranges cannot be changed. Those calls give `Unsupported`.
+	- Keyframes can be changed in After Effects. In Premiere Pro such a call gives `Unsupported`.
 	- A label, a visibility, and an enabled state show at the next refresh of the panel. The object keeps
 	  them, as an OpenFX plug-in does, so `created` states them again.
 */
@@ -144,7 +145,12 @@ private:
 	Error known(ParameterId id, const LoweredParam*& out) const;
 	Error fetch(const LoweredParam& param, std::optional<Time> time, Value& out) const;
 	Error store(const LoweredParam& param, const Value& value);
-	Error writableNow(const LoweredParam& param, std::optional<Time> time) const;
+	Error writableNow(const LoweredParam& param) const;
+	/*! Whether a write at a time writes a keyframe: the parameter has some, and the time is not the host's. */
+	bool isKeyAt(const LoweredParam& param, std::optional<Time> time) const;
+	/*! Removes the keyframe at a time and writes others. Without either, every keyframe goes. */
+	Error editKeys(const LoweredParam& param, std::optional<Time> removed, const std::vector<std::pair<Time, Value>>& written);
+	Error removeKeys(const ParamHandle& param, std::optional<Time> time);
 	Error changeControl(ParameterId id, ParamControlChange change);
 	ParamControlChange controlOf(const LoweredParam& param) const;
 	/*! The points of each curve at a time. */

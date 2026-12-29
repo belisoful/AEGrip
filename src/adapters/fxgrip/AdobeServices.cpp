@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 AEGRIP_FXGRIP_NAMESPACE_BEGIN
@@ -169,10 +170,63 @@ Error AdobeServices::set(ParameterId id, Time time, const Value& value)
 			return keys.error();
 		}
 		if (!keys.value().empty()) {
-			return unsupported("a keyframed value at another time than the current one");
+			return writeKeyframes(id, {{time, value}}, false);
 		}
 	}
 	return setCurrent(id, value);
+}
+
+Error AdobeServices::writeKeyframes(ParameterId id, const std::vector<std::pair<Time, Value>>& keys, bool replaces)
+{
+	Error problem;
+	const LoweredParameter* parameter = known(id, problem);
+	if (parameter == nullptr) {
+		return problem;
+	}
+	if (!canWrite()) {
+		return wrongPhase("A keyframe changes");
+	}
+	ParamKeyEdit edit{replaces, {}, {}};
+	std::vector<ApiEvent> posted;
+	for (const auto& [time, value] : keys) {
+		ApiEvent pre(EventId::ApiSetValuePre, id);
+		pre.time = time;
+		pre.value = value;
+		if (Error error = bus_.post(pre)) {
+			return error;
+		}
+		if (pre.result) {
+			continue;
+		}
+		Result<NativeValue> native = context_.lowered.toNative(*parameter, pre.value, moment().space);
+		if (!native) {
+			return native.error();
+		}
+		if (native.value().companion) {
+			return unsupported("a keyframe of a value that two of Adobe's parameters hold");
+		}
+		edit.written.push_back({hostTime(time), std::move(native.value().main)});
+		ApiEvent post(EventId::ApiSetValue, id);
+		post.time = time;
+		post.value = pre.value;
+		posted.push_back(std::move(post));
+	}
+	if (!replaces && edit.written.empty()) {
+		return Error::none();
+	}
+	try {
+		if (Error error = context_.values->editKeys(id, std::move(edit))) {
+			return error;
+		}
+	} catch (const AEGripException& failure) {
+		return failure.error();
+	}
+	for (ApiEvent& post : posted) {
+		if (Error error = bus_.post(post)) {
+			return error;
+		}
+	}
+	return Error::none();
 }
 
 Error AdobeServices::setCurrent(ParameterId id, const Value& value)
@@ -411,9 +465,14 @@ Error AdobeServices::keyframeTime(ParameterId id, int index, Time& out)
 	return Error::none();
 }
 
-Error AdobeServices::deleteAllKeyframes(ParameterId)
+Error AdobeServices::deleteAllKeyframes(ParameterId id)
 {
-	return unsupported("the keyframes of a parameter");
+	return writeKeyframes(id, {}, true);
+}
+
+Error AdobeServices::replaceKeyframes(ParameterId id, const std::vector<std::pair<Time, Value>>& keys)
+{
+	return writeKeyframes(id, keys, true);
 }
 
 bool AdobeServices::canWrite() const
@@ -618,6 +677,20 @@ std::pair<Time, Time> AdobeServices::timeBounds()
 	return {0, std::max<Time>(0, at.duration.frames(at.rate) - 1)};
 }
 
+ClipTiming AdobeServices::clipTiming(std::string_view clip)
+{
+	const std::vector<LoweredClip>& clips = context_.lowered.clips();
+	ClipTiming timing;
+	timing.name = std::string(clip);
+	timing.connected = std::any_of(clips.begin(), clips.end(), [&](const LoweredClip& each) { return each.spec.name == clip; });
+	std::tie(timing.first, timing.last) = timeBounds();
+	timing.frameRate = frameRate();
+	timing.unmappedFirst = timing.first;
+	timing.unmappedLast = timing.last;
+	timing.unmappedFrameRate = timing.frameRate;
+	return timing;
+}
+
 double AdobeServices::frameRate()
 {
 	return moment().rate.value();
@@ -632,6 +705,27 @@ Point2D AdobeServices::projectSize()
 double AdobeServices::projectPixelAspect()
 {
 	return moment().pixelAspect;
+}
+
+Error AdobeServices::movePlayhead(Time time)
+{
+	return context_.values == nullptr ? wrongPhase("The time marker cannot move here") : context_.values->movePlayhead(hostTime(time));
+}
+
+Result<std::vector<Time>> AdobeServices::effectStarts()
+{
+	if (context_.values == nullptr) {
+		return wrongPhase("The other effects are not known here");
+	}
+	const Result<std::vector<HostTime>> starts = context_.values->effectStarts();
+	if (!starts) {
+		return starts.error();
+	}
+	std::vector<Time> frames;
+	for (const HostTime& start : starts.value()) {
+		frames.push_back(start.frames(moment().rate));
+	}
+	return frames;
 }
 
 AEGRIP_FXGRIP_NAMESPACE_END

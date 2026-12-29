@@ -55,6 +55,7 @@ struct Script {
 	std::function<Error(RenderContext&)> render;
 	std::function<std::unique_ptr<aegrip::OverlayControl>(aegrip::OverlayParameters&)> overlay;
 	std::function<Error(const aegrip::ImageView&, Time, long, Bytes&, bool&)> analyze;
+	std::function<CustomView(ParameterId, const CustomValue&)> customView;
 	std::function<void(EffectFactory&)> factory;
 	/*! Makes the objects. Empty makes the scripted ones. */
 	std::function<std::unique_ptr<Effect>()> make;
@@ -127,6 +128,7 @@ public:
 		return Error::none();
 	}
 	std::unique_ptr<aegrip::OverlayControl> createOverlay(aegrip::OverlayParameters& parameters) override { return script.overlay ? script.overlay(parameters) : nullptr; }
+	CustomView createCustomView(ParameterId id, const CustomValue& value) override { return script.customView ? script.customView(id, value) : CustomView{}; }
 	Error onAnalyzeFrame(const aegrip::ImageView& frame, Time time, long index, Bytes& record, bool& store) override { return script.analyze ? script.analyze(frame, time, index, record, store) : Error::none(); }
 	Error render(RenderContext& context) override
 	{

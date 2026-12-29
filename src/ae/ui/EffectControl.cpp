@@ -101,6 +101,14 @@ bool UiParameters::hostDrawsHandle(ParameterId id)
 	return access_.panel != ControlPanel::EffectControls && find(id, {ParamType::Point}) != nullptr;
 }
 
+Result<std::optional<RGB>> UiParameters::pickColor(const std::string& title, const RGB& start)
+{
+	if (Error error = refusal()) {
+		return error;
+	}
+	return host().pickColor(title, start);
+}
+
 ParamWriter UiParameters::writer() const
 {
 	if (Error error = refusal()) {

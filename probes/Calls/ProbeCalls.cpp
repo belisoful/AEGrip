@@ -145,7 +145,7 @@ class ProbeCalls final : public Effect {
 		probe::write("instance_renamed", Fields().add("from", from).add("id", instance.id()));
 	}
 
-	Error options(Instance& instance) const override
+	Error options(Instance& instance, std::string&) const override
 	{
 		logInstance("options", instance);
 		return Error::none();

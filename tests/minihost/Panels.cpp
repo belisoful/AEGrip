@@ -130,6 +130,20 @@ PF_Err drawingReference(PF_ContextH context, DRAWBOT_DrawRef* out)
 	return PF_Err_NONE;
 }
 
+PF_Err pickColor(const A_char* title, const PF_PixelFloat* start, PF_Boolean, PF_PixelFloat* out)
+{
+	if (runningEffect == nullptr || title == nullptr || start == nullptr) {
+		broken("the color picker opened outside a command, or without a title or a color");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	runningEffect->pickerStart = *start;
+	if (!runningEffect->picked) {
+		return static_cast<PF_Err>(PF_Interrupt_CANCEL);
+	}
+	*out = *runningEffect->picked;
+	return PF_Err_NONE;
+}
+
 PF_Err invalidate(PF_ContextH context, const PF_Rect*)
 {
 	PanelState& state = stateOf(context);
@@ -340,11 +354,31 @@ PF_Err closeProgress(PF_AppProgressDialogP)
 
 }  // namespace
 
+namespace {
+
+/*! After Effects takes the name while the parameters are declared alone. */
+PF_Err nameOptions(PF_ProgPtr reference, const A_char* name)
+{
+	const Call& call = callOf(reference, "PF_SetOptionsButtonName");
+	if (call.setup == nullptr || call.command != PF_Cmd_PARAMS_SETUP || !has(call.setup->flags, PF_OutFlag_I_DO_DIALOG)) {
+		broken("PF_SetOptionsButtonName was called outside PARAMS_SETUP or without PF_OutFlag_I_DO_DIALOG");
+		return PF_Err_BAD_CALLBACK_PARAM;
+	}
+	call.setup->optionsName = name;
+	return PF_Err_NONE;
+}
+
+}  // namespace
+
 const SuiteTable& panelSuites()
 {
 	static const SuiteTable table{
+		{{kPFEffectUISuite, kPFEffectUISuiteVersion1}, makeSuite<PF_EffectUISuite1>([](auto& s) { s.PF_SetOptionsButtonName = &nameOptions; })},
 		{{kPFEffectCustomUISuite, 1}, makeSuite<PF_EffectCustomUISuite1>([](auto& s) { s.PF_GetDrawingReference = &drawingReference; })},
-		{{kPFAppSuite, kPFAppSuiteVersion4}, makeSuite<PFAppSuite4>([](auto& s) { s.PF_InvalidateRect = &invalidate; })},
+		{{kPFAppSuite, kPFAppSuiteVersion4}, makeSuite<PFAppSuite4>([](auto& s) {
+			 s.PF_InvalidateRect = &invalidate;
+			 s.PF_AppColorPickerDialog = &pickColor;
+		 })},
 		{{kPFAppSuite, kPFAppSuiteVersion6}, makeSuite<PFAppSuite6>([](auto& s) {
 			 s.PF_CreateNewAppProgressDialog = &openProgress;
 			 s.PF_AppProgressDialogUpdate = &updateProgress;

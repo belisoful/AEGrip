@@ -58,6 +58,7 @@ bool ContentControl::penDown(const Point2D& point, OverlayModifiers modifiers, c
 	const bool again = clock && now - lastPress_ < doubleClickInterval;
 	lastPress_ = again ? -1 : now;
 	pressed_ = true;
+	last_ = point;
 	content_->mouseDown({point, modifiers, again ? 2 : 1});
 	return takeRedraw();
 }
@@ -65,6 +66,7 @@ bool ContentControl::penDown(const Point2D& point, OverlayModifiers modifiers, c
 bool ContentControl::penMotion(const Point2D& point, OverlayModifiers modifiers, const OverlayGeometry& geometry)
 {
 	if (pressed_) {
+		last_ = point;
 		content_->mouseDragged({point, modifiers, 1});
 		return takeRedraw();
 	}
@@ -82,6 +84,10 @@ bool ContentControl::penUp(const Point2D& point, OverlayModifiers modifiers, con
 {
 	if (!pressed_) {
 		return false;
+	}
+	// The host may end a drag at a place it has not reported. A content that follows the pointer gets it first.
+	if (point.x != last_.x || point.y != last_.y) {
+		content_->mouseDragged({point, modifiers, 1});
 	}
 	content_->mouseUp({point, modifiers, 1});
 	pressed_ = false;

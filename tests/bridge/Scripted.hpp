@@ -43,7 +43,7 @@ struct Script {
 	std::function<Error(const Everything&, ParamAppearance&, const Instance&)> appearance;
 	std::function<Error(const Everything&, const ParamReader&, DynamicFlags&)> dynamic;
 	std::function<Error(Instance&)> created;
-	std::function<Error(Instance&)> options;
+	std::function<Error(Instance&, std::string&)> options;
 	std::function<Error(Instance&, void*)> message;
 	std::function<std::string(bool)> dependencies;
 	std::function<std::unique_ptr<aegrip::EffectControl>(const Everything&, aegrip::ParameterId, aegrip::UiParameters&)> control;
@@ -87,7 +87,7 @@ public:
 	Error paramChanged(ParamChange& change) const override { return script.changed ? script.changed(*this, change) : Error::none(); }
 	Error updateParamsUI(ParamAppearance& appearance, const Instance& instance) const override { return script.appearance ? script.appearance(*this, appearance, instance) : Error::none(); }
 	Error dynamicFlags(const ParamReader& params, DynamicFlags& flags) const override { return script.dynamic ? script.dynamic(*this, params, flags) : Error::none(); }
-	Error options(Instance& instance) const override { return script.options(instance); }
+	Error options(Instance& instance, std::string& message) const override { return script.options(instance, message); }
 	Error messageReceived(Instance& instance, void* message) const override { return script.message(instance, message); }
 	std::string externalDependencies(const Instance&, bool missingOnly) const override { return script.dependencies(missingOnly); }
 	Error render(const RenderFrame& frame) const override { return script.render ? script.render(*this, frame) : frame.copy(kInput); }

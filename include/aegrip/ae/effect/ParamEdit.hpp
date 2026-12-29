@@ -25,6 +25,21 @@
 
 AEGRIP_NAMESPACE_BEGIN
 
+/*! A keyframe of a parameter, by its layer time. Introduced in AEGrip 0.1.0. */
+struct ParamKey {
+	HostTime time;
+	ParamValue value;
+};
+
+/*! A change of a parameter's keyframes: first the removals, then the keyframes to write. Introduced in
+    AEGrip 0.1.0. */
+struct ParamKeyEdit {
+	bool removesAll{false};
+	std::vector<HostTime> removed;
+	/*! A keyframe at a time that has one already takes its place. */
+	std::vector<ParamKey> written;
+};
+
 /*! What a parameter edit needs from the host. The bridge implements it. */
 class ParamHost {
 public:
@@ -38,10 +53,13 @@ public:
 	virtual Error setHidden(const ParamSpec& spec, int index, bool hidden) = 0;
 	virtual Error setEnabled(const ParamSpec& spec, int index, bool enabled) = 0;
 	virtual Error setName(const ParamSpec& spec, int index, const std::string& name) = 0;
+	/*! Shows other labels in a popup, whose number can be smaller than the declared one. */
+	virtual Error setEntries(const ParamSpec& spec, int index, const std::vector<PopupEntry>& entries);
 	/*! Reads the value at a time. */
 	virtual Error readAt(const ParamSpec& spec, int index, HostTime time, ParamValue& out) = 0;
 	/*! The times of the parameter's keyframes, in order. Empty for a parameter without any. */
 	virtual Result<std::vector<HostTime>> keyTimes(const ParamSpec& spec, int index) = 0;
+	virtual Error editKeys(const ParamSpec& spec, int index, const ParamKeyEdit& edit);
 	/*! The time of the command. */
 	virtual HostTime currentTime() const = 0;
 	/*! The frames per second of the composition or the sequence. */
@@ -58,6 +76,12 @@ public:
 	virtual Error readInput(HostTime time, const InputUse& use);
 	/*! Never null. */
 	virtual std::unique_ptr<ProgressDialog> startProgress(const std::string& title);
+	/*! Moves the time marker of the composition to a layer time. */
+	virtual Error movePlayhead(HostTime time);
+	/*! Where the layers start that have this effect, in layer times. */
+	virtual Result<std::vector<HostTime>> effectStarts();
+	/*! Shows the host's color picker, and waits for the user. Nothing for a cancel. */
+	virtual Result<std::optional<RGB>> pickColor(const std::string& title, const RGB& start);
 };
 
 /*! Reads the parameters' current values. */
@@ -131,9 +155,33 @@ public:
 	Error setEntry(PopupParam popup, std::string_view key);
 	/*! Writes the value of a parameter by its disk ID. */
 	Error write(ParameterId id, ParamValue value);
+	/*! Replaces the keyframes of a parameter. Without any keys the parameter has no keyframes afterwards, and
+	    the host decides which value remains. The host chooses how the value moves between two of them. The
+	    user can undo it as one step.
+
+		@return An error for a layer, a path, or an arbitrary value, for a parameter that does not animate,
+		and in a host without such a function, as Premiere Pro. The keyframes then stay. Introduced in
+		AEGrip 0.1.0. */
+	template <typename Handle>
+	Error setKeys(Handle handle, const std::vector<std::pair<HostTime, typename Handle::ValueType>>& keys)
+	{
+		ParamKeyEdit edit{true, {}, {}};
+		for (const auto& [time, value] : keys) {
+			edit.written.push_back({time, {Value(value), nullptr}});
+		}
+		return editKeys(handle.id, std::move(edit));
+	}
+	/*! Changes the keyframes of a parameter by its disk ID. The errors are those of `setKeys`. Introduced in
+	    AEGrip 0.1.0. */
+	Error editKeys(ParameterId id, ParamKeyEdit edit);
 	/*! Shows a text to the user after the command. A later text replaces it, and an error does too. Adobe
 	    cuts it at 255 bytes. */
 	void showMessage(std::string text) { host_.showMessage(std::move(text)); }
+	/*! Lets the user pick a color in the host's own window. The call returns after the user closed it.
+
+		@return Nothing for a cancel, and an error in a host without such a window (Q-PPRO-010). Introduced in
+		AEGrip 0.1.0. */
+	Result<std::optional<RGB>> pickColor(const std::string& title, const RGB& start) { return host_.pickColor(title, start); }
 };
 
 /*! A user's change of a parameter, or a click on a button. */
@@ -155,7 +203,7 @@ public:
 
 	/*! Lends a frame of the effect's input at a layer time: the layer in full size with the effects before
 	    this one. It takes as long as a render, so read frames only for a click that asks for them. Q-AE-014
-	    says why the size is stated.
+	    says why the size is stated. The channels are in the host's order, which `channelIndex` reads.
 
 		@return The error of `use`, `Cancelled` when the user stopped the render, or an error where the host
 		has no such function, as in Premiere Pro. */
@@ -163,6 +211,13 @@ public:
 	/*! A progress window for a long analysis. After Effects shows one at a time, and only once the work
 	    takes a while. Where the host has none, the object shows nothing and never cancels. */
 	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) { return host_.startProgress(title); }
+	/*! Moves the time marker of the composition to a time of this layer, which can lie outside of it. The
+	    user can undo it. An error in a host without compositions, such as Premiere Pro. */
+	Error movePlayhead(HostTime time) { return host_.movePlayhead(time); }
+	/*! The start of each layer of the composition that has this effect, from the top of the timeline. This
+	    layer is among them, and a layer counts once for each time the effect is on it. The times are of this
+	    layer, so one before its first frame is negative. An error in a host without compositions. */
+	Result<std::vector<HostTime>> effectStarts() { return host_.effectStarts(); }
 
 private:
 	ParameterId changed_;
@@ -191,6 +246,14 @@ public:
 	{
 		return rename(handle.id, name);
 	}
+
+	/*! Shows other entries in a popup, such as the ones that fit the choice in another popup. The project
+	    keeps the row of the user's choice, so the declaration states as many entries as the longest list has,
+	    and its keys name the rows.
+
+		@return An error for more entries than the declaration has, for an empty list, for fewer than the row
+		that is chosen, and where the host ignores new labels (Q-PPRO-003). */
+	Error setEntries(PopupParam popup, const std::vector<PopupEntry>& entries);
 
 	/*! The same by a disk ID. */
 	Error hide(ParameterId id, bool hidden);

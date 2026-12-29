@@ -18,6 +18,7 @@
 			});
 		}
 
+	With `d.rendersOnGpu` the scene draws on the GPU too, unless the options name an engine.
 	`SceneReading` lists the parameters. In After Effects the composition's camera and lights take their place
 	until the user turns that off (`CompositionScene`). The output is the layer's own rectangle.
 */

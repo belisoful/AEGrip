@@ -155,6 +155,7 @@ struct EffectModule::State {
 	void storeEdited(const raw::EntryArguments& call, const bridge::SharedSequence& shared, const Instance& instance) const;
 	Error event(const raw::EntryArguments& call);
 	Error userChangedParam(const raw::EntryArguments& call);
+	Error options(const raw::EntryArguments& call);
 	Error updateParamsUI(const raw::EntryArguments& call);
 	Error externalDependencies(const raw::EntryArguments& call);
 	Error queryDynamicFlags(const raw::EntryArguments& call);
@@ -265,6 +266,7 @@ Error EffectModule::State::dispatch(const raw::EntryArguments& call)
 		return globalSetdown();
 	case Command::ParamsSetup:
 		bridge::addParams(*call.in, *call.out, effect.params(), profile);
+		bridge::nameOptionsButton(*call.in, effect.descriptor().optionsName);
 		bridge::registerPanels(*call.in, effect, profile);
 		return Error::none();
 	case Command::SequenceSetup:
@@ -274,7 +276,7 @@ Error EffectModule::State::dispatch(const raw::EntryArguments& call)
 	case Command::SequenceSetdown:
 		return sequence(command, call);
 	case Command::Options:
-		return editSequence(call, [&](Instance& instance) { return effect.effect().options(instance); });
+		return options(call);
 	case Command::SmartPreRender:
 		return bridge::smartPreRender(render, extraOf<PF_PreRenderExtra>(call));
 	case Command::SmartRender:
@@ -649,6 +651,16 @@ Error EffectModule::State::userChangedParam(const raw::EntryArguments& call)
 	return error;
 }
 
+Error EffectModule::State::options(const raw::EntryArguments& call)
+{
+	std::string message;
+	const Error error = editSequence(call, [&](Instance& instance) { return declaration->effect().options(instance, message); });
+	if (!error && !message.empty()) {
+		bridge::copyText(message, call.out->return_msg, sizeof call.out->return_msg);
+	}
+	return error;
+}
+
 Error EffectModule::State::updateParamsUI(const raw::EntryArguments& call)
 {
 	if (!declaration->descriptor().updatesParameterUI || call.params == nullptr) {
@@ -680,18 +692,20 @@ Error EffectModule::State::queryDynamicFlags(const raw::EntryArguments& call)
 	const EffectDescriptor& effect = declaration->descriptor();
 	// The host passes no usable parameter array here, so the values come from checkouts.
 	bridge::CommandParams host(*call.in, nullptr, profile, plugin);
-	const DynamicFlags declared{effect.readsOtherTimes, effect.variesOverTime, effect.everyPixelIndependent};
+	const DynamicFlags declared{effect.readsOtherTimes, effect.variesOverTime, effect.everyPixelIndependent, effect.readsTransparentPixels};
 	DynamicFlags now = declared;
 	if (Error error = declaration->effect().dynamicFlags(ParamReader(declaration->params(), host), now)) {
 		return error;
 	}
-	if ((now.readsOtherTimes && !declared.readsOtherTimes) || (now.variesOverTime && !declared.variesOverTime) || (now.everyPixelIndependent && !declared.everyPixelIndependent)) {
+	if ((now.readsOtherTimes && !declared.readsOtherTimes) || (now.variesOverTime && !declared.variesOverTime) || (now.everyPixelIndependent && !declared.everyPixelIndependent) ||
+	    (now.readsTransparentPixels && !declared.readsTransparentPixels)) {
 		return Error::make(ErrorCode::Failed, "The effect failed.", "dynamicFlags turns on a flag that the descriptor does not state");
 	}
 	EffectFlags flags = declaration->flags();
 	flags.set(EffectFlag::OtherTimes, now.readsOtherTimes);
 	flags.set(EffectFlag::VariesWithoutParameters, now.variesOverTime);
 	flags.set(EffectFlag::EveryPixelIndependent, now.everyPixelIndependent);
+	flags.set(EffectFlag::ReadsTransparentPixels, now.readsTransparentPixels);
 	const bridge::OutFlags words = bridge::outFlags(flags);
 	call.out->out_flags = words.first;
 	call.out->out_flags2 = words.second;

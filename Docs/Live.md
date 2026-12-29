@@ -121,6 +121,12 @@ A step says *Log* where the report shows the answer, and *See* where a person ha
 | B28 | Render a composition with Probe Calls with `aerender` | Log: `render_engine` with the answer true, and no window | Q-AE-013 |
 | B29 | Spotlight and Vignette: change each parameter, use the menu of Spotlight, preview, save, and open | See: no difference to the mini host's description in `Plan.md` | The two adapters |
 | B30 | Look at the Effects menu and at the transitions | See: every AEGrip effect is a filter | Q-AE-015 |
+| B31 | Title and FxDynamicBrightness of `AEGrip-Examples`: click the fade, choose each preset, undo each, and do it again on a layer that starts at 2 s | See: the keyframes in the Timeline, their places, one undo for each click, and the picture at once | Keyframes |
+| B32 | FxSimpleColorCorrector of `AEGrip-Examples` on three layers of a composition: go to the next and the previous one, and undo | See: the time marker at the start of each layer, also of one that starts before this one | The time marker |
+| B33 | ColorGrid of `AEGrip-Examples`: click a cell, choose a color, and cancel the second time. Do it in a project with a working space and 32 bits | See: the chosen color in the cell and in the picture, and no change after the cancel | The color picker |
+| B34 | Supervisor of `AEGrip-Examples`: change the mode, open the menu, save, open the project, and undo the mode | See: the entries of the mode in the menu each time, and the row that was chosen | Entries at run time |
+| B35 | SmartyPants of `AEGrip-Examples`: change the background color of the composition, and undo | See: the frame renders again each time | The background color |
+| B36 | Checkout of `AEGrip-Examples` in After Effects and in Premiere Pro | See: the name *More...* on the button | The Options button |
 
 ## 6. Part C: Premiere Pro
 

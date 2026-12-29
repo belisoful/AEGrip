@@ -446,7 +446,8 @@ TEST_F(Bridge, ThePanelFollowsTheParameters)
 TEST_F(Bridge, DialogsMessagesAndDependenciesReachTheEffect)
 {
 	script.describe = [](auto& d) { d.optionsDialog = d.externalDependencies = true; };
-	script.options = [](Instance& instance) {
+	script.options = [](Instance& instance, std::string& message) {
+		message = "The note is kept.";
 		instance.edit<Note>().text = "chosen";
 		return Error::none();
 	};
@@ -460,6 +461,7 @@ TEST_F(Bridge, DialogsMessagesAndDependenciesReachTheEffect)
 	EXPECT_TRUE(has(plugin->flags, PF_OutFlag_I_HAVE_EXTERNAL_DEPENDENCIES));
 	AppliedEffect effect(*plugin, layer());
 	EXPECT_EQ(effect.send(PF_Cmd_DO_DIALOG), PF_Err_NONE);
+	EXPECT_EQ(effect.message, "The note is kept.");
 	std::string message;
 	EXPECT_EQ(effect.send(PF_Cmd_COMPLETELY_GENERAL, &message), PF_Err_NONE);
 	EXPECT_EQ(message, "chosen");

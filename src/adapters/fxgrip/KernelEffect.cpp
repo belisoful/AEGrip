@@ -37,7 +37,8 @@ KernelImage lookupImage(const KernelMetadata& metadata, const KernelBinding& bin
 	}
 	KernelImage image;
 	image.connected = true;
-	image.cpu = pixels->view();
+	// A curve's row is its number, and row 0 of Adobe's textures is the top one.
+	image.cpu = mirroredRows(pixels->view());
 	image.owner = pixels;
 	image.colorManaged = false;
 	return image;

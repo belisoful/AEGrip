@@ -158,6 +158,7 @@
     "archetypes/GeneratorEffect",
     "archetypes/KernelImageEffect",
     "archetypes/KernelProgram",
+    "archetypes/RetimerEffect",
     "archetypes/TransformEffect",
     "archetypes/TransitionEffect"
   ],

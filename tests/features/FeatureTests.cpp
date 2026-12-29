@@ -5,11 +5,13 @@
 
 #include <aegrip/ae/features/About.hpp>
 #include <aegrip/ae/features/Debug.hpp>
+#include <aegrip/ae/features/FontMenu.hpp>
 #include <aegrip/ae/features/InstanceTracker.hpp>
 #include <aegrip/ae/features/Licensing.hpp>
 #include <aegrip/ae/features/Localization.hpp>
 #include <aegrip/ae/features/Versioning.hpp>
 #include <aegrip/ae/features/Visibility.hpp>
+#include <aegrip/core/FontCatalog.hpp>
 #include <aegrip/core/LicensingProviders.hpp>
 
 #include <gtest/gtest.h>
@@ -158,6 +160,35 @@ std::shared_ptr<const EffectDeclaration> ruled(std::vector<VisibilityRule> rules
 }
 
 }  // namespace
+
+TEST(FontMenuFeature, KeepsTheNameOfThePickedFamily)
+{
+	FontMenu* font = nullptr;
+	const auto declared = [&](FontMenuSpec spec) {
+		return plain([&font, spec](EffectDescriptor& descriptor) { font = &descriptor.add<FontMenu>(spec); }, [&font](ParamDeclarations& params) { font->declare(params); });
+	};
+	const auto effect = declared({.id = 5, .familyId = 6, .family = "Missing Sans", .families = {"Alpha", "Beta"}});
+	const ParamSpec* menu = effect->params().find(5);
+	ASSERT_NE(menu, nullptr);
+	EXPECT_EQ(menu->entries.size(), 3u) << "the family of a new effect is listed in any case";
+	EXPECT_TRUE(effect->params().find(6)->hidden);
+
+	PanelHost host(afterEffects());
+	EXPECT_EQ(font->family(ParamReader(effect->params(), host)), "Missing Sans");
+	Instance instance = Instance::create(nullptr);
+	ASSERT_FALSE(pick(*effect, host, 5, "Beta", instance));
+	EXPECT_EQ(font->family(ParamReader(effect->params(), host)), "Beta");
+	host.values[5] = {Value(effect->params().find(5)->entryIndex("Alpha")), nullptr};
+	EXPECT_EQ(font->family(ParamReader(effect->params(), host)), "Beta") << "the place names another font on another machine";
+
+	PanelHost sequence(premiere());
+	ASSERT_FALSE(pick(*effect, sequence, 5, "Beta", instance));
+	EXPECT_EQ(sequence.values.count(6), 0u) << "Premiere Pro keeps no written value (Q-PPRO-001)";
+	EXPECT_EQ(font->family(ParamReader(effect->params(), sequence)), "Beta");
+
+	const auto system = declared({.id = 5, .familyId = 6});
+	EXPECT_GE(system->params().find(5)->entries.size(), systemFontFamilies().size());
+}
 
 TEST(VisibilityFeature, AppliesItsRulesToTheCurrentValues)
 {

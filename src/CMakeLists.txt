@@ -207,6 +207,7 @@ add_library(aegrip_ae STATIC
   ae/effect/Effect.cpp
   ae/effect/EffectDescriptor.cpp
   ae/effect/FrameKernel.cpp
+  ae/effect/FrameStage.cpp
   ae/effect/HostTime.cpp
   ae/effect/Instance.cpp
   ae/effect/InstanceState.cpp
@@ -235,6 +236,7 @@ add_library(aegrip_features STATIC
   ae/features/CompositionScene.cpp
   ae/features/Debug.cpp
   ae/features/EffectWindow.cpp
+  ae/features/FontMenu.cpp
   ae/features/Inference.cpp
   ae/features/InferenceClip.cpp
   ae/features/InferencePass.cpp
@@ -357,6 +359,7 @@ add_library(aegrip_ofxgrip STATIC
   adapters/ofxgrip/RenderStage.cpp
   adapters/ofxgrip/PhysicsBake.cpp
   adapters/ofxgrip/RenderExtras.cpp
+  adapters/ofxgrip/RetimerEffect.cpp
   adapters/ofxgrip/SceneCapture.cpp
   adapters/ofxgrip/Shutter.cpp
   adapters/ofxgrip/SpaceImageEffect.cpp

@@ -247,7 +247,15 @@ PF_Err addParam(PF_ProgPtr reference, PF_ParamIndex index, PF_ParamDef* def)
 		}
 	}
 	call.setup->params.push_back(*def);
-	call.setup->paramTexts.emplace_back(text == nullptr ? "" : text);
+	const char* kept = call.setup->paramTexts.emplace_back(text == nullptr ? "" : text).c_str();
+	PF_ParamDef& own = call.setup->params.back();
+	if (def->param_type == PF_Param_POPUP) {
+		own.u.pd.u.PF_DEF_NAMESPTR = kept;
+	} else if (def->param_type == PF_Param_CHECKBOX) {
+		own.u.bd.u.PF_DEF_NAMEPTR = kept;
+	} else if (def->param_type == PF_Param_BUTTON) {
+		own.u.button_d.u.PF_DEF_NAMESPTR = kept;
+	}
 	return PF_Err_NONE;
 }
 
@@ -452,6 +460,14 @@ PF_Err updateParamUI(PF_ProgPtr reference, PF_ParamIndex index, const PF_ParamDe
 	PF_ParamDef& shown = call.effect->state.values.at(static_cast<std::size_t>(index));
 	shown.ui_flags = def->ui_flags;
 	std::memcpy(shown.PF_DEF_NAME, def->PF_DEF_NAME, sizeof shown.PF_DEF_NAME);
+	if (def->param_type == PF_Param_POPUP && def->u.pd.u.PF_DEF_NAMESPTR != shown.u.pd.u.PF_DEF_NAMESPTR) {
+		shown.u.pd.num_choices = def->u.pd.num_choices;
+		shown.u.pd.u.PF_DEF_NAMESPTR = def->u.pd.u.PF_DEF_NAMESPTR;
+		call.effect->entries[index] = def->u.pd.u.PF_DEF_NAMESPTR;
+		if (std::count(call.effect->entries[index].begin(), call.effect->entries[index].end(), '|') + 1 != def->u.pd.num_choices) {
+			broken("a popup's number of entries is not that of its text");
+		}
+	}
 	call.effect->shown[index] = shown;
 	return PF_Err_NONE;
 }
@@ -591,7 +607,7 @@ A_Err effectReference(AEGP_PluginID plugin, PF_ProgPtr reference, AEGP_EffectRef
 		broken("an AEGP suite got a wrong plug-in ID or no effect");
 	}
 	++call.references;
-	*out = reinterpret_cast<AEGP_EffectRefH>(new Reference{&call, 0});
+	*out = reinterpret_cast<AEGP_EffectRefH>(new Reference{&call, CompositionLayer::kThisEffect});
 	return A_Err_NONE;
 }
 
@@ -612,23 +628,176 @@ A_Err freeReference(Handle handle)
 	return A_Err_NONE;
 }
 
-A_Err insertKeyframe(AEGP_StreamRefH stream, AEGP_LTimeMode, const A_Time* time, AEGP_KeyframeIndex* index)
+/*! Puts a stream's value into a definition. */
+void putStreamValue(const AEGP_StreamVal2& value, PF_ParamDef& def)
+{
+	const auto fixed = [](double number) { return static_cast<PF_Fixed>(std::lround(number * 65536)); };
+	const auto byte = [](double part) { return static_cast<A_u_char>(std::lround(std::clamp(part, 0.0, 1.0) * 255)); };
+	switch (def.param_type) {
+	case PF_Param_FLOAT_SLIDER:
+		def.u.fs_d.value = value.one_d;
+		break;
+	case PF_Param_ANGLE:
+		def.u.ad.value = fixed(value.one_d);
+		break;
+	case PF_Param_CHECKBOX:
+		def.u.bd.value = static_cast<PF_ParamValue>(value.one_d);
+		break;
+	case PF_Param_POPUP:
+		def.u.pd.value = static_cast<PF_ParamValue>(value.one_d);
+		break;
+	case PF_Param_COLOR:
+		def.u.cd.value = {255, byte(value.color.redF), byte(value.color.greenF), byte(value.color.blueF)};
+		break;
+	case PF_Param_POINT:
+		def.u.td.x_value = fixed(value.two_d.x);
+		def.u.td.y_value = fixed(value.two_d.y);
+		break;
+	case PF_Param_POINT_3D:
+		def.u.point3d_d.x_value = value.three_d.x;
+		def.u.point3d_d.y_value = value.three_d.y;
+		def.u.point3d_d.z_value = value.three_d.z;
+		break;
+	default:
+		broken("a keyframe of a parameter type without a stream value");
+	}
+}
+
+/*! The value between two keyframes, on a straight line. */
+AEGP_StreamVal2 between(const std::map<double, AEGP_StreamVal2>& keys, double seconds)
+{
+	const auto next = keys.lower_bound(seconds);
+	if (next == keys.begin()) {
+		return next->second;
+	}
+	const auto last = std::prev(next);
+	if (next == keys.end()) {
+		return last->second;
+	}
+	const double part = (seconds - last->first) / (next->first - last->first);
+	AEGP_StreamVal2 out = last->second;
+	// The four numbers of a color are the largest value a parameter has.
+	const auto mix = [part](double a, double b) { return a + (b - a) * part; };
+	out.color = {mix(out.color.alphaF, next->second.color.alphaF), mix(out.color.redF, next->second.color.redF), mix(out.color.greenF, next->second.color.greenF), mix(out.color.blueF, next->second.color.blueF)};
+	return out;
+}
+
+/*! Shows the changed keyframes of a stream to the renders and to the functions of the user interface. */
+void applyKeyframes(const Reference& reference)
+{
+	AppliedEffect& effect = *reference.call->effect;
+	const auto& keys = effect.keyframes[reference.index];
+	std::vector<double>& times = effect.state.keys[reference.index];
+	times.clear();
+	for (const auto& [time, value] : keys) {
+		times.push_back(time);
+	}
+	if (keys.empty()) {
+		effect.state.animated.erase(reference.index);
+		return;
+	}
+	effect.state.colors.erase(reference.index);
+	effect.state.animated[reference.index] = [keys](double seconds, PF_ParamDef& def) { putStreamValue(between(keys, seconds), def); };
+}
+
+/*! The keyframes of a stream. The ones a test placed count from the first look on. */
+std::map<double, AEGP_StreamVal2>& keyframesOf(const Reference& reference)
+{
+	AppliedEffect& effect = *reference.call->effect;
+	const auto [found, isNew] = effect.keyframes.try_emplace(reference.index);
+	const auto placed = effect.state.keys.find(reference.index);
+	if (isNew && placed != effect.state.keys.end()) {
+		for (const double time : placed->second) {
+			found->second[time] = {};
+		}
+	}
+	return found->second;
+}
+
+A_Err insertKeyframe(AEGP_StreamRefH stream, AEGP_LTimeMode mode, const A_Time* time, AEGP_KeyframeIndex* index)
 {
 	const auto& reference = *reinterpret_cast<const Reference*>(stream);
-	auto& keys = reference.call->effect->keyframes[reference.index];
+	if (mode != AEGP_LTimeMode_LayerTime || time->scale == 0) {
+		broken("AEGP_InsertKeyframe got a time that is not a layer time");
+		return A_Err_PARAMETER;
+	}
+	auto& keys = keyframesOf(reference);
 	const auto [key, inserted] = keys.try_emplace(static_cast<double>(time->value) / static_cast<double>(time->scale));
 	*index = static_cast<AEGP_KeyframeIndex>(std::distance(keys.begin(), key));
+	applyKeyframes(reference);
+	return A_Err_NONE;
+}
+
+A_Err keyframeCount(AEGP_StreamRefH stream, A_long* count)
+{
+	*count = static_cast<A_long>(keyframesOf(*reinterpret_cast<const Reference*>(stream)).size());
+	return A_Err_NONE;
+}
+
+/*! The place of a keyframe, or null for an index that does not exist. */
+std::map<double, AEGP_StreamVal2>::iterator keyframeAt(const Reference& reference, AEGP_KeyframeIndex index)
+{
+	auto& keys = keyframesOf(reference);
+	if (index < 0 || index >= static_cast<AEGP_KeyframeIndex>(keys.size())) {
+		broken("a keyframe that does not exist was named");
+		return keys.end();
+	}
+	return std::next(keys.begin(), index);
+}
+
+A_Err keyframeTime(AEGP_StreamRefH stream, AEGP_KeyframeIndex index, AEGP_LTimeMode, A_Time* time)
+{
+	const auto& reference = *reinterpret_cast<const Reference*>(stream);
+	const auto key = keyframeAt(reference, index);
+	if (key == keyframesOf(reference).end()) {
+		return A_Err_PARAMETER;
+	}
+	*time = {static_cast<A_long>(std::lround(key->first * 24000)), 24000};
+	return A_Err_NONE;
+}
+
+A_Err deleteKeyframe(AEGP_StreamRefH stream, AEGP_KeyframeIndex index)
+{
+	const auto& reference = *reinterpret_cast<const Reference*>(stream);
+	const auto key = keyframeAt(reference, index);
+	if (key == keyframesOf(reference).end()) {
+		return A_Err_PARAMETER;
+	}
+	keyframesOf(reference).erase(key);
+	applyKeyframes(reference);
+	return A_Err_NONE;
+}
+
+int openUndoGroups = 0;
+
+A_Err startUndoGroup(const A_char*)
+{
+	if (runningEffect == nullptr) {
+		broken("AEGP_StartUndoGroup outside a command of an effect");
+		return A_Err_PARAMETER;
+	}
+	++runningEffect->undoGroups;
+	++openUndoGroups;
+	return A_Err_NONE;
+}
+
+A_Err endUndoGroup()
+{
+	if (--openUndoGroups < 0) {
+		broken("AEGP_EndUndoGroup without a start");
+	}
 	return A_Err_NONE;
 }
 
 A_Err setKeyframeValue(AEGP_StreamRefH stream, AEGP_KeyframeIndex index, const AEGP_StreamValue2* value)
 {
 	const auto& reference = *reinterpret_cast<const Reference*>(stream);
-	auto& keys = reference.call->effect->keyframes[reference.index];
-	if (index < 0 || index >= static_cast<AEGP_KeyframeIndex>(keys.size())) {
+	const auto key = keyframeAt(reference, index);
+	if (key == keyframesOf(reference).end()) {
 		return A_Err_PARAMETER;
 	}
-	std::next(keys.begin(), index)->second = value->val.one_d;
+	key->second = value->val;
+	applyKeyframes(reference);
 	return A_Err_NONE;
 }
 
@@ -674,7 +843,7 @@ A_Err setStreamFlag(AEGP_StreamRefH stream, AEGP_DynStreamFlags flag, A_Boolean 
 /*! The composition of the effect that asked last on this thread. */
 thread_local const Composition* currentComposition = nullptr;
 /*! Stands for the effect's own layer. */
-const CompositionLayer kOwnLayer{AEGP_ObjectType_AV, AEGP_LightType_NONE, {}, true, {}, 0, 0, 0};
+const CompositionLayer kOwnLayer{AEGP_ObjectType_AV, AEGP_LightType_NONE, {}, true, {}, 0, 0, 0, 0, {CompositionLayer::kThisEffect}};
 
 const CompositionLayer& layerOf(AEGP_LayerH layer)
 {
@@ -694,6 +863,10 @@ double secondsOf(const A_Time& time)
 const Composition& compositionOf(PF_ProgPtr reference, const char* function)
 {
 	const Call& call = callOf(reference, function);
+	if (call.command == PF_Cmd_USER_CHANGED_PARAM && call.effect != nullptr) {
+		currentComposition = &call.effect->state.composition;
+		return *currentComposition;
+	}
 	if (call.command != PF_Cmd_SMART_PRE_RENDER || call.scene == nullptr) {
 		broken(std::string(function) + " was called outside a render");
 	}
@@ -714,9 +887,7 @@ thread_local Call* layerCall = nullptr;
 A_Err effectLayer(PF_ProgPtr reference, AEGP_LayerH* out)
 {
 	layerCall = &callOf(reference, "AEGP_GetEffectLayer");
-	if (layerCall->command != PF_Cmd_USER_CHANGED_PARAM) {
-		compositionOf(reference, "AEGP_GetEffectLayer");
-	}
+	compositionOf(reference, "AEGP_GetEffectLayer");
 	*out = handleOf(kOwnLayer);
 	return A_Err_NONE;
 }
@@ -788,6 +959,50 @@ A_Err layerByIndex(AEGP_CompH composition, A_long index, AEGP_LayerH* out)
 {
 	const std::vector<CompositionLayer>& layers = reinterpret_cast<const Composition*>(composition)->layers;
 	*out = handleOf(static_cast<std::size_t>(index) < layers.size() ? layers[static_cast<std::size_t>(index)] : kOwnLayer);
+	return A_Err_NONE;
+}
+
+A_Err layerStart(AEGP_LayerH layer, AEGP_LTimeMode mode, A_Time* out)
+{
+	if (mode != AEGP_LTimeMode_CompTime) {
+		broken("AEGP_GetLayerInPoint was not asked in composition time");
+	}
+	const double start = layer == handleOf(kOwnLayer) ? currentComposition->layerStart : layerOf(layer).start;
+	*out = {static_cast<A_long>(std::lround(start * 24000)), 24000};
+	return A_Err_NONE;
+}
+
+A_Err layerTime(AEGP_LayerH layer, const A_Time* time, A_Time* out)
+{
+	const double start = layer == handleOf(kOwnLayer) ? currentComposition->layerStart : layerOf(layer).start;
+	*out = {time->value - static_cast<A_long>(std::lround(start * static_cast<double>(time->scale))), time->scale};
+	return A_Err_NONE;
+}
+
+A_Err layerEffect(AEGP_PluginID plugin, AEGP_LayerH layer, AEGP_EffectIndex index, AEGP_EffectRefH* out)
+{
+	const std::vector<int>& effects = layerOf(layer).effects;
+	if (plugin != 77 || layerCall == nullptr || index < 0 || index >= static_cast<AEGP_EffectIndex>(effects.size())) {
+		broken("AEGP_GetLayerEffectByIndex got a wrong plug-in ID or no such effect");
+		return A_Err_PARAMETER;
+	}
+	++layerCall->references;
+	*out = reinterpret_cast<AEGP_EffectRefH>(new Reference{layerCall, effects[static_cast<std::size_t>(index)]});
+	return A_Err_NONE;
+}
+
+A_Err backgroundColor(AEGP_CompH composition, AEGP_ColorVal* out)
+{
+	*out = reinterpret_cast<const Composition*>(composition)->background;
+	return A_Err_NONE;
+}
+
+A_Err setTimeMarker(AEGP_ItemH item, const A_Time* time)
+{
+	if (layerCall == nullptr || layerCall->command != PF_Cmd_USER_CHANGED_PARAM) {
+		broken("AEGP_SetItemCurrentTime was called outside a user's change");
+	}
+	reinterpret_cast<Composition*>(item)->timeMarker = secondsOf(*time);
 	return A_Err_NONE;
 }
 
@@ -924,6 +1139,8 @@ const SuiteTable& suites()
 			{{kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6}, make(AEGP_UtilitySuite6{}, [](auto& s) {
 				 s.AEGP_RegisterWithAEGP = &registerPlugin;
 				 s.AEGP_ExecuteScript = &runScript;
+				 s.AEGP_StartUndoGroup = &startUndoGroup;
+				 s.AEGP_EndUndoGroup = &endUndoGroup;
 			 })},
 			{{kAEGPMemorySuite, kAEGPMemorySuiteVersion1}, make(AEGP_MemorySuite1{}, [](auto& s) {
 				 s.AEGP_LockMemHandle = [](AEGP_MemHandle handle, void** out) -> A_Err { return *out = *reinterpret_cast<PF_Handle>(handle), A_Err_NONE; };
@@ -931,6 +1148,9 @@ const SuiteTable& suites()
 				 s.AEGP_FreeMemHandle = [](AEGP_MemHandle handle) -> A_Err { return dispose(reinterpret_cast<PF_Handle>(handle)), A_Err_NONE; };
 			 })},
 			{{kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5}, make(AEGP_KeyframeSuite5{}, [](auto& s) {
+				 s.AEGP_GetStreamNumKFs = &keyframeCount;
+				 s.AEGP_GetKeyframeTime = &keyframeTime;
+				 s.AEGP_DeleteKeyframe = &deleteKeyframe;
 				 s.AEGP_InsertKeyframe = &insertKeyframe;
 				 s.AEGP_SetKeyframeValue = &setKeyframeValue;
 			 })},
@@ -945,6 +1165,8 @@ const SuiteTable& suites()
 				 s.AEGP_GetLayerParentComp = &layerComposition;
 				 s.AEGP_GetCompNumLayers = &layerCount;
 				 s.AEGP_GetCompLayerByIndex = &layerByIndex;
+				 s.AEGP_GetLayerInPoint = &layerStart;
+				 s.AEGP_ConvertCompToLayerTime = &layerTime;
 				 s.AEGP_GetLayerObjectType = [](AEGP_LayerH layer, AEGP_ObjectType* out) -> A_Err { return *out = layerOf(layer).object, A_Err_NONE; };
 				 s.AEGP_IsVideoActive = [](AEGP_LayerH layer, AEGP_LTimeMode, const A_Time*, A_Boolean* out) -> A_Err { return *out = layerOf(layer).on ? TRUE : FALSE, A_Err_NONE; };
 				 s.AEGP_GetLayerToWorldXform = [](AEGP_LayerH layer, const A_Time* time, A_Matrix4* out) -> A_Err { return *out = layerOf(layer).toWorld(secondsOf(*time)), A_Err_NONE; };
@@ -952,7 +1174,17 @@ const SuiteTable& suites()
 			{{kAEGPLightSuite, kAEGPLightSuiteVersion2}, make(AEGP_LightSuite2{}, [](auto& s) {
 				 s.AEGP_GetLightType = [](AEGP_LayerH layer, AEGP_LightType* out) -> A_Err { return *out = static_cast<AEGP_LightType>(layerOf(layer).light), A_Err_NONE; };
 			 })},
-			{{kAEGPEffectSuite, kAEGPEffectSuiteVersion4}, make(AEGP_EffectSuite4{}, [](auto& s) { s.AEGP_DisposeEffect = &freeReference<AEGP_EffectRefH>; })},
+			{{kAEGPEffectSuite, kAEGPEffectSuiteVersion4}, make(AEGP_EffectSuite4{}, [](auto& s) {
+				 s.AEGP_DisposeEffect = &freeReference<AEGP_EffectRefH>;
+				 s.AEGP_GetLayerNumEffects = [](AEGP_LayerH layer, A_long* out) -> A_Err { return *out = static_cast<A_long>(layerOf(layer).effects.size()), A_Err_NONE; };
+				 s.AEGP_GetLayerEffectByIndex = &layerEffect;
+				 s.AEGP_GetInstalledKeyFromLayerEffect = [](AEGP_EffectRefH effect, AEGP_InstalledEffectKey* out) -> A_Err { return *out = reinterpret_cast<const Reference*>(effect)->index, A_Err_NONE; };
+			 })},
+			{{kAEGPCompSuite, kAEGPCompSuiteVersion10}, make(AEGP_CompSuite10{}, [](auto& s) {
+				 s.AEGP_GetItemFromComp = [](AEGP_CompH composition, AEGP_ItemH* out) -> A_Err { return *out = reinterpret_cast<AEGP_ItemH>(composition), A_Err_NONE; };
+				 s.AEGP_GetCompBGColor = &backgroundColor;
+			 })},
+			{{kAEGPItemSuite, kAEGPItemSuiteVersion8}, make(AEGP_ItemSuite8{}, [](auto& s) { s.AEGP_SetItemCurrentTime = &setTimeMarker; })},
 			{{kAEGPLayerRenderOptionsSuite, kAEGPLayerRenderOptionsSuiteVersion2}, make(AEGP_LayerRenderOptionsSuite2{}, [](auto& s) {
 				 s.AEGP_NewFromUpstreamOfEffect = &upstreamOrder;
 				 s.AEGP_Dispose = &endOrder<AEGP_LayerRenderOptionsH>;
@@ -1362,6 +1594,34 @@ bool Rendered::operator==(const Rendered& other) const
 
 // ---- AppliedEffect ----------------------------------------------------------------------------------
 
+namespace {
+
+/*! The declared value of such a parameter is for old projects only. */
+void startWithDefault(PF_ParamDef& def)
+{
+	switch (def.param_type) {
+	case PF_Param_CHECKBOX:
+		def.u.bd.value = def.u.bd.dephault;
+		break;
+	case PF_Param_POPUP:
+		def.u.pd.value = def.u.pd.dephault;
+		break;
+	case PF_Param_FLOAT_SLIDER:
+		def.u.fs_d.value = def.u.fs_d.dephault;
+		break;
+	case PF_Param_ANGLE:
+		def.u.ad.value = def.u.ad.dephault;
+		break;
+	case PF_Param_COLOR:
+		def.u.cd.value = def.u.cd.dephault;
+		break;
+	default:
+		break;
+	}
+}
+
+}  // namespace
+
 AppliedEffect::AppliedEffect(const Plugin& plugin, Picture layer) : state(plugin), plugin_(plugin)
 {
 	static std::atomic<A_long> next{4000};
@@ -1371,6 +1631,9 @@ AppliedEffect::AppliedEffect(const Plugin& plugin, Picture layer) : state(plugin
 		PF_ParamDef def = plugin.params[i];
 		if (def.param_type == PF_Param_ARBITRARY_DATA) {
 			def.u.arb_d.value = Arbitrary(plugin, static_cast<int>(i)).copy(def.u.arb_d.dephault);
+		}
+		if (has(def.flags, PF_ParamFlag_USE_VALUE_FOR_OLD_PROJECTS)) {
+			startWithDefault(def);
 		}
 		// The defaults of a point are percent of the layer, and its values are pixels.
 		if (def.param_type == PF_Param_POINT) {

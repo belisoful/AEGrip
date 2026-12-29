@@ -1,0 +1,34 @@
+diff --git a/include/aegrip/adapters/ofxgrip/RetimerEffect.hpp b/include/aegrip/adapters/ofxgrip/RetimerEffect.hpp
+--- a/include/aegrip/adapters/ofxgrip/RetimerEffect.hpp
++++ b/include/aegrip/adapters/ofxgrip/RetimerEffect.hpp
+@@ -4,15 +4,16 @@
+ 	@file  RetimerEffect.hpp
+ 	@brief The base of an effect that shows its input at another time.
+ 
+-	Introduced in AEGrip 0.1.0. The effect runs in the Retimer context, where the host states the
+-	time of the source. An effect that finds the time itself adds the Filter context in `configure`
+-	and overrides `sourceTime`. A time on a frame shows that frame without a render. The default
+-	render between two frames blends them.
++	Introduced in AEGrip 0.1.0. The effect finds the time of the source in `sourceTime`. A time on a frame
++	shows that frame without a render. The default render between two frames blends them.
++	@discussion This differs from OfxGrip: Adobe's hosts have no Retimer context, so no host states a time and
++	the effect is a filter. Its layer keeps its length.
+ */
+ #pragma once
+ 
+ #include <aegrip/adapters/ofxgrip/Namespace.hpp>
+ 
++#include <aegrip/adapters/ofxgrip/Names.hpp>
+ #include <aegrip/adapters/ofxgrip/ImageEffect.hpp>
+ 
+ AEGRIP_OFXGRIP_NAMESPACE_BEGIN
+@@ -29,8 +30,7 @@ protected:
+ 	/*! Fills in the rest of the effect descriptor. It may change what the base set. */
+ 	virtual void configure(EffectDescriptor& effect) = 0;
+ 	virtual void declare(ContextDescriptor& context) { (void)context; }
+-	/*! The time of the source the frame shows. The default is the host's, and the frame's own time
+-	    outside the Retimer context. */
++	/*! The time of the source the frame shows. The default is the frame's own time. */
+ 	virtual Time sourceTime(const RenderSnapshot& snapshot) const;
+ 	/*! Renders a time between two frames. `amount` is above 0 and below 1, unless a host renders an
+ 	    identity. Where the source has one of the two frames, it stands for both. */

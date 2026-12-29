@@ -24,6 +24,9 @@ AEGRIP_NAMESPACE_BEGIN
 namespace bridge {
 
 /*! Declares every parameter to the host. */
+/*! Names the button that opens the effect's options. The host takes the name while the parameters are declared
+    alone. A host without the function shows its own word. */
+void nameOptionsButton(const PF_InData& in, const std::string& name);
 void addParams(const PF_InData& in, PF_OutData& out, const ParamTable& params, const HostProfile& profile);
 
 /*! The value of a definition the host filled in. */
@@ -68,8 +71,10 @@ public:
 	Error setHidden(const ParamSpec& spec, int index, bool hidden) override;
 	Error setEnabled(const ParamSpec& spec, int index, bool enabled) override;
 	Error setName(const ParamSpec& spec, int index, const std::string& name) override;
+	Error setEntries(const ParamSpec& spec, int index, const std::vector<PopupEntry>& entries) override;
 	Error readAt(const ParamSpec& spec, int index, HostTime time, ParamValue& out) override;
 	Result<std::vector<HostTime>> keyTimes(const ParamSpec& spec, int index) override;
+	Error editKeys(const ParamSpec& spec, int index, const ParamKeyEdit& edit) override;
 	HostTime currentTime() const override { return HostTime(in_.current_time, in_.time_scale); }
 	Rational frameRate() const override;
 	HostTime duration() const override { return HostTime(in_.total_time, in_.time_scale); }
@@ -77,6 +82,9 @@ public:
 	void showMessage(std::string text) override { message_ = std::move(text); }
 	Error readInput(HostTime time, const InputUse& use) override;
 	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) override;
+	Error movePlayhead(HostTime time) override;
+	Result<std::vector<HostTime>> effectStarts() override;
+	Result<std::optional<RGB>> pickColor(const std::string& title, const RGB& start) override;
 	/*! The text to show after the command, or empty. */
 	const std::string& message() const noexcept { return message_; }
 

@@ -81,6 +81,9 @@ public:
 	virtual Error keyframeCount(ParameterId id, int& out) = 0;
 	virtual Error keyframeTime(ParameterId id, int index, Time& out) = 0;
 	virtual Error deleteAllKeyframes(ParameterId id) = 0;
+	/*! Removes the keyframes of a parameter and writes new ones. After an error the parameter can be left
+	    with a part of them. Introduced in AEGrip 0.1.0. */
+	virtual Error replaceKeyframes(ParameterId id, const std::vector<std::pair<Time, Value>>& keys);
 	/*! Whether a write is legal right now. */
 	virtual bool canWrite() const = 0;
 	/*! The manifest record for an ID, or null. */

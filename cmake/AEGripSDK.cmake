@@ -23,6 +23,9 @@ if(NOT EXISTS "${AEGRIP_AE_SDK_EXAMPLES}/Headers/AE_Effect.h")
   message(FATAL_ERROR "AEGRIP_AE_SDK holds no Examples/Headers/AE_Effect.h: ${AEGRIP_AE_SDK}")
 endif()
 
+# A project that adds AEGrip as a subdirectory builds plug-ins too, and it does not see this variable.
+set_property(GLOBAL PROPERTY AEGRIP_AE_SDK_EXAMPLES "${AEGRIP_AE_SDK_EXAMPLES}")
+
 add_library(aegrip_ae_sdk INTERFACE)
 add_library(AEGrip::ae_sdk ALIAS aegrip_ae_sdk)
 target_include_directories(aegrip_ae_sdk SYSTEM INTERFACE

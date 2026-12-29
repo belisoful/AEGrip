@@ -34,6 +34,7 @@ struct DynamicFlags {
 	bool readsOtherTimes{false};
 	bool variesOverTime{false};
 	bool everyPixelIndependent{false};
+	bool readsTransparentPixels{false};
 	bool operator==(const DynamicFlags&) const = default;
 };
 
@@ -97,11 +98,12 @@ public:
 		(void)instance;
 		return Error::none();
 	}
-	/*! The user clicked Options in the Effect Controls panel. The descriptor states `optionsDialog`.
-	    Main thread. */
-	virtual Error options(Instance& instance) const
+	/*! The user clicked Options in the Effect Controls panel. The descriptor states `optionsDialog`. A text
+	    in `message` shows to the user afterwards. Main thread. */
+	virtual Error options(Instance& instance, std::string& message) const
 	{
 		(void)instance;
+		(void)message;
 		return Error::none();
 	}
 	/*! Makes the control over the layer in the Composition and Layer panels, once for each panel. The

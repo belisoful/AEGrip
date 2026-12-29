@@ -50,6 +50,8 @@ private:
 	bool inside_{false};
 	bool redraw_{false};
 	double lastPress_{-1};
+	/*! Where the last press or motion was. */
+	Point2D last_{};
 };
 
 AEGRIP_NAMESPACE_END

@@ -54,6 +54,8 @@ public:
 		(void)time;
 		return {};
 	}
+	/*! The background color of the composition. Asked for as the camera is. */
+	virtual std::optional<RGB> background() { return std::nullopt; }
 	/*! The clip the effect is on. */
 	virtual std::optional<ClipInfo> clip() { return std::nullopt; }
 	/*! Adds bytes to the host's cache key of the frame. */
@@ -110,6 +112,9 @@ public:
 	std::optional<CompositionCamera> camera(HostTime time);
 	/*! The lights that are on in the composition at a time. The descriptor states `readsLights`. */
 	std::vector<CompositionLight> lights(HostTime time);
+	/*! The background color of the composition, which joins the host's cache key. Nothing in a host without
+	    compositions. The descriptor states `mixesDependencies`. */
+	std::optional<RGB> background();
 	/*! The clip of the sequence the effect is on, at the frame's time. Nothing in a host without clips. The
 	    descriptor states `readsClip`. */
 	std::optional<ClipInfo> clip();

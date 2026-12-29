@@ -12,6 +12,7 @@
 #include <algorithm>
 
 AEGRIP_DECLARE_KERNEL(GripTrail);
+AEGRIP_DECLARE_KERNEL(GripCurves);
 AEGRIP_DECLARE_KERNEL(GripInspect);
 
 using namespace minihost;
@@ -86,9 +87,14 @@ protected:
 	{
 		takeBrokenRules();
 		handles_ = liveHandles();
-		module_ = std::make_unique<aegrip::EffectModule>([]() -> std::unique_ptr<aegrip::Effect> {
+		load([]() -> std::unique_ptr<aegrip::Effect> {
 			return std::make_unique<ManifestEffect>(std::make_unique<KernelEffectFactoryFor<Trail>>(manifest(), std::vector{AEGRIP_KERNEL(GripTrail)}));
 		});
+	}
+	void load(std::unique_ptr<aegrip::Effect> (*make)())
+	{
+		plugin.reset();
+		module_ = std::make_unique<aegrip::EffectModule>(make);
 		plugin = std::make_unique<Plugin>(
 			[module = module_.get()](std::int32_t command, void* in, void* out, void** params, void* world, void* extra) { return module->handle(command, in, out, params, world, extra); });
 		ASSERT_EQ(plugin->setUp(), PF_Err_NONE) << plugin->message;
@@ -200,6 +206,18 @@ TEST(FxGripKernelSet, KernelsThatDoNotFitEachOtherAreRefused)
 	EXPECT_EQ(factory.kernels().find("GripInspect"), nullptr);
 	EXPECT_TRUE(factory.manifest().capabilities.temporalClipAccess);
 	EXPECT_EQ(factory.manifest().parameters.size(), 6u) << "a computed value is no parameter";
+}
+
+TEST_F(FxGripKernel, EachCurveOfASetHasItsOwnRow)
+{
+	load([]() -> std::unique_ptr<aegrip::Effect> {
+		return std::make_unique<ManifestEffect>(std::make_unique<KernelEffectFactoryFor<KernelEffect>>(manifest(), std::vector{AEGRIP_KERNEL(GripCurves)}));
+	});
+	AppliedEffect effect(*plugin, layer);
+	const Rendered frame = effect.render();
+	ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
+	EXPECT_NEAR(frame.at(10, 10).r, 0.25f, 1e-4f) << "the first curve is row 0";
+	EXPECT_NEAR(frame.at(10, 10).g, 0.5f, 1e-4f);
 }
 
 TEST(FxGripKernelSet, AnImageOfOneChannelBecomesColorOrAlpha)

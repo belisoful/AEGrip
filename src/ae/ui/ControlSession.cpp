@@ -24,17 +24,22 @@ public:
 	Error readCurrent(const ParamSpec& spec, int index, ParamValue& out) override { return host_.readCurrent(spec, index, out); }
 	Error write(const ParamSpec& spec, int index, const ParamValue& value) override
 	{
-		if (spec.id != kParameterIdInstanceState && reported_.insert(spec.id).second) {
-			if (Error error = writes_(spec.id)) {
-				reported_.erase(spec.id);
-				return error;
-			}
+		if (Error error = report(spec)) {
+			return error;
 		}
 		return host_.write(spec, index, value);
+	}
+	Error editKeys(const ParamSpec& spec, int index, const ParamKeyEdit& edit) override
+	{
+		if (Error error = report(spec)) {
+			return error;
+		}
+		return host_.editKeys(spec, index, edit);
 	}
 	Error setHidden(const ParamSpec& spec, int index, bool hidden) override { return host_.setHidden(spec, index, hidden); }
 	Error setEnabled(const ParamSpec& spec, int index, bool enabled) override { return host_.setEnabled(spec, index, enabled); }
 	Error setName(const ParamSpec& spec, int index, const std::string& name) override { return host_.setName(spec, index, name); }
+	Error setEntries(const ParamSpec& spec, int index, const std::vector<PopupEntry>& entries) override { return host_.setEntries(spec, index, entries); }
 	Error readAt(const ParamSpec& spec, int index, HostTime time, ParamValue& out) override { return host_.readAt(spec, index, time, out); }
 	Result<std::vector<HostTime>> keyTimes(const ParamSpec& spec, int index) override { return host_.keyTimes(spec, index); }
 	HostTime currentTime() const override { return host_.currentTime(); }
@@ -45,8 +50,22 @@ public:
 	void showMessage(std::string text) override { host_.showMessage(std::move(text)); }
 	Error readInput(HostTime time, const InputUse& use) override { return host_.readInput(time, use); }
 	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) override { return host_.startProgress(title); }
+	Error movePlayhead(HostTime time) override { return host_.movePlayhead(time); }
+	Result<std::vector<HostTime>> effectStarts() override { return host_.effectStarts(); }
+	Result<std::optional<RGB>> pickColor(const std::string& title, const RGB& start) override { return host_.pickColor(title, start); }
 
 private:
+	Error report(const ParamSpec& spec)
+	{
+		if (spec.id != kParameterIdInstanceState && reported_.insert(spec.id).second) {
+			if (Error error = writes_(spec.id)) {
+				reported_.erase(spec.id);
+				return error;
+			}
+		}
+		return Error::none();
+	}
+
 	ParamHost& host_;
 	std::function<Error(ParameterId)> writes_;
 	std::set<ParameterId> reported_;

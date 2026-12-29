@@ -194,6 +194,11 @@ InstanceWindow& Effect::window()
 	return *window_;
 }
 
+Result<std::vector<Time>> Effect::effectStarts()
+{
+	return effectStarts_ ? effectStarts_() : Result<std::vector<Time>>(Error::make(ErrorCode::BadHandle, "The effect is not attached to a host"));
+}
+
 std::shared_ptr<LiveImagePublisher> Effect::liveImage(std::string_view key)
 {
 	ParameterService& params = services().parameters();
@@ -282,6 +287,49 @@ AnalysisResult Effect::runAnalysis(const AnalysisRequest& request)
 	}
 	analysis_ = std::make_shared<const FrameData>(std::move(data));
 	return result;
+}
+
+Error Effect::setKeyframeValues(std::string_view key, const std::vector<double>& values, const std::vector<double>& fractions)
+{
+	const auto invalid = [&](const char* reason) { return Error::make(ErrorCode::InvalidParameter, reason).with("parameter", std::string(key)); };
+	ParameterService& params = services().parameters();
+	const ParameterId id = params.idForKey(key);
+	const ParameterSpec* spec = params.spec(id);
+	const bool isInteger = spec != nullptr && spec->type == ParameterType::Int;
+	const bool isNumber = spec != nullptr && (isInteger || spec->type == ParameterType::Float || spec->type == ParameterType::Percent || spec->type == ParameterType::Angle);
+	if (!isNumber || spec->hostFlags.has(HostFlag::NotAnimatable)) {
+		return invalid("The parameter takes no keyframe values");
+	}
+	if (values.empty() || !std::all_of(values.begin(), values.end(), [](double value) { return std::isfinite(value); })) {
+		return invalid("The keyframes need finite values");
+	}
+	if (!fractions.empty() && fractions.size() != values.size()) {
+		return invalid("Each value needs a place");
+	}
+	const auto [first, last] = services().time().timeBounds();
+	if (values.size() > 1 && !(last > first)) {
+		return invalid("The effect has no duration to place keyframes in");
+	}
+	std::vector<std::pair<Time, Value>> keys;
+	double previous = -1;
+	for (std::size_t i = 0; i < values.size(); ++i) {
+		const double even = values.size() > 1 ? static_cast<double>(i) / static_cast<double>(values.size() - 1) : 0.0;
+		const double place = fractions.empty() ? even : fractions[i];
+		if (!(place >= 0 && place <= 1 && place > previous)) {
+			return invalid("The places of the keyframes must increase from 0 through 1");
+		}
+		previous = place;
+		const Value value = isInteger ? Value(static_cast<int>(std::lround(std::clamp(values[i], -2147483648.0, 2147483647.0)))) : Value(values[i]);
+		keys.emplace_back(first + (last - first) * place, value);
+	}
+	return params.replaceKeyframes(id, keys);
+}
+
+Error Effect::removeKeyframes(std::string_view key)
+{
+	ParameterService& params = services().parameters();
+	const ParameterId id = params.idForKey(key);
+	return id == kParameterIdNone ? Error::make(ErrorCode::NotFound, "No such parameter").with("parameter", std::string(key)) : params.deleteAllKeyframes(id);
 }
 
 Error Effect::rerollRandom(std::string_view key)
@@ -388,6 +436,11 @@ Error Effect::onIsIdentity(const RegionArgs&, const RenderSnapshot&, std::string
 	return Error::none();
 }
 
+CustomView Effect::createCustomView(ParameterId, const CustomValue&)
+{
+	return {};
+}
+
 std::string Effect::interpolateCustom(const ParameterSpec&, std::string_view left, std::string_view right, double amount) const
 {
 	return interpolateCustomText(left, right, amount);
@@ -490,6 +543,7 @@ Session::Session(const SharedParts& parts, ServiceContext context, Phase phase) 
 	services_ = services.get();
 	effect.analysisFrames_ = parts.analysis.get();
 	effect.analysisInput_ = [services = services_] { return services->analysisInput(); };
+	effect.effectStarts_ = [services = services_] { return services->effectStarts(); };
 	effect.services_ = std::move(services);
 	services_->setPhase(Phase::CreateInstance);
 	effect.parameters_ = std::make_unique<ParameterModel>(services_->parameters());
@@ -751,7 +805,7 @@ ManifestEffect::ManifestEffect(std::unique_ptr<EffectFactory> factory) : core_(s
 
 ManifestEffect::~ManifestEffect() = default;
 
-const EffectManifest& ManifestEffect::manifest() const
+const EffectManifest& ManifestEffect::declaredManifest() const
 {
 	if (!core_->lowered) {
 		throw AEGripException(Error::make(ErrorCode::WrongPhase, "The manifest is ready after setup"));
@@ -905,7 +959,13 @@ Error ManifestEffect::Core::gestureEnded(UiParameters& params, const std::set<Pa
 std::unique_ptr<EffectControl> ManifestEffect::createControl(ParameterId id, UiParameters& params) const
 {
 	const LoweredParameter* parameter = core_->lowered->find(id);
-	return parameter == nullptr ? nullptr : makeRow(params, parameter->spec, [core = core_.get()](UiParameters& at, const std::set<ParameterId>& changed) { return core->gestureEnded(at, changed); });
+	const auto custom = [&](ParameterId of, const CustomValue& value) {
+		const Identity identity = core_->identityOf(params.instance().id());
+		const std::unique_ptr<NativeValues> native = valuesOf(params);
+		Session session(*core_, core_->context(identity, params.profile(), native.get()), Phase::UpdateInterface);
+		return session.effect().createCustomView(of, value);
+	};
+	return parameter == nullptr ? nullptr : makeRow(params, parameter->spec, custom, [core = core_.get()](UiParameters& at, const std::set<ParameterId>& changed) { return core->gestureEnded(at, changed); });
 }
 
 std::unique_ptr<EffectControl> ManifestEffect::createOverlay(UiParameters& params) const

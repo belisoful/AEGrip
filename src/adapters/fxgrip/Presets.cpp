@@ -463,8 +463,8 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
 			if (writes.empty()) {
 				continue;
 			}
-			if (Error e = params.deleteAllKeyframes(id)) {
-				// Adobe gives an effect no way to write a key. The preset's value applies in its place.
+			if (Error e = params.replaceKeyframes(id, writes)) {
+				// Premiere Pro gives an effect no way to write a key. The preset's value applies in its place.
 				if (e.code() != ErrorCode::Unsupported) {
 					keyed.insert(id);
 					note(std::move(e));
@@ -472,9 +472,6 @@ Error PresetManager::apply(const Preset& preset, const PresetApplyOptions& optio
 				continue;
 			}
 			keyed.insert(id);
-			for (const auto& [at, value] : writes) {
-				note(params.set(id, at, value));
-			}
 		}
 	}
 	for (const auto& [id, value] : preset.values) {

@@ -14,6 +14,7 @@
 #include <aegrip/raw/Adobe.hpp>
 
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -124,6 +125,11 @@ struct CompositionLayer {
 	double intensity{100};  /*!< Percent. */
 	double coneAngle{90};
 	double coneFeather{50};  /*!< Percent. */
+	/*! Where the layer starts in the composition, in seconds. */
+	double start{0};
+	/*! The effects on the layer. `kThisEffect` stands for another use of the plug-in under test. */
+	std::vector<int> effects{};
+	static constexpr int kThisEffect = 1;
 };
 
 /*! The composition the effect's layer is in. */
@@ -135,8 +141,11 @@ struct Composition {
 	A_short imageHeight{30};
 	/*! Where the effect's layer starts, in seconds. */
 	double layerStart{0};
-	/*! The other layers, from the top of the timeline. */
+	/*! The other layers, from the top of the timeline. The effect's own layer is below them. */
 	std::vector<CompositionLayer> layers;
+	AEGP_ColorVal background{1, 0, 0, 0};
+	/*! Where a plug-in put the time marker, in seconds. */
+	std::optional<double> timeMarker;
 };
 
 /*! An effect as a project file keeps it: the sequence data, and the values by their disk IDs. */
@@ -171,11 +180,12 @@ public:
 	PF_Err send(PF_Cmd command, void* extra = nullptr);
 
 	std::vector<PF_ParamDef> params;       /*!< As the effect declared them. The first is the input. */
-	std::vector<std::string> paramTexts;   /*!< The menus and labels of the parameters. */
+	std::deque<std::string> paramTexts;    /*!< The menus and labels of the parameters. `params` points at them. */
 	PF_OutFlags flags{0};
 	PF_OutFlags2 flags2{0};
 	A_u_long version{0};
 	std::string message;                   /*!< The last message for the user. */
+	std::string optionsName;               /*!< The name the effect gave its Options button. */
 	PF_OutFlags lastFlags{0};              /*!< The flags of the last command. */
 	void* gpuData{nullptr};
 	PF_CustomEventFlags panelEvents{0};    /*!< The panels whose events the effect asked for. */
@@ -276,9 +286,15 @@ public:
 	int cancelProgressAt{-1};
 	int renderCopies{0};              /*!< How often the render threads got new sequence data. */
 	std::map<int, PF_ParamDef> shown;  /*!< What the effect changed in the panel. */
+	std::map<int, std::string> entries;  /*!< The entries the effect gave a popup, as Adobe's one text. */
 	std::set<int> hidden;              /*!< The parameters whose stream is hidden. */
-	/*! The keyframes the effect set: a parameter, a second, and the value. */
-	std::map<int, std::map<double, double>> keyframes;
+	/*! The keyframes after a change by the effect: a parameter, a second, and the value. */
+	std::map<int, std::map<double, AEGP_StreamVal2>> keyframes;
+	/*! The color the user picks in the color picker. Nothing cancels it. */
+	std::optional<PF_PixelFloat> picked;
+	/*! The color the color picker started with. */
+	std::optional<PF_PixelFloat> pickerStart;
+	int undoGroups{0};                 /*!< The steps of the Undo command the effect made. */
 	std::vector<std::string> scripts;  /*!< The scripts the effect ran. Each one answers "word". */
 
 private:

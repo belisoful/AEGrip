@@ -397,7 +397,9 @@ TEST_F(Probes, TheAnswersOfAfterEffectsReachTheLog)
 	AppliedEffect effect(*plugin, layer());
 	const auto keys = std::find_if(plugin->params.begin() + 1, plugin->params.end(), [](const PF_ParamDef& def) { return def.uu.id == 34; });
 	EXPECT_EQ(effect.change(static_cast<int>(keys - plugin->params.begin())), PF_Err_NONE);
-	EXPECT_EQ(effect.keyframes[1], (std::map<double, double>{{0, 20}, {1, 80}}));
+	ASSERT_EQ(effect.keyframes[1].size(), 2u);
+	EXPECT_EQ(effect.keyframes[1].at(0).one_d, 20);
+	EXPECT_EQ(effect.keyframes[1].at(1).one_d, 80);
 }
 
 TEST_F(Probes, PanelsDrawsItsSquaresInPremiere)

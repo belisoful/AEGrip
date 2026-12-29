@@ -99,6 +99,7 @@ public:
 	}
 	std::optional<CompositionCamera> camera(HostTime time) override { return readCamera(call_.in, time); }
 	std::vector<CompositionLight> lights(HostTime time) override { return readLights(call_.in, time); }
+	std::optional<RGB> background() override { return readBackground(call_.in); }
 	Error mixDependency(std::span<const std::uint8_t> bytes) override
 	{
 		return hostError(extra_.cb->GuidMixInPtr(call_.in.effect_ref, static_cast<A_u_long>(bytes.size()), bytes.data()), "GuidMixInPtr");

@@ -172,6 +172,9 @@ struct ParameterSpec {
 	ParameterSpec& withResetValue(Value value);
 };
 
+/*! The clip of a filter that reads the layer the effect is on. Introduced in AEGrip 0.1.0. */
+inline constexpr std::string_view kClipSource = "Source";
+
 /*! The declaration of an input clip. The output clip is implicit. */
 struct ClipSpec {
 	std::string name;                      /*!< `"Source"` for the filter input, `"Mask"`, … */

@@ -16,6 +16,31 @@ std::unique_ptr<ProgressDialog> ParamHost::startProgress(const std::string&)
 	return std::make_unique<ProgressDialog>();
 }
 
+Error ParamHost::setEntries(const ParamSpec&, int, const std::vector<PopupEntry>&)
+{
+	return Error::make(ErrorCode::Unsupported, "This application does not change the entries of a menu.");
+}
+
+Error ParamHost::movePlayhead(HostTime)
+{
+	return Error::make(ErrorCode::Unsupported, "This application does not let an effect move the time marker.");
+}
+
+Result<std::vector<HostTime>> ParamHost::effectStarts()
+{
+	return Error::make(ErrorCode::Unsupported, "This application does not tell an effect where others are.");
+}
+
+Error ParamHost::editKeys(const ParamSpec&, int, const ParamKeyEdit&)
+{
+	return Error::make(ErrorCode::Unsupported, "This application does not let an effect change keyframes.");
+}
+
+Result<std::optional<RGB>> ParamHost::pickColor(const std::string&, const RGB&)
+{
+	return Error::make(ErrorCode::Unsupported, "This application shows no color picker for an effect.");
+}
+
 namespace {
 
 Error lacks(const ParamSpec& spec, const char* why)
@@ -107,6 +132,25 @@ Error ParamWriter::write(ParameterId id, ParamValue value)
 	return host_.write(wanted, params_.indexOf(id), value);
 }
 
+Error ParamWriter::editKeys(ParameterId id, ParamKeyEdit edit)
+{
+	const ParamSpec& wanted = spec(id);
+	if (!wanted.animates || !wanted.hasValue() || wanted.type == ParamType::Arbitrary) {
+		return Error::make(ErrorCode::Unsupported, "The parameter takes no keyframes from an effect.").with("parameter", wanted.name);
+	}
+	if (!wanted.isOfferedBy(host_.profile())) {
+		return lacks(wanted, "the host does not offer this parameter type");
+	}
+	for (ParamKey& key : edit.written) {
+		Result<Value> accepted = wanted.accept(key.value.value);
+		if (!accepted.ok()) {
+			return accepted.error();
+		}
+		key.value.value = accepted.value();
+	}
+	return host_.editKeys(wanted, params_.indexOf(id), edit);
+}
+
 Error ParamWriter::setEntry(PopupParam popup, std::string_view key)
 {
 	const int index = spec(popup.id).entryIndex(key);
@@ -130,6 +174,27 @@ Error ParamAppearance::enable(ParameterId id, bool enabled)
 		return lacks(wanted, "the host shows no disabled state");
 	}
 	return host_.setEnabled(wanted, params_.indexOf(id), enabled);
+}
+
+Error ParamAppearance::setEntries(PopupParam popup, const std::vector<PopupEntry>& entries)
+{
+	const ParamSpec& wanted = spec(popup.id);
+	const auto invalid = [&](const char* why) { return Error::make(ErrorCode::InvalidParameter, "The menu cannot show these entries.", why).with("parameter", wanted.name); };
+	if (entries.empty() || entries.size() > wanted.entries.size()) {
+		return invalid("a popup shows one entry or more, and no more than its declaration has");
+	}
+	if (static_cast<std::size_t>(value(popup)) > entries.size()) {
+		return invalid("the chosen row would have no entry");
+	}
+	for (const PopupEntry& entry : entries) {
+		if (!entry.isSeparator() && (entry.label.empty() || popupLabel(entry.label) != entry.label)) {
+			return invalid("a label is empty or holds a mark that Adobe reads as part of the menu");
+		}
+	}
+	if (host_.profile().has(Quirk::IgnoresEnableAndLabel)) {
+		return lacks(wanted, "the host ignores new labels");
+	}
+	return host_.setEntries(wanted, params_.indexOf(popup.id), entries);
 }
 
 Error ParamAppearance::rename(ParameterId id, const std::string& name)

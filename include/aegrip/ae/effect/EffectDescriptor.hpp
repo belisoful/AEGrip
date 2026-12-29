@@ -129,6 +129,8 @@ struct EffectDescriptor {
 	bool updatesParameterUI{false};
 	/*! `Effect::options` shows a dialog. */
 	bool optionsDialog{false};
+	/*! The text of the button that opens it. Empty shows the host's own word. Up to 31 bytes. */
+	std::string optionsName;
 	/*! `Effect::render` handles a frame on the GPU, which a kernel does. It needs `DeepestDepth::Float`.
 	    A build without a GPU backend, as on Windows today, declares a CPU render to the host. */
 	bool rendersOnGpu{false};

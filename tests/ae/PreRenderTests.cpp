@@ -2,6 +2,8 @@
 // Copyright © 2026 Belisoful
 #include "Sample.hpp"
 
+#include <aegrip/ae/effect/FrameStage.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -49,6 +51,21 @@ TEST(PreRender, TheDefaultPassesTheRequestedInput)
 	EXPECT_EQ(snapshot.value()->largestResult(), (PixelRect{0, 0, 200, 100}));
 	EXPECT_EQ(host.checkouts, std::vector<int>{0});
 	EXPECT_EQ(snapshot.value()->info().frame(), 12);
+}
+
+TEST(PreRender, ATransformHasRoomForTheEdgeItsFilterSpreads)
+{
+	const auto largest = [](const Transform2D& matrix, ResampleFilter filter) {
+		TableHost host(afterEffects());
+		const auto snapshot = run(declare([&](const Everything&, PreRender& pre) { return requestTransformed(pre, Everything::kSource, matrix, filter); }), host);
+		EXPECT_TRUE(snapshot.ok());
+		return snapshot.ok() ? snapshot.value()->largestResult() : PixelRect{};
+	};
+	const Transform2D half = Transform2D::translation({0.5, 0.5});
+	EXPECT_EQ(largest(Transform2D::translation({3, 4}), ResampleFilter::Cubic), (PixelRect{3, 4, 203, 104})) << "whole pixels stay as they are";
+	EXPECT_EQ(largest(half, ResampleFilter::Nearest), (PixelRect{0, 0, 201, 101}));
+	EXPECT_EQ(largest(half, ResampleFilter::Bilinear), (PixelRect{-1, -1, 202, 102}));
+	EXPECT_EQ(largest(half, ResampleFilter::Cubic), (PixelRect{-2, -2, 203, 103}));
 }
 
 TEST(PreRender, TheSnapshotHoldsEveryValueAtTheFrame)

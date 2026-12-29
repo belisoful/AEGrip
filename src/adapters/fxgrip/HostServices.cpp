@@ -30,6 +30,19 @@ EditScope::Hooks hooksFor(HostServices& services)
 
 }  // namespace
 
+Error ParameterService::replaceKeyframes(ParameterId id, const std::vector<std::pair<Time, Value>>& keys)
+{
+	if (Error error = deleteAllKeyframes(id)) {
+		return error;
+	}
+	for (const auto& [time, value] : keys) {
+		if (Error error = set(id, time, value)) {
+			return error;
+		}
+	}
+	return Error::none();
+}
+
 std::string_view toString(Phase phase) noexcept
 {
 	switch (phase) {

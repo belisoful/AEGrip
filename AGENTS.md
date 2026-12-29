@@ -35,6 +35,8 @@ to `local/AfterEffectsSDK`.
 `AEGRIP_PPRO_SDK` names the Premiere Pro C++ SDK's folder, and defaults to the newest one in `local/`. Without it, the
 build leaves out Premiere's GPU filter and the shared sequence data. Without the After Effects SDK, it leaves
 out the bridge, `plugins/`, `probes/`, and `tests/minihost` with its tests.
+`AEGRIP_BUILD_PLUGINS`, `AEGRIP_BUILD_PROBES`, `AEGRIP_BUILD_TESTS`, and `AEGRIP_BUILD_MINIHOST` choose the parts that
+another project's build takes. `../AEGrip-Examples` is such a project.
 
 The Full Check runs before every commit: the presets `debug`, `asan-ubsan`, `tsan`, and `coverage`, then
 `scripts/coverage.sh build/coverage`. Run long builds through the shared queue

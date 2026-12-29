@@ -100,7 +100,7 @@ TEST_F(OfxGripParamSet, ACurveIsEditedPointByPointAndSampledForTheRender)
 	});
 }
 
-TEST_F(OfxGripParamSet, AKeyframedParameterTakesAValueAtTheCurrentTimeOnly)
+TEST_F(OfxGripParamSet, AKeyframedParameterTakesAndLosesKeyframes)
 {
 	before = [this](AppliedEffect& effect) {
 		effect.state.animated[index(1)] = [](double seconds, PF_ParamDef& value) { value.u.fs_d.value = seconds; };
@@ -116,11 +116,20 @@ TEST_F(OfxGripParamSet, AKeyframedParameterTakesAValueAtTheCurrentTimeOnly)
 		EXPECT_TRUE(p.keyCount(p.handle("copy"), count).ok());
 		EXPECT_EQ(count, 0u);
 		EXPECT_NEAR(p.get(gain, 24), 1.001, 1e-6) << "a value at another time";
-		EXPECT_EQ(p.set(gain, 3, 24).code(), ErrorCode::Unsupported);
+		EXPECT_TRUE(p.set(gain, 3, 24).ok());
+		EXPECT_NEAR(p.get(gain, 24), 3, 1e-6);
+		EXPECT_TRUE(p.keyTimes(gain, times).ok());
+		EXPECT_EQ(times.size(), 3u) << "a value at another time is a keyframe";
 		EXPECT_TRUE(p.write(2, 24, Value(3.0)).ok()) << "a value without keyframes is the same at every time";
 		EXPECT_EQ(p.copy(p.handle("copy"), gain).code(), ErrorCode::Unsupported);
-		EXPECT_EQ(p.deleteKey(gain, 0).code(), ErrorCode::Unsupported);
-		EXPECT_EQ(p.deleteAllKeys(gain).code(), ErrorCode::Unsupported);
+		EXPECT_TRUE(p.deleteKey(gain, 0).ok());
+		EXPECT_TRUE(p.keyTimes(gain, times).ok());
+		EXPECT_EQ(times.size(), 2u);
+		EXPECT_TRUE(p.deleteAllKeys(gain).ok());
+		EXPECT_TRUE(p.keyCount(gain, count).ok());
+		EXPECT_EQ(count, 0u);
+		EXPECT_EQ(p.deleteAllKeys(curve).code(), ErrorCode::Unsupported) << "a value of the framework's own";
+		EXPECT_EQ(p.deleteAllKeys({"none", 99}).code(), ErrorCode::NotFound);
 	});
 	EXPECT_EQ(def(*applied, 2).u.fs_d.value, 3);
 }

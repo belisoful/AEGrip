@@ -48,6 +48,12 @@ ValueAccess<T> access(UiParameters& params, ArbitraryParam<EncodedValue<T>> hand
 	return {[&params, handle] { return params.value(handle).data; }, [&params, handle](const T& value, bool) { return params.set(handle, value); }};
 }
 
+/*! The access to a text parameter. */
+inline ValueAccess<std::string> access(UiParameters& params, TextParam handle)
+{
+	return {[&params, handle] { return params.value(handle).text; }, [&params, handle](const std::string& value, bool) { return params.set(handle, value); }};
+}
+
 /*! The rows' sizes in the panel's pixels. */
 inline constexpr WindowSize kGradientRow{240, 132};
 inline constexpr WindowSize kHistogramRow{240, 170};

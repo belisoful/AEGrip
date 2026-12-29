@@ -31,9 +31,12 @@ public:
 	Result<std::vector<HostTime>> keyTimes(ParameterId id) override { return change_.keyTimes(id); }
 	bool writes() const override { return true; }
 	Error write(ParameterId id, ParamValue value) override { return change_.write(id, std::move(value)); }
+	Error editKeys(ParameterId id, ParamKeyEdit edit) override { return change_.editKeys(id, std::move(edit)); }
 	void showMessage(std::string text) override { change_.showMessage(std::move(text)); }
 	Error readInput(HostTime time, const InputUse& use) override { return change_.readInput(time, use); }
 	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) override { return change_.startProgress(title); }
+	Error movePlayhead(HostTime time) override { return change_.movePlayhead(time); }
+	Result<std::vector<HostTime>> effectStarts() override { return change_.effectStarts(); }
 	std::optional<InstanceState> state() override { return stateIn(change_.read(kParameterIdInstanceState)); }
 
 private:
@@ -72,6 +75,7 @@ public:
 	Result<std::vector<HostTime>> keyTimes(ParameterId id) override { return params_.reader().keyTimes(id); }
 	bool writes() const override { return params_.isWritable(); }
 	Error write(ParameterId id, ParamValue value) override { return params_.writer().write(id, std::move(value)); }
+	Error editKeys(ParameterId id, ParamKeyEdit edit) override { return params_.writer().editKeys(id, std::move(edit)); }
 	void showMessage(std::string text) override { params_.writer().showMessage(std::move(text)); }
 	std::optional<InstanceState> state() override { return stateIn(params_.reader().read(kParameterIdInstanceState)); }
 
@@ -123,6 +127,11 @@ Result<std::vector<HostTime>> NativeValues::keyTimes(ParameterId)
 	return Error::make(ErrorCode::WrongPhase, "The keyframes are not readable here");
 }
 
+Error NativeValues::editKeys(ParameterId, ParamKeyEdit)
+{
+	return Error::make(ErrorCode::WrongPhase, "Keyframes are not writable here");
+}
+
 Error NativeValues::write(ParameterId, ParamValue)
 {
 	return Error::make(ErrorCode::WrongPhase, "Parameters are not writable here");
@@ -156,6 +165,16 @@ Error NativeValues::readInput(HostTime, const InputUse&)
 std::unique_ptr<ProgressDialog> NativeValues::startProgress(const std::string&)
 {
 	return std::make_unique<ProgressDialog>();
+}
+
+Error NativeValues::movePlayhead(HostTime)
+{
+	return Error::make(ErrorCode::WrongPhase, "The time marker moves while the host reports a user's change only");
+}
+
+Result<std::vector<HostTime>> NativeValues::effectStarts()
+{
+	return Error::make(ErrorCode::WrongPhase, "The other effects are known while the host reports a user's change only");
 }
 
 std::unique_ptr<NativeValues> valuesOf(ParamChange& change)

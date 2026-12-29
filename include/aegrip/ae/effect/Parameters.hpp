@@ -241,7 +241,7 @@ public:
 		return with([display](ParamSpec& s) { s.display = display; });
 	}
 	/*! The value a new effect starts with. A point takes percentages of the layer's size. */
-	template <typename V>
+	template <typename V = typename Handle::ValueType>
 	ParamBuilder& defaultValue(V value) requires(kPlain && std::same_as<V, typename Handle::ValueType>)
 	{
 		return with([&value](ParamSpec& s) { s.defaultValue = Value(std::move(value)); });
@@ -264,7 +264,7 @@ public:
 	}
 	/*! The value in a project from before the parameter existed, where the default would change the
 	    picture. */
-	template <typename V>
+	template <typename V = typename Handle::ValueType>
 	ParamBuilder& valueInOldProjects(V value) requires(kPlain && std::same_as<V, typename Handle::ValueType>)
 	{
 		return with([&value](ParamSpec& s) { s.oldProjectValue = ParamValue{Value(std::move(value)), nullptr}; });

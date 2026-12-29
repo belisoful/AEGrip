@@ -36,7 +36,17 @@ diff --git a/include/aegrip/adapters/fxgrip/HostServices.hpp b/include/aegrip/ad
  	std::string pluginUuid;       /*!< The manifest UUID. */
  	Version pluginVersion;
  	std::string instanceId;       /*!< Unique per instance in this process. */
-@@ -97,8 +111,8 @@ public:
+@@ -67,6 +81,9 @@ public:
+ 	virtual Error keyframeCount(ParameterId id, int& out) = 0;
+ 	virtual Error keyframeTime(ParameterId id, int index, Time& out) = 0;
+ 	virtual Error deleteAllKeyframes(ParameterId id) = 0;
++	/*! Removes the keyframes of a parameter and writes new ones. After an error the parameter can be left
++	    with a part of them. Introduced in AEGrip 0.1.0. */
++	virtual Error replaceKeyframes(ParameterId id, const std::vector<std::pair<Time, Value>>& keys);
+ 	/*! Whether a write is legal right now. */
+ 	virtual bool canWrite() const = 0;
+ 	/*! The manifest record for an ID, or null. */
+@@ -97,8 +114,8 @@ public:
  };
  
  /*! An RAII window for parameter writes outside a host callback: AEGrip's form of FxGrip's

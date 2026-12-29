@@ -14,6 +14,7 @@
 */
 #pragma once
 
+#include <aegrip/adapters/fxgrip/CoreNames.hpp>
 #include <aegrip/adapters/fxgrip/Events.hpp>
 #include <aegrip/adapters/fxgrip/Extension.hpp>
 #include <aegrip/adapters/fxgrip/HostServices.hpp>
@@ -28,6 +29,7 @@
 #include <aegrip/ae/features/Licensing.hpp>
 #include <aegrip/ae/features/SimulationBake.hpp>
 #include <aegrip/core/InstanceWindow.hpp>
+#include <aegrip/core/ViewContent.hpp>
 #include <aegrip/core/Overlay.hpp>
 #include <aegrip/core/StringTable.hpp>
 #include <aegrip/gpu/FrameExtras.hpp>
@@ -121,6 +123,21 @@ struct RegionArgs {
 	std::function<std::optional<RectD>(std::string_view clip)> clipRegion;
 };
 
+/*! How the view of a Custom parameter reaches the parameter's text. It outlives the effect object. */
+struct CustomValue {
+	std::function<std::string()> read;
+	/*! Stores a text. `isEnd` is false for the steps of a drag before its last one, and true ends the
+	    gesture, after which `Effect::onInstanceChanged` runs. */
+	std::function<Error(const std::string& text, bool isEnd)> write;
+};
+/*! What a Custom parameter shows in its row. */
+struct CustomView {
+	std::shared_ptr<ViewContent> content;
+	/*! Shows the parameter's text. It runs before the content draws or takes a press, because an undo or a
+	    keyframe can have changed the text. */
+	std::function<void(const std::string& text)> show;
+};
+
 /*! The effect base. */
 class Effect : public EffectHost {
 public:
@@ -163,6 +180,11 @@ public:
 	/*! The applied effect's window (`EffectWindow`), which stays open between commands. Its content must not
 	    capture this object. */
 	InstanceWindow& window();
+	/*! The start of each layer of the composition that has this effect, in frames from the start of this
+	    layer, which is among them. It takes the place of FxGrip's list of siblings, whose objects Adobe gives
+	    an effect no way to reach. It works while the host reports a user's change, in After Effects.
+	    `services().time().movePlayhead` goes to one. Introduced in AEGrip 0.1.0. */
+	Result<std::vector<Time>> effectStarts();
 	/*! The link to a companion application, or null without the property `channel`. */
 	const Channel* channel() const noexcept { return channel_; }
 	/*! The feed of a LiveImage parameter, for the frames a render shows in the effect's window:
@@ -191,6 +213,19 @@ public:
 	    `physicsBake`. A render adds steps, and the user's next change of a parameter saves them with the
 	    project. */
 	const std::shared_ptr<SimulationBake>& physicsBake() const noexcept { return bake_; }
+
+	/*! Replaces a parameter's keyframes with values placed over the effect's duration: a preset animation,
+	    such as a fade. It works in a change of a parameter or a click, in After Effects.
+	    @param key A Float, Percent, Angle, or Int parameter that animates.
+	    @param values The values in time order, at least one.
+	    @param fractions The place of each value from 0, the first frame, through 1, the last one. They
+	        increase, one for each value. Empty spreads the values evenly, and one value goes at the start.
+	    @return `InvalidParameter` for arguments that do not fit. The keyframes then stay, as they do where no
+	        write is allowed. Introduced in AEGrip 0.1.0. */
+	Error setKeyframeValues(std::string_view key, const std::vector<double>& values, const std::vector<double>& fractions = {});
+	/*! Removes every keyframe of a parameter. The host decides the value that remains. Introduced in
+	    AEGrip 0.1.0. */
+	Error removeKeyframes(std::string_view key);
 
 	/*! Writes a draw from a Random parameter's range: the click of a `ParameterSpec::rerollButton`. */
 	Error rerollRandom(std::string_view key);
@@ -224,6 +259,10 @@ public:
 	    are places in the layer's full-size pixels, y up, and angles are radians, counterclockwise. When a
 	    gesture ends, `onInstanceChanged` runs for each parameter it changed. */
 	virtual std::unique_ptr<OverlayControl> createOverlay(OverlayParameters& parameters);
+	/*! Makes the view in the row of a Custom parameter, once for each panel. The parameter's meta `viewWidth`
+	    and `viewHeight` state the size of the row, and a parameter without them has none. The view outlives
+	    this object, so it must not capture it. */
+	virtual CustomView createCustomView(ParameterId id, const CustomValue& value);
 	virtual Error onBuildSnapshot(RenderSnapshotBuilder& builder, const RenderInfo& info);
 	/*! Sets `handled` to answer the output's whole region. Without an answer it is the source's, or the
 	    layer's for a generator. The answer must not depend on the region of interest. */
@@ -254,6 +293,7 @@ private:
 	const StringTable* strings_{nullptr};
 	std::shared_ptr<ObjectSet> kept_;
 	std::function<std::shared_ptr<InstanceWindow>()> makeWindow_;
+	std::function<Result<std::vector<Time>>()> effectStarts_;
 	std::shared_ptr<InstanceWindow> window_;
 	const Channel* channel_{nullptr};
 	std::shared_ptr<SimulationBake> bake_;
@@ -335,7 +375,7 @@ public:
 	Error render(const aegrip::RenderFrame& frame) const override;
 
 	/*! The manifest as it was declared. Valid after `setup`. */
-	const EffectManifest& manifest() const;
+	const EffectManifest& declaredManifest() const;
 	/*! The parameters Adobe has no form for, with the reason. */
 	const std::vector<std::string>& omittedParameters() const;
 

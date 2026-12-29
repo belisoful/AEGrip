@@ -129,6 +129,19 @@ std::vector<CompositionLight> PreRender::lights(HostTime time)
 	return profile().supports(Capability::CompositionScene) ? host_.lights(time) : std::vector<CompositionLight>{};
 }
 
+std::optional<RGB> PreRender::background()
+{
+	const std::optional<RGB> color = profile().supports(Capability::CompositionScene) ? host_.background() : std::nullopt;
+	dependsOn([&color](ByteWriter& writer) {
+		const RGB value = color.value_or(RGB{});
+		writer.u8(color.has_value() ? 1 : 0);
+		writer.f64(value.r);
+		writer.f64(value.g);
+		writer.f64(value.b);
+	});
+	return color;
+}
+
 std::optional<ClipInfo> PreRender::clip()
 {
 	if (!declaration_.descriptor().readsClip) {

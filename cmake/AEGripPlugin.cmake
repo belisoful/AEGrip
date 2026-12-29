@@ -2,12 +2,16 @@
 #
 #   aegrip_add_plugin(NAME <name> BUNDLE_ID <identifier> SOURCES <file> ... [KERNELS <kernel>.slang ...]
 #                     [KERNEL_ENTRY <name>] [LIBRARIES <target> ...] [VERSION <version>]
-#                     [COPYRIGHT <text>] [MAC_CLASSES <class> ...])
+#                     [COPYRIGHT <text>] [MAC_CLASSES <class> ...] [RESOURCES <file or folder> ...])
 #
 # MAC_CLASSES names the Objective-C classes that SOURCES define. A source that defines one includes
 # AEGripClassNames.h first.
 #
 # KERNEL_ENTRY names the kernels' entry point where it is not fxGripKernel.
+#
+# RESOURCES names what the effect reads from its bundle, such as the folder en.lproj of a string table. It
+# goes to Contents/Resources of the bundle. On Windows it goes to the same place in a folder <name>.plugin
+# beside <name>.aex, which an installer keeps there.
 #
 # One source states AEGRIP_EFFECT(<class>). The function makes these targets:
 #
@@ -23,6 +27,8 @@
 # resource.
 
 set(AEGRIP_PLUGIN_DIR "${CMAKE_CURRENT_LIST_DIR}")
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../version.txt" AEGRIP_VERSION_TEXT)
+string(STRIP "${AEGRIP_VERSION_TEXT}" AEGRIP_VERSION_TEXT)
 set(AEGRIP_PIPL_DIR "" CACHE PATH "The folder pipl/ of a native build, for a build that cannot run its own programs")
 
 # Makes the target <name>_resource, which writes <name>.r and <name>.pipl. Sets _source and _pipl for the caller.
@@ -49,8 +55,25 @@ function(_aegrip_write_pipl name)
   set(_pipl "${_pipl}" PARENT_SCOPE)
 endfunction()
 
+# Copies files and folders into a folder of a built plug-in. A changed one builds the plug-in again.
+function(_aegrip_copy_resources name folder)
+  foreach(_item IN LISTS ARGN)
+    if(IS_DIRECTORY "${_item}")
+      get_filename_component(_leaf "${_item}" NAME)
+      add_custom_command(TARGET ${name} POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_item}" "${folder}/${_leaf}" VERBATIM)
+      file(GLOB_RECURSE _files CONFIGURE_DEPENDS "${_item}/*")
+    else()
+      add_custom_command(TARGET ${name} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${folder}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${_item}" "${folder}" VERBATIM)
+      set(_files "${_item}")
+    endif()
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_files})
+  endforeach()
+endfunction()
+
 function(aegrip_add_plugin)
-  cmake_parse_arguments(AGP "" "NAME;BUNDLE_ID;VERSION;COPYRIGHT;KERNEL_ENTRY" "SOURCES;KERNELS;LIBRARIES;MAC_CLASSES" ${ARGN})
+  cmake_parse_arguments(AGP "" "NAME;BUNDLE_ID;VERSION;COPYRIGHT;KERNEL_ENTRY" "SOURCES;KERNELS;LIBRARIES;MAC_CLASSES;RESOURCES" ${ARGN})
   if(NOT AGP_NAME OR NOT AGP_BUNDLE_ID OR NOT AGP_SOURCES)
     message(FATAL_ERROR "aegrip_add_plugin needs NAME, BUNDLE_ID, and SOURCES")
   endif()
@@ -63,6 +86,15 @@ function(aegrip_add_plugin)
   if(NOT AGP_VERSION)
     set(AGP_VERSION "1.0.0")
   endif()
+
+  set(_resources)
+  foreach(_item IN LISTS AGP_RESOURCES)
+    get_filename_component(_item "${_item}" ABSOLUTE)
+    if(NOT EXISTS "${_item}")
+      message(FATAL_ERROR "aegrip_add_plugin finds no resource ${_item}")
+    endif()
+    list(APPEND _resources "${_item}")
+  endforeach()
 
   add_library(${AGP_NAME}_effect OBJECT ${AGP_SOURCES})
   target_link_libraries(${AGP_NAME}_effect PUBLIC AEGrip::bridge ${AGP_LIBRARIES})
@@ -89,9 +121,11 @@ function(aegrip_add_plugin)
     add_library(${AGP_NAME} MODULE "${_rc}" "${_pipl}")
     target_link_libraries(${AGP_NAME} PRIVATE ${AGP_NAME}_effect)
     set_target_properties(${AGP_NAME} PROPERTIES PREFIX "" SUFFIX ".aex" LINKER_LANGUAGE CXX)
+    _aegrip_copy_resources(${AGP_NAME} "$<TARGET_FILE_DIR:${AGP_NAME}>/${AGP_NAME}.plugin/Contents/Resources" ${_resources})
     return()
   endif()
 
+  get_property(AEGRIP_AE_SDK_EXAMPLES GLOBAL PROPERTY AEGRIP_AE_SDK_EXAMPLES)
   find_program(AEGRIP_REZ Rez HINTS "/Library/Developer/CommandLineTools/usr/bin" "/Applications/Xcode.app/Contents/Developer/usr/bin" REQUIRED)
   set(_resource "${CMAKE_CURRENT_BINARY_DIR}/${AGP_NAME}.rsrc")
   add_custom_command(OUTPUT "${_resource}"
@@ -138,8 +172,9 @@ function(aegrip_add_plugin)
     LINKER_LANGUAGE CXX
     LINK_DEPENDS "${_exports};${_resource}")
   target_link_options(${AGP_NAME} PRIVATE "LINKER:-exported_symbols_list,${_exports}")
-  # The signature comes last. It seals every file of the bundle.
   set(_contents "$<TARGET_BUNDLE_CONTENT_DIR:${AGP_NAME}>")
+  _aegrip_copy_resources(${AGP_NAME} "${_contents}/Resources" ${_resources})
+  # The signature comes last. It seals every file of the bundle.
   add_custom_command(TARGET ${AGP_NAME} POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${_contents}/Resources"
     COMMAND "${CMAKE_COMMAND}" -E copy "${_resource}" "${_contents}/Resources/${AGP_NAME}.rsrc"

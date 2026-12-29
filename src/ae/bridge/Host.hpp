@@ -59,6 +59,8 @@ inline constexpr SuiteName kSuiteName<PF_AngleParamSuite1>{kPFAngleParamSuite, k
 template <>
 inline constexpr SuiteName kSuiteName<PF_ParamUtilsSuite3>{kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3};
 template <>
+inline constexpr SuiteName kSuiteName<PF_EffectUISuite1>{kPFEffectUISuite, kPFEffectUISuiteVersion1};
+template <>
 inline constexpr SuiteName kSuiteName<PF_PathQuerySuite1>{kPFPathQuerySuite, kPFPathQuerySuiteVersion1};
 template <>
 inline constexpr SuiteName kSuiteName<PF_PathDataSuite1>{kPFPathDataSuite, kPFPathDataSuiteVersion1};
@@ -75,6 +77,8 @@ inline constexpr SuiteName kSuiteName<AEGP_EffectSuite4>{kAEGPEffectSuite, kAEGP
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_StreamSuite5>{kAEGPStreamSuite, kAEGPStreamSuiteVersion5};
 template <>
+inline constexpr SuiteName kSuiteName<AEGP_KeyframeSuite5>{kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5};
+template <>
 inline constexpr SuiteName kSuiteName<AEGP_DynamicStreamSuite4>{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4};
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_LayerRenderOptionsSuite2>{kAEGPLayerRenderOptionsSuite, kAEGPLayerRenderOptionsSuiteVersion2};
@@ -86,6 +90,10 @@ template <>
 inline constexpr SuiteName kSuiteName<AEGP_LayerSuite8>{kAEGPLayerSuite, kAEGPLayerSuiteVersion8};
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_LightSuite2>{kAEGPLightSuite, kAEGPLightSuiteVersion2};
+template <>
+inline constexpr SuiteName kSuiteName<AEGP_CompSuite10>{kAEGPCompSuite, kAEGPCompSuiteVersion10};
+template <>
+inline constexpr SuiteName kSuiteName<AEGP_ItemSuite8>{kAEGPItemSuite, kAEGPItemSuiteVersion8};
 /*! The first version with a progress window. */
 template <>
 inline constexpr SuiteName kSuiteName<PFAppSuite6>{kPFAppSuite, kPFAppSuiteVersion6};

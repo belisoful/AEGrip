@@ -140,19 +140,54 @@ Error ParamSet::read(ParameterId id, std::optional<Time> time, Value& out) const
 	return error;
 }
 
-Error ParamSet::writableNow(const LoweredParam& param, std::optional<Time> time) const
+bool ParamSet::isKeyAt(const LoweredParam& param, std::optional<Time> time) const
+{
+	if (!time || *time == host_.time().currentTime()) {
+		return false;
+	}
+	const Result<std::vector<HostTime>> keys = Call::current()->values->keyTimes(param.ids.front());
+	return keys && !keys.value().empty();
+}
+
+Error ParamSet::writableNow(const LoweredParam& param) const
 {
 	if (!host_.canWrite()) {
 		return Error::make(ErrorCode::WrongPhase, "A parameter takes a value only in a change of a parameter or an overlay gesture").with("parameter", param.declared->name);
 	}
-	if (!time || *time == host_.time().currentTime()) {
-		return Error::none();
+	return Error::none();
+}
+
+Error ParamSet::editKeys(const LoweredParam& param, std::optional<Time> removed, const std::vector<std::pair<Time, Value>>& written)
+{
+	NativeValues& native = *Call::current()->values;
+	const Moment at = native.moment();
+	std::vector<ParamKeyEdit> edits(param.ids.size());
+	for (ParamKeyEdit& edit : edits) {
+		if (removed) {
+			edit.removed.push_back(adapters::hostTime(*removed, at));
+		} else {
+			edit.removesAll = written.empty();
+		}
 	}
-	const Result<std::vector<HostTime>> keys = Call::current()->values->keyTimes(param.ids.front());
-	if (!keys) {
-		return keys.error();
+	for (const auto& [time, value] : written) {
+		Result<std::vector<ParamValue>> values = lowered_.toNative(param, value, Call::space(at));
+		if (!values) {
+			return values.error();
+		}
+		for (std::size_t i = 0; i < values.value().size(); ++i) {
+			edits[i].written.push_back({adapters::hostTime(time, at), std::move(values.value()[i])});
+		}
 	}
-	return keys.value().empty() ? Error::none() : unsupported("a keyframed value at another time than the current one");
+	try {
+		for (std::size_t i = 0; i < edits.size(); ++i) {
+			if (Error error = native.editKeys(param.ids[i], std::move(edits[i]))) {
+				return error;
+			}
+		}
+	} catch (const AEGripException& failure) {
+		return failure.error();
+	}
+	return Error::none();
 }
 
 Error ParamSet::store(const LoweredParam& param, const Value& value)
@@ -180,7 +215,7 @@ Error ParamSet::write(ParameterId id, std::optional<Time> time, Value value)
 	if (Error error = known(id, param)) {
 		return error;
 	}
-	if (Error error = writableNow(*param, time)) {
+	if (Error error = writableNow(*param)) {
 		return error;
 	}
 	for (ParamObserver* observer : observers_) {
@@ -192,7 +227,7 @@ Error ParamSet::write(ParameterId id, std::optional<Time> time, Value value)
 			return Error::none();
 		}
 	}
-	if (Error error = store(*param, value)) {
+	if (Error error = isKeyAt(*param, time) ? editKeys(*param, std::nullopt, {{*time, value}}) : store(*param, value)) {
 		return error;
 	}
 	for (ParamObserver* observer : observers_) {
@@ -237,14 +272,26 @@ Error ParamSet::keyCount(const ParamHandle& param, unsigned& out) const
 	return error;
 }
 
-Error ParamSet::deleteKey(const ParamHandle&, Time)
+Error ParamSet::deleteKey(const ParamHandle& handle, Time time)
 {
-	return unsupported("the keyframes of a parameter");
+	return removeKeys(handle, time);
 }
 
-Error ParamSet::deleteAllKeys(const ParamHandle&)
+Error ParamSet::deleteAllKeys(const ParamHandle& handle)
 {
-	return unsupported("the keyframes of a parameter");
+	return removeKeys(handle, std::nullopt);
+}
+
+Error ParamSet::removeKeys(const ParamHandle& handle, std::optional<Time> time)
+{
+	const LoweredParam* param = nullptr;
+	if (Error error = known(handle.id, param)) {
+		return error;
+	}
+	if (Error error = writableNow(*param)) {
+		return error;
+	}
+	return editKeys(*param, time, {});
 }
 
 Error ParamSet::copy(const ParamHandle& to, const ParamHandle& from, Time offset)
@@ -316,8 +363,11 @@ Error ParamSet::editCurve(const ParametricParam& param, int curve, std::optional
 	if (Error error = known(param.id, found)) {
 		return error;
 	}
-	if (Error error = writableNow(*found, time)) {
+	if (Error error = writableNow(*found)) {
 		return error;
+	}
+	if (isKeyAt(*found, time)) {
+		return unsupported("a keyframed curve at another time than the current one");
 	}
 	std::vector<std::vector<Point2D>> all;
 	if (Error error = curves(param, std::nullopt, all)) {

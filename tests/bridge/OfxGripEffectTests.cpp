@@ -10,6 +10,7 @@
 #include <aegrip/adapters/ofxgrip/FontMenu.hpp>
 #include <aegrip/adapters/ofxgrip/KernelImageEffect.hpp>
 #include <aegrip/adapters/ofxgrip/MaskMix.hpp>
+#include <aegrip/adapters/ofxgrip/RetimerEffect.hpp>
 #include <aegrip/adapters/ofxgrip/TransitionEffect.hpp>
 #include <aegrip/adapters/ofxgrip/Unpremultiply.hpp>
 
@@ -20,6 +21,7 @@
 #include <thread>
 
 AEGRIP_DECLARE_KERNEL(GripTrail);
+AEGRIP_DECLARE_KERNEL(GripCurves);
 
 using namespace ofxmodel;
 
@@ -579,6 +581,56 @@ TEST_F(OfxGripEffect, ATransitionBlendsTwoLayersAlongASlider)
 	}
 }
 
+TEST_F(OfxGripEffect, ARetimerShowsAnotherTimeAndBlendsTwoFrames)
+{
+	/*! Plays the source at a speed. */
+	class Speed final : public RetimerEffect {
+	protected:
+		void configure(EffectDescriptor& effect) override { effect.label = "Speed"; }
+		void declare(ContextDescriptor& context) override { speed_ = context.params().addDouble("speed").id(1).defaultValue(2).range(0, 10); }
+		Time sourceTime(const RenderSnapshot& snapshot) const override { return snapshot.info().time * snapshot.number(speed_.id, 1); }
+
+	private:
+		DoubleParam speed_;
+	};
+	script.make = makerOf<Speed>();
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	EXPECT_TRUE(has(plugin->flags, PF_OutFlag_WIDE_TIME_INPUT));
+	{
+		AppliedEffect effect(*plugin, layer());
+		const auto blue = [&](A_long frame, double speed) {
+			def(effect, 1).u.fs_d.value = speed;
+			RenderSettings settings;
+			settings.time = 1001 * frame;
+			const Rendered rendered = effect.render(settings);
+			EXPECT_EQ(rendered.error, PF_Err_NONE) << rendered.message;
+			// The gradient's blue is a tenth of the time in seconds.
+			return rendered.at(20, 15).b * 10 * 24000 / 1001;
+		};
+		EXPECT_NEAR(blue(6, 2), 12, 1e-3) << "a time on a frame";
+		EXPECT_NEAR(blue(5, 0.5), 2.5, 1e-3) << "half way between two frames";
+		EXPECT_NEAR(blue(7, 1), 7, 1e-3);
+	}
+}
+
+TEST_F(OfxGripEffect, TheTimeMarkerMovesInAChangeOnly)
+{
+	script.context = everything;
+	ErrorCode inRender = ErrorCode::None;
+	script.changed = [](ImageEffect& effect, const InstanceChangedArgs& change) { return change.name == "go" ? effect.host().time().movePlayhead(24) : Error::none(); };
+	script.render = [&](ImageEffect& effect, RenderFrame& frame) {
+		inRender = effect.host().time().movePlayhead(24).code();
+		return scale(frame, 1);
+	};
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	ASSERT_EQ(effect.render().error, PF_Err_NONE);
+	EXPECT_NE(inRender, ErrorCode::None);
+	ASSERT_EQ(effect.change(index(15)), PF_Err_NONE) << effect.message;
+	ASSERT_TRUE(effect.state.composition.timeMarker);
+	EXPECT_NEAR(*effect.state.composition.timeMarker, 1.001, 1e-4);
+}
+
 TEST_F(OfxGripEffect, AFontMenuKeepsItsFamily)
 {
 	std::string family;
@@ -688,6 +740,31 @@ TEST_F(OfxGripEffect, TheLibraryLoadsAndUnloadsOnce)
 	EXPECT_EQ(unloads, 0);
 	EXPECT_EQ(plugin->tearDown(), PF_Err_NONE);
 	EXPECT_EQ(unloads, 1);
+}
+
+namespace {
+
+struct CurvesEffect final : KernelImageEffect {
+	CurvesEffect() : KernelImageEffect(programs()) {}
+	void configure(EffectDescriptor& effect) override { effect.label = "Curves"; }
+	static const KernelPrograms& programs()
+	{
+		static const KernelPrograms made({kernelRecordFor(AEGRIP_KERNEL(GripCurves))});
+		return made;
+	}
+};
+
+}  // namespace
+
+TEST_F(OfxModel, EachCurveOfASetHasItsOwnRow)
+{
+	script.make = makerOf<CurvesEffect>();
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	const Rendered frame = effect.render();
+	ASSERT_EQ(frame.error, PF_Err_NONE) << frame.message;
+	EXPECT_NEAR(frame.at(10, 10).r, 0.25f, 1e-4f) << "the first curve is row 0";
+	EXPECT_NEAR(frame.at(10, 10).g, 0.5f, 1e-4f);
 }
 
 #if defined(AEGRIP_HAS_METAL)

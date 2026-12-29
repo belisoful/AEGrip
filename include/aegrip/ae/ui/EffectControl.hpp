@@ -99,6 +99,10 @@ public:
 		return ParamWriter(params_, host()).set(handle, std::move(value));
 	}
 
+	/*! Opens the host's color picker in a click, a drag, or a key event. It answers without a color when the
+	    user cancels. Premiere Pro has none (Q-PPRO-010), and the answer is `Unsupported`. */
+	Result<std::optional<RGB>> pickColor(const std::string& title, const RGB& start);
+
 	/*! The applied effect's data. */
 	const Instance& instance() const;
 	/*! The applied effect's data for writing, in a click, a drag, or a key event only. After Effects does

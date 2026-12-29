@@ -87,6 +87,8 @@ public:
 
 	/*! The input of an analysis. Valid in a user's click. */
 	Result<AnalysisInput> analysisInput();
+	/*! Where the layers with this effect start, in frames of this layer. */
+	Result<std::vector<Time>> effectStarts();
 
 	/*! Gives the family text of a font menu the name the user picked. */
 	void recordFontFamily(const LoweredParameter& parameter);
@@ -112,6 +114,7 @@ private:
 	Error keyframeCount(ParameterId id, int& out) override;
 	Error keyframeTime(ParameterId id, int index, Time& out) override;
 	Error deleteAllKeyframes(ParameterId id) override;
+	Error replaceKeyframes(ParameterId id, const std::vector<std::pair<Time, Value>>& keys) override;
 	bool canWrite() const override;
 	const ParameterSpec* spec(ParameterId id) const override;
 	Value defaultValue(const ParameterSpec& spec) const override;
@@ -141,9 +144,15 @@ private:
 	Point2D projectSize() override;
 	Point2D projectOffset() override { return {}; }
 	double projectPixelAspect() override;
+	/*! Adobe tells the time of the layer alone, and each clip has it. `connected` is true for a clip the
+	    effect has. */
+	ClipTiming clipTiming(std::string_view clip) override;
+	Error movePlayhead(Time time) override;
 
 	const LoweredParameter* known(ParameterId id, Error& problem) const;
 	Error readNative(const LoweredParameter& parameter, std::optional<HostTime> time, Value& out);
+	/*! Writes keyframes in one step. `replaces` removes the ones there are first. */
+	Error writeKeyframes(ParameterId id, const std::vector<std::pair<Time, Value>>& keys, bool replaces);
 	Moment moment() const;
 	InstanceState& state();
 	AppearanceChanges& appearance();

@@ -255,6 +255,16 @@ std::pair<Time, Time> HostInstance::timeBounds()
 	return {0, std::max<Time>(0, at.duration.frames(at.rate) - 1)};
 }
 
+/*! After Effects takes it while it reports a user's change. The user can undo it. */
+Error HostInstance::movePlayhead(Time time)
+{
+	const Call* call = Call::current();
+	if (call == nullptr || call->values == nullptr) {
+		return Error::make(ErrorCode::WrongPhase, "The time marker cannot move here");
+	}
+	return call->values->movePlayhead(adapters::hostTime(time, call->moment()));
+}
+
 double HostInstance::frameRate()
 {
 	const Call* call = Call::current();

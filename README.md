@@ -41,6 +41,11 @@ and its render copies start with default sequence data. The sample
 shows one in FxGrip's model, and [Vignette](plugins/Vignette/VignetteEffect.cpp) one in OfxGrip's. `aegrip_add_plugin`
 ([AEGripPlugin.cmake](cmake/AEGripPlugin.cmake)) builds one.
 
+A project of its own takes AEGrip in with `add_subdirectory`, and calls `aegrip_add_plugin` after
+`include(AEGripPlugin)`. `AEGRIP_BUILD_PLUGINS=OFF`, `AEGRIP_BUILD_PROBES=OFF`, and `AEGRIP_BUILD_TESTS=OFF` leave out
+AEGrip's own samples, probes, and tests. With `AEGRIP_BUILD_MINIHOST=ON` the project's tests can link
+`AEGrip::minihost`, the host that AEGrip's tests render in.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). The headers under [external](external/README.md) have their own licenses.

@@ -106,6 +106,9 @@ TEST(Declaration, WrongDiskIdsAreNamed)
 TEST(Declaration, WrongNamesAreNamed)
 {
 	EXPECT_EQ(problemsOf(Declare([](auto& p) { p.angle(1, ""); })), Messages{"the name is empty"});
+	EXPECT_EQ(problemsOf(Declare([](auto& p) { p.button(1, "").label("Go"); })), Messages{}) << "the label stands for it";
+	EXPECT_EQ(problemsOf(Declare([](auto& p) { p.checkbox(1, "").label("On"); })), Messages{});
+	EXPECT_EQ(problemsOf(Declare([](auto& p) { p.checkbox(1, ""); })), Messages{"the name is empty"});
 	EXPECT_EQ(problemsOf(Declare([](auto& p) { p.angle(1, std::string(32, 'x')); })), Messages{"the name is longer than 31 bytes"});
 	EXPECT_EQ(problemsOf(Declare([](auto& p) { p.angle(1, "a\nb"); })), Messages{"the name holds a control character"});
 	EXPECT_TRUE(problemsOf(Declare([](auto& p) { p.angle(1, std::string(31, 'x')); })).empty());

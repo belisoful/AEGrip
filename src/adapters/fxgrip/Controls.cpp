@@ -176,6 +176,23 @@ std::unique_ptr<EffectControl> makeCaption(UiParameters& params, const Parameter
 	return std::make_unique<ContentControl>(params, row, [shown = row.get(), &params, id = spec.id] { shown->setText(readText(params, id)); });
 }
 
+std::unique_ptr<EffectControl> makeCustomRow(UiParameters& params, ParameterId id, const CustomViewMaker& custom, const GestureEnd& ended)
+{
+	const ValueAccess<std::string> access = textAccess<std::string>(params, id, ended);
+	const CustomValue value{access.read, [&params, write = access.write](const std::string& text, bool isEnd) {
+		return params.isWritable() ? write(text, isEnd) : Error::make(ErrorCode::WrongPhase, "A view writes its parameter in an event alone");
+	}};
+	const CustomView view = custom(id, value);
+	if (view.content == nullptr) {
+		return nullptr;
+	}
+	return std::make_unique<ContentControl>(params, view.content, [show = view.show, read = value.read] {
+		if (show) {
+			show(read());
+		}
+	});
+}
+
 }  // namespace
 
 WindowSize rowSize(const ParameterSpec& spec) noexcept
@@ -197,12 +214,20 @@ WindowSize rowSize(const ParameterSpec& spec) noexcept
 		return kCaptionRow;
 	case ParameterType::Divider:
 		return {kCaptionRow.width, static_cast<double>(std::max(4, DividerLayout::fromMeta(spec.meta).height()))};
+	case ParameterType::Custom: {
+		const auto side = [&spec](const char* key) {
+			const auto found = spec.meta.find(key);
+			return found == spec.meta.end() ? 0.0 : std::clamp(found->second.toDouble(0), 0.0, 4096.0);
+		};
+		const WindowSize view{side("viewWidth"), side("viewHeight")};
+		return view.width >= 1 && view.height >= 1 ? view : WindowSize{};
+	}
 	default:
 		return {};
 	}
 }
 
-std::unique_ptr<EffectControl> makeRow(UiParameters& params, const ParameterSpec& spec, GestureEnd ended)
+std::unique_ptr<EffectControl> makeRow(UiParameters& params, const ParameterSpec& spec, const CustomViewMaker& custom, GestureEnd ended)
 {
 	switch (spec.type) {
 	case ParameterType::Gradient:
@@ -217,6 +242,8 @@ std::unique_ptr<EffectControl> makeRow(UiParameters& params, const ParameterSpec
 		const auto lines = spec.meta.find("multiline");
 		return makeTextControl(params, labelIn(spec, hostNameOf(params.profile())), lines != spec.meta.end() && lines->second.toBool(false), textAccess<std::string>(params, spec.id, ended));
 	}
+	case ParameterType::Custom:
+		return rowSize(spec).width > 0 ? makeCustomRow(params, spec.id, custom, ended) : nullptr;
 	case ParameterType::Banner:
 	case ParameterType::Status:
 	case ParameterType::Capsule:

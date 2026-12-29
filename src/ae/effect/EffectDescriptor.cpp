@@ -48,6 +48,10 @@ std::vector<Error> checkDescriptor(const EffectDescriptor& descriptor)
 	check(checkName("the name", descriptor.name));
 	check(checkName("the match name", descriptor.matchName));
 	check(checkName("the category", descriptor.category));
+	if (!descriptor.optionsName.empty()) {
+		check(checkName("the name of the options button", descriptor.optionsName));
+		check(descriptor.optionsDialog ? Error::none() : problem("optionsName needs optionsDialog"));
+	}
 	if (std::any_of(descriptor.matchName.begin(), descriptor.matchName.end(), [](char c) { return static_cast<unsigned char>(c) > 0x7E; })) {
 		problems.push_back(problem("the match name holds a character outside ASCII"));
 	}

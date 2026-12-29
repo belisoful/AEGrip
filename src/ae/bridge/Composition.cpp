@@ -46,20 +46,57 @@ std::optional<CompositionLightKind> kindOf(AEGP_LightType type) noexcept
 	}
 }
 
+/*! The layer an effect is on, and the composition that has it. */
+struct Place {
+	AEGP_LayerH layer{nullptr};
+	AEGP_CompH composition{nullptr};
+};
+
+Place placeOf(const PF_InData& in, const AEGP_PFInterfaceSuite1& effects)
+{
+	const Suite<AEGP_LayerSuite8> layers(in);
+	Place place;
+	require(effects.AEGP_GetEffectLayer(in.effect_ref, &place.layer), "AEGP_GetEffectLayer");
+	require(layers.required().AEGP_GetLayerParentComp(place.layer, &place.composition), "AEGP_GetLayerParentComp");
+	return place;
+}
+
+/*! An applied effect that the host lends. */
+class EffectReference {
+public:
+	explicit EffectReference(const AEGP_EffectSuite4& suite) : suite_(suite) {}
+	~EffectReference()
+	{
+		if (handle != nullptr) {
+			suite_.AEGP_DisposeEffect(handle);
+		}
+	}
+	EffectReference(const EffectReference&) = delete;
+	EffectReference& operator=(const EffectReference&) = delete;
+	/*! The same for every use of one plug-in in the session. */
+	AEGP_InstalledEffectKey key() const
+	{
+		AEGP_InstalledEffectKey key = AEGP_InstalledEffectKey_NONE;
+		require(suite_.AEGP_GetInstalledKeyFromLayerEffect(handle, &key), "AEGP_GetInstalledKeyFromLayerEffect");
+		return key;
+	}
+	AEGP_EffectRefH handle{nullptr};
+
+private:
+	const AEGP_EffectSuite4& suite_;
+};
+
 class LightReader {
 public:
 	LightReader(const PF_InData& in, HostTime time)
-	: effects_(in), layers_(in), lights_(in), streams_(in), effect_(in.effect_ref), time_(compositionTime(effects_.required(), in, time))
+	: in_(in), effects_(in), layers_(in), lights_(in), streams_(in), time_(compositionTime(effects_.required(), in, time))
 	{
 	}
 	std::vector<CompositionLight> read() const
 	{
-		AEGP_LayerH own = nullptr;
-		require(effects_->AEGP_GetEffectLayer(effect_, &own), "AEGP_GetEffectLayer");
-		AEGP_CompH composition = nullptr;
-		require(layers_.required().AEGP_GetLayerParentComp(own, &composition), "AEGP_GetLayerParentComp");
+		const AEGP_CompH composition = placeOf(in_, effects_.required()).composition;
 		A_long count = 0;
-		require(layers_->AEGP_GetCompNumLayers(composition, &count), "AEGP_GetCompNumLayers");
+		require(layers_.required().AEGP_GetCompNumLayers(composition, &count), "AEGP_GetCompNumLayers");
 		std::vector<CompositionLight> out;
 		for (A_long i = 0; i < count; ++i) {
 			AEGP_LayerH layer = nullptr;
@@ -110,11 +147,11 @@ private:
 		return out;
 	}
 
+	const PF_InData& in_;
 	Suite<AEGP_PFInterfaceSuite1> effects_;
 	Suite<AEGP_LayerSuite8> layers_;
 	Suite<AEGP_LightSuite2> lights_;
 	Suite<AEGP_StreamSuite5> streams_;
-	PF_ProgPtr effect_;
 	A_Time time_;
 };
 
@@ -140,6 +177,60 @@ std::optional<CompositionCamera> readCamera(const PF_InData& in, HostTime time)
 std::vector<CompositionLight> readLights(const PF_InData& in, HostTime time)
 {
 	return LightReader(in, time).read();
+}
+
+RGB readBackground(const PF_InData& in)
+{
+	const Suite<AEGP_PFInterfaceSuite1> effects(in);
+	const Suite<AEGP_CompSuite10> compositions(in);
+	AEGP_ColorVal color{};
+	require(compositions.required().AEGP_GetCompBGColor(placeOf(in, effects.required()).composition, &color), "AEGP_GetCompBGColor");
+	return {color.redF, color.greenF, color.blueF};
+}
+
+void moveTimeMarker(const PF_InData& in, HostTime time)
+{
+	const Suite<AEGP_PFInterfaceSuite1> effects(in);
+	const Suite<AEGP_CompSuite10> compositions(in);
+	const Suite<AEGP_ItemSuite8> items(in);
+	const A_Time at = compositionTime(effects.required(), in, time);
+	const Place own = placeOf(in, effects.required());
+	AEGP_ItemH item = nullptr;
+	require(compositions.required().AEGP_GetItemFromComp(own.composition, &item), "AEGP_GetItemFromComp");
+	require(items.required().AEGP_SetItemCurrentTime(item, &at), "AEGP_SetItemCurrentTime");
+}
+
+std::vector<HostTime> startsOfEffect(const PF_InData& in, AEGP_PluginID plugin)
+{
+	const Suite<AEGP_PFInterfaceSuite1> effects(in);
+	const Suite<AEGP_LayerSuite8> layers(in);
+	const Suite<AEGP_EffectSuite4> applied(in);
+	const Place own = placeOf(in, effects.required());
+	EffectReference self(applied.required());
+	require(effects->AEGP_GetNewEffectForEffect(plugin, in.effect_ref, &self.handle), "AEGP_GetNewEffectForEffect");
+	const AEGP_InstalledEffectKey wanted = self.key();
+	A_long count = 0;
+	require(layers.required().AEGP_GetCompNumLayers(own.composition, &count), "AEGP_GetCompNumLayers");
+	std::vector<HostTime> starts;
+	for (A_long i = 0; i < count; ++i) {
+		AEGP_LayerH layer = nullptr;
+		require(layers->AEGP_GetCompLayerByIndex(own.composition, i, &layer), "AEGP_GetCompLayerByIndex");
+		A_long effectCount = 0;
+		require(applied->AEGP_GetLayerNumEffects(layer, &effectCount), "AEGP_GetLayerNumEffects");
+		for (A_long e = 0; e < effectCount; ++e) {
+			EffectReference each(applied.required());
+			require(applied->AEGP_GetLayerEffectByIndex(plugin, layer, e, &each.handle), "AEGP_GetLayerEffectByIndex");
+			if (each.key() != wanted) {
+				continue;
+			}
+			A_Time start{0, 1};
+			A_Time ownStart{0, 1};
+			require(layers->AEGP_GetLayerInPoint(layer, AEGP_LTimeMode_CompTime, &start), "AEGP_GetLayerInPoint");
+			require(layers->AEGP_ConvertCompToLayerTime(own.layer, &start, &ownStart), "AEGP_ConvertCompToLayerTime");
+			starts.emplace_back(ownStart.value, ownStart.scale);
+		}
+	}
+	return starts;
 }
 
 }  // namespace bridge

@@ -107,6 +107,7 @@ private:
 	Point2D projectSize() override;
 	Point2D projectOffset() override { return {}; }
 	double projectPixelAspect() override;
+	Error movePlayhead(Time time) override;
 	ClipTiming clipTiming(std::string_view clip) override;
 
 	std::shared_ptr<const Identity> identity_;

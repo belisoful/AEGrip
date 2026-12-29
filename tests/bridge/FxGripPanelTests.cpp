@@ -145,6 +145,51 @@ TEST_F(FxGripPanel, AGradientIsEditedInItsRow)
 	EXPECT_NE(gradient, start);
 }
 
+TEST_F(FxGripPanel, AnEffectsOwnViewEditsItsText)
+{
+	/*! Shows a word, and writes another one at the end of a press. */
+	class Word final : public aegrip::ViewContent {
+	public:
+		void draw(aegrip::DrawKit& kit) override { kit.text(word, {2, 2}, aegrip::OverlayTextAlign::LeftBottom); }
+		void mouseDown(const aegrip::ViewMouse&) override { writes.push_back(value.write("half", false).code()); }
+		void mouseUp(const aegrip::ViewMouse&) override { writes.push_back(value.write("whole", true).code()); }
+		std::string word;
+		CustomValue value;
+		std::vector<ErrorCode> writes;
+	};
+	enum : ParameterId { kWord = 60, kBare };
+	ParameterSpec word = special(kWord, "word", ParameterType::Custom);
+	word.defaultValue = Value(std::string("start"));
+	word.meta = {{"viewWidth", Value(120)}, {"viewHeight", Value(40)}};
+	script.manifest.parameters.push_back(word);
+	script.manifest.parameters.push_back(special(kBare, "bare", ParameterType::Custom));
+	std::shared_ptr<Word> content;
+	std::vector<ParameterId> made;
+	script.customView = [&](ParameterId id, const CustomValue& value) {
+		made.push_back(id);
+		content = std::make_shared<Word>();
+		content->value = value;
+		return CustomView{content, [shown = content.get()](const std::string& text) { shown->word = text; }};
+	};
+	open(PF_Window_EFFECT);
+	const int row = index(kWord);
+	EXPECT_EQ(plugin->params.at(static_cast<std::size_t>(row)).ui_height, 40);
+	EXPECT_EQ(texts(kWord), std::vector<std::u16string>{u"start"});
+	EXPECT_EQ(content->value.write("late", true).code(), ErrorCode::WrongPhase) << "outside an event";
+	const Place corner = panel->row(row);
+	const Place middle{corner.x + 60, corner.y + 20};
+	panel->click(middle, 1, PF_Mod_NONE, row);
+	EXPECT_TRUE(changed.empty()) << "the gesture goes on";
+	panel->drag(middle, true);
+	EXPECT_EQ(content->writes, (std::vector<ErrorCode>{ErrorCode::None, ErrorCode::None}));
+	EXPECT_EQ(changed, std::vector<ParameterId>{kWord});
+	EXPECT_EQ(texts(kWord), std::vector<std::u16string>{u"whole"});
+	ASSERT_EQ(applied->render().error, PF_Err_NONE);
+	EXPECT_EQ(seen.back().string(kWord), "whole");
+	EXPECT_EQ(made, std::vector<ParameterId>{kWord}) << "a parameter without a size has no view";
+	content.reset();
+}
+
 TEST_F(FxGripPanel, ATextIsEditedInADialog)
 {
 	const auto dialogs = std::make_shared<Answering>();

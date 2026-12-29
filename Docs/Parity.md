@@ -57,6 +57,10 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | One object per instance | Replaced | `Instance` as an argument. The OfxGrip adapter supplies one object per applied effect, against the mini host |
 | Parameter declaration and set | Done | `ParamDeclarations`, `ParamTable` |
 | Parameter reading and writing | Done against the mini host | `ParamReader`, `ParamWriter`, `ParamAppearance` |
+| Writing and removing keyframes, preset animations | Done against the mini host | `setKeys` and `editKeys`, and the calls of both adapters. After Effects only |
+| Moving the playhead, the instances beside this one | Done against the mini host | `movePlayhead` and `effectStarts`. After Effects only. Adobe gives the times of the other layers, and no way to reach their objects |
+| A view of the effect's own among the controls | Done against the mini host | `createCustomView` of the FxGrip adapter. The content draws with Drawbot, because an Adobe panel hosts no native view |
+| The entries of a menu at run time | Done against the mini host | `ParamAppearance::setEntries`. After Effects only, and no more rows than the declaration has |
 | Custom and interpolated values | Done | `ArbitraryType` |
 | Instance state codec, plug-in state coder | Done | `Instance`, `FlatType` |
 | Render snapshot | Done | `RenderSnapshot`, without a codec because it is never saved |
@@ -117,7 +121,8 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Generator | Replaced | An effect that reads no input, in both adapters. Neither host has a generator type (Q-AE-015, Q-PPRO-021). An effect on a solid takes its place |
 | Transition | Replaced | A filter with a second layer and a slider. After Effects has no transition type (Q-AE-015) |
 | An entry in Premiere Pro's list of transitions | After 0.1 | It needs Premiere's own registration, which only a live host can check |
-| Retimer, paint effect | Impossible | An effect cannot change a clip's length, and Adobe's own paint tools reach no effect |
+| Retimer | Replaced | `RetimerEffect` of the OfxGrip adapter is a filter that shows its layer at another time, against the mini host. An effect cannot change a clip's length |
+| Paint effect | Impossible | Adobe's own paint tools reach no effect |
 | Multi-plane effect | Impossible | Neither host gives an effect the planes of an image |
 | Components: transform parameters, mask mix, shutter, priority, channel select, unpremultiply, visibility, color space menu, font menu, generator extent | Done against the mini host | Step 8, in the OfxGrip adapter |
 
@@ -129,4 +134,4 @@ The rows come from the file lists and OfxGrip's matrix. They are not an audit of
 | Resolve, Nuke, and Natron extensions, OpenFX suites, property sets | Impossible | They reach OpenFX hosts only |
 | Premiere Pro's clip and sequence facts | Done against the mini host | `PreRender::clip` and `ParamEdit::clip`: name, file, speed, place, timecode, and sequence time |
 | C interface and Rust crate | After 0.1 | Not in the contents of 0.1. The C++ API is the only one until the developer asks for another |
-| Final Cut Pro's document capture (`FxGripFCPXMLAPI`) | Replaced | A preset with keyframes. Adobe takes a value at the current time only, so such a preset applies its values there |
+| Final Cut Pro's document capture (`FxGripFCPXMLAPI`) | Replaced | A preset with keyframes. Premiere Pro takes no keyframes from an effect, so such a preset applies its values there |
