@@ -378,15 +378,24 @@ double SceneKitEngine::advance(SCNScene* scene, SCNRenderer* renderer, double se
 			return start + static_cast<double>(target) * step;
 		}
 	}
-	scene.physicsWorld.timeStep = step;
 	[scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode* node, BOOL*) {
 		for (SCNParticleSystem* system in node.particleSystems) {
 			[system reset];
 		}
 	}];
-	// The first update sets the baseline; each later one advances the world by one step.
+	// The first update sets the baseline, and each later one advances the world by one step. SceneKit moves the
+	// world in the first update already: by one step at any speed, and at a speed also by the time since the
+	// renderer's last scene. So the baseline has a step too small to see and no speed. A baseline of zero counts
+	// as none, and the next step would be lost.
+	const CGFloat speed = scene.physicsWorld.speed;
+	scene.physicsWorld.timeStep = 1e-9;
+	scene.physicsWorld.speed = 0;
+	[SCNTransaction flush];
+	[renderer updateAtTime:start == 0 ? -1e-9 : start];
+	scene.physicsWorld.timeStep = step;
+	scene.physicsWorld.speed = speed;
+	[SCNTransaction flush];
 	double time = start;
-	[renderer updateAtTime:time];
 	if (store != nullptr) {
 		store->setTransforms(0, captureTransforms(scene), simulation);
 	}

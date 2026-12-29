@@ -97,7 +97,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  {
  	const double step = physics_.timeStep > 0 ? physics_.timeStep : 1.0 / 60.0;
  	const double start = physics_.startTime;
-@@ -330,8 +364,14 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -330,31 +364,46 @@ bool installSimulationStore(SimulationStore& store) override
  	if (store == nullptr && physics_.sessionCache) {
  		store = &memory_;
  	}
@@ -113,18 +113,31 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  			applyTransforms(scene, *cached);
  			// A change off the main thread reaches the presentation tree at the next flush.
  			[SCNTransaction flush];
-@@ -339,7 +379,7 @@ bool installSimulationStore(SimulationStore& store) override
+ 			return start + static_cast<double>(target) * step;
  		}
  	}
- 	scene.physicsWorld.timeStep = step;
+-	scene.physicsWorld.timeStep = step;
 -	[scene.rootNode enumerateChildNodesUsingBlock:^(SCNNode* node, BOOL*) {
 +	[scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode* node, BOOL*) {
  		for (SCNParticleSystem* system in node.particleSystems) {
  			[system reset];
  		}
-@@ -348,13 +388,13 @@ bool installSimulationStore(SimulationStore& store) override
+ 	}];
+-	// The first update sets the baseline; each later one advances the world by one step.
++	// The first update sets the baseline, and each later one advances the world by one step. SceneKit moves the
++	// world in the first update already: by one step at any speed, and at a speed also by the time since the
++	// renderer's last scene. So the baseline has a step too small to see and no speed. A baseline of zero counts
++	// as none, and the next step would be lost.
++	const CGFloat speed = scene.physicsWorld.speed;
++	scene.physicsWorld.timeStep = 1e-9;
++	scene.physicsWorld.speed = 0;
++	[SCNTransaction flush];
++	[renderer updateAtTime:start == 0 ? -1e-9 : start];
++	scene.physicsWorld.timeStep = step;
++	scene.physicsWorld.speed = speed;
++	[SCNTransaction flush];
  	double time = start;
- 	[renderer updateAtTime:time];
+-	[renderer updateAtTime:time];
  	if (store != nullptr) {
 -		store->setTransforms(0, captureTransforms(scene));
 +		store->setTransforms(0, captureTransforms(scene), simulation);
@@ -138,7 +151,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  		}
  	}
  	return time;
-@@ -381,6 +421,12 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -381,6 +430,12 @@ bool installSimulationStore(SimulationStore& store) override
  		const RectI& extent = raster.extent;
  		const SceneCamera& camera = request.scene.camera;
  		const float aspect = static_cast<float>(extent.width()) * raster.squeeze / static_cast<float>(extent.height());
@@ -151,7 +164,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  		const Float4x4 metal = camera.projection(aspect);
  		const float n = camera.nearPlane;
  		const float f = camera.farPlane;
-@@ -485,7 +531,7 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -485,7 +540,7 @@ bool installSimulationStore(SimulationStore& store) override
  		// The draw runs at the last simulated time, so it adds no physics step of its own.
  		double drawTime = 0;
  		if (physics_.enabled) {

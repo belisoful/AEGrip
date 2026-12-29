@@ -73,6 +73,7 @@ The audit read AEGrip. The columns state what a reading of the other repository 
 | --- | --- | --- | --- |
 | A step of a physics bake belongs to the simulation it was made for. A changed simulation showed old steps, and clearing them deleted the files of a duplicate | `SimulationStore`, `SceneEngine.hpp`, `SceneKitEngine.mm` | To be checked | Open |
 | A SceneKit scene whose stored steps cannot bring it back is simulated every time. A replay put a body without a name back at its start | `SceneKitEngine.mm`, `SceneEngine.hpp` | Fixed there, `f1d4a47` | Done, `97f7442`. AEGrip took it over |
+| A SceneKit simulation takes exactly the steps since its start. The first update moved the bodies already, and by several steps for a start other than zero | `SceneKitEngine.mm` | Found there first | Done, `fede742`. AEGrip took it over without `simulationStart` |
 | The signature of an inference tells every two values apart. Two close numbers shared one cached result | `src/ofx/archetypes/InferencePass.cpp` there | To be checked | Open |
 | A frame over 16384 pixels on a side gives an error. Metal ended the process | `MetalBackend`, `MetalKernelBackend`, `SceneKitEngine.mm` | To be checked | Open |
 | The Metal buffer pool has a limit, and its contexts end before the process does | `MetalBackend` | To be checked | Open |

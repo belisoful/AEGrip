@@ -205,6 +205,38 @@ TEST(SceneKitPhysics, AnotherSimulationDropsTheKeptSteps)
 	EXPECT_GT(rowAt("no gravity"), heavy + 2);
 }
 
+TEST(SceneKitPhysics, ABodyFallsExactlyTheStepsSinceTheStart)
+{
+	const auto fallFreely = [](void* sceneHandle, void* context, const SceneRenderRequest& request) {
+		addBox(sceneHandle, context, request);
+		SCNScene* scene = (__bridge SCNScene*)sceneHandle;
+		SCNPhysicsBody* body = [scene.rootNode childNodeWithName:@"box" recursively:YES].physicsBody;
+		body.damping = 0;
+		body.allowsResting = NO;
+	};
+	// The engines share their renderers, so one renderer simulates every start.
+	for (const double start : {0.0, 1.0, 0.7, -4.0, 1000.3, 36000.0}) {
+		SceneKitPhysics physics;
+		physics.enabled = true;
+		physics.startTime = start;
+		const std::unique_ptr<SceneEngine> engine = makeSceneKitEngine(fallFreely, physics);
+		MemorySimulationStore store;
+		ASSERT_TRUE(engine->installSimulationStore(store));
+		ImageBuffer out = makeImage(32, 32);
+		const Error e = engine->render({defaultScene(), {}, true, {}, out.view(), start + 10 / 60.0});
+		if (e.code() == ErrorCode::MissingHostFeature) {
+			GTEST_SKIP() << "No Metal device";
+		}
+		ASSERT_TRUE(e.ok()) << e.describe();
+		for (const long n : {0L, 1L, 2L, 10L}) {
+			const std::optional<BodyTransforms> bodies = store.transformsAt(n, {});
+			ASSERT_TRUE(bodies.has_value()) << "step " << n << " from " << start;
+			const double fallen = 9.8 / 3600.0 * static_cast<double>(n * (n + 1)) / 2;
+			EXPECT_NEAR(bodies->at("box").columns[3].y, 0.35 - fallen, 2e-5) << "step " << n << " from " << start;
+		}
+	}
+}
+
 TEST(SceneKitPhysics, BodiesWithoutANameOfTheirOwnRepeat)
 {
 	for (const char* name : {"", "box"}) {

@@ -12,6 +12,9 @@ change the design, and it runs first. After Effects comes before Premiere Pro, a
 - [ ] The release build is there: `cmake --preset release-universal && cmake --build --preset release-universal`. On
   Windows the preset is `windows-release`.
 - [ ] `scripts/probes.py install --to <an empty folder>` copies every bundle.
+- [ ] The examples of the steps B31 to B36 are built in release from `AEGrip-Examples`: Title, FxDynamicBrightness,
+  FxSimpleColorCorrector, ColorGrid, Supervisor, SmartyPants, and Checkout. The script does not install them, so they go
+  into the same subfolder by hand.
 - [ ] The files of section 2 are on the disk: `swift -suppress-warnings scripts/live-media.swift local/live-media` makes
   and checks them on the Mac.
 - [ ] The Windows PC has the same commit and a copy of the same files.
