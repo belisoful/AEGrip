@@ -301,6 +301,29 @@ TEST_F(Session, AChangeOfTheEffectsDataIsNoted)
 	EXPECT_FALSE(params.instanceEdited());
 }
 
+TEST_F(Session, AnEventInsideAnEventLeavesTheOuterOneAsItWas)
+{
+	Instance instance = Instance::create(declared.declaration->descriptor().sequenceType);
+	UiParameters params(declared.declaration->params());
+	ControlAccess lent = access();
+	lent.instance = [&]() -> Instance& { return instance; };
+	{
+		const UiParameters::Loan click(params, lent);
+		params.editInstance();
+		{
+			// The host draws the panel behind a dialog that the click opened.
+			const UiParameters::Loan draw(params, access(false));
+			EXPECT_FALSE(params.isWritable());
+			EXPECT_FALSE(params.instanceEdited());
+		}
+		EXPECT_TRUE(params.isWritable());
+		EXPECT_TRUE(params.instanceEdited());
+		EXPECT_FALSE(params.set(declared.effect->radius, 7));
+	}
+	EXPECT_TRUE(params.instanceEdited());
+	EXPECT_FALSE(params.isWritable());
+}
+
 TEST_F(Session, AnEventReportsTheFirstWriteOfAParameterBeforeIt)
 {
 	ASSERT_TRUE(send(ControlAction::Press, kOnHandle).drags);

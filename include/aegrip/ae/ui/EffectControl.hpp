@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -122,21 +123,33 @@ public:
 	ControlPanel panel() const noexcept { return access_.panel; }
 	const HostProfile& profile() const { return host().profile(); }
 
-	/*! Lends an event to the control, and takes it back when the object ends. The framework calls it. */
+	/*! Lends an event to the control, and takes it back when the object ends. The framework calls it. A
+	    dialog that a control opens lets the host send an event inside the event, such as a draw. The outer
+	    event goes on afterward. */
 	class Loan {
 	public:
-		Loan(UiParameters& params, ControlAccess access) : params_(params)
+		Loan(UiParameters& params, ControlAccess access)
+		: params_(params), outer_(std::exchange(params.access_, std::move(access))), outerEdited_(std::exchange(params.instanceEdited_, false))
 		{
-			params_.access_ = std::move(access);
-			params_.instanceEdited_ = false;
 		}
-		~Loan() { params_.access_ = {}; }
+		~Loan()
+		{
+			if (outer_.host != nullptr) {
+				params_.instanceEdited_ = outerEdited_;
+			}
+			params_.access_ = std::move(outer_);
+		}
 		Loan(const Loan&) = delete;
 		Loan& operator=(const Loan&) = delete;
 
 	private:
 		UiParameters& params_;
+		ControlAccess outer_;
+		bool outerEdited_;
 	};
+
+	/*! Ends with this object, for a function that can outlive the panel. Introduced in AEGrip 0.1.0. */
+	std::weak_ptr<const void> lifetime() const noexcept { return lifetime_; }
 
 private:
 	ParamHost& host() const;
@@ -147,6 +160,7 @@ private:
 	const ParamTable& params_;
 	ControlAccess access_;
 	bool instanceEdited_{false};
+	std::shared_ptr<const void> lifetime_{std::make_shared<char>()};
 };
 
 /*! A control the effect draws. Its parts read and write the parameters. */

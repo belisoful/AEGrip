@@ -187,6 +187,10 @@ TEST_F(FxGripPanel, AnEffectsOwnViewEditsItsText)
 	ASSERT_EQ(applied->render().error, PF_Err_NONE);
 	EXPECT_EQ(seen.back().string(kWord), "whole");
 	EXPECT_EQ(made, std::vector<ParameterId>{kWord}) << "a parameter without a size has no view";
+	panel.reset();
+	EXPECT_EQ(content->value.write("later", true).code(), ErrorCode::WrongPhase) << "the view outlives the panel";
+	EXPECT_THROW(content->value.read(), aegrip::AEGripException);
+	content->invalidate();
 	content.reset();
 }
 

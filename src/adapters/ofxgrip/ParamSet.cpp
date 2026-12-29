@@ -140,13 +140,21 @@ Error ParamSet::read(ParameterId id, std::optional<Time> time, Value& out) const
 	return error;
 }
 
-bool ParamSet::isKeyAt(const LoweredParam& param, std::optional<Time> time) const
+Result<bool> ParamSet::isKeyAt(const LoweredParam& param, std::optional<Time> time) const
 {
 	if (!time || *time == host_.time().currentTime()) {
 		return false;
 	}
-	const Result<std::vector<HostTime>> keys = Call::current()->values->keyTimes(param.ids.front());
-	return keys && !keys.value().empty();
+	for (const ParameterId id : param.ids) {
+		const Result<std::vector<HostTime>> keys = Call::current()->values->keyTimes(id);
+		if (!keys) {
+			return keys.error();
+		}
+		if (!keys.value().empty()) {
+			return true;
+		}
+	}
+	return false;
 }
 
 Error ParamSet::writableNow(const LoweredParam& param) const
@@ -173,6 +181,12 @@ Error ParamSet::editKeys(const LoweredParam& param, std::optional<Time> removed,
 		Result<std::vector<ParamValue>> values = lowered_.toNative(param, value, Call::space(at));
 		if (!values) {
 			return values.error();
+		}
+		// A refusal of the second part would leave the first one changed.
+		for (const ParamValue& part : values.value()) {
+			if (const double* number = part.value.tryAs<double>(); number != nullptr && !std::isfinite(*number)) {
+				return Error::make(ErrorCode::Value, "A keyframe takes a finite number").with("parameter", param.declared->name);
+			}
 		}
 		for (std::size_t i = 0; i < values.value().size(); ++i) {
 			edits[i].written.push_back({adapters::hostTime(time, at), std::move(values.value()[i])});
@@ -227,7 +241,11 @@ Error ParamSet::write(ParameterId id, std::optional<Time> time, Value value)
 			return Error::none();
 		}
 	}
-	if (Error error = isKeyAt(*param, time) ? editKeys(*param, std::nullopt, {{*time, value}}) : store(*param, value)) {
+	const Result<bool> isKey = isKeyAt(*param, time);
+	if (!isKey) {
+		return isKey.error();
+	}
+	if (Error error = isKey.value() ? editKeys(*param, std::nullopt, {{*time, value}}) : store(*param, value)) {
 		return error;
 	}
 	for (ParamObserver* observer : observers_) {
@@ -366,7 +384,11 @@ Error ParamSet::editCurve(const ParametricParam& param, int curve, std::optional
 	if (Error error = writableNow(*found)) {
 		return error;
 	}
-	if (isKeyAt(*found, time)) {
+	const Result<bool> isKey = isKeyAt(*found, time);
+	if (!isKey) {
+		return isKey.error();
+	}
+	if (isKey.value()) {
 		return unsupported("a keyframed curve at another time than the current one");
 	}
 	std::vector<std::vector<Point2D>> all;

@@ -77,7 +77,7 @@ inline constexpr SuiteName kSuiteName<AEGP_EffectSuite4>{kAEGPEffectSuite, kAEGP
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_StreamSuite5>{kAEGPStreamSuite, kAEGPStreamSuiteVersion5};
 template <>
-inline constexpr SuiteName kSuiteName<AEGP_KeyframeSuite5>{kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5};
+inline constexpr SuiteName kSuiteName<AEGP_KeyframeSuite4>{kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion4};
 template <>
 inline constexpr SuiteName kSuiteName<AEGP_DynamicStreamSuite4>{kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4};
 template <>

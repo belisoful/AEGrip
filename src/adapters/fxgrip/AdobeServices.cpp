@@ -158,19 +158,32 @@ Error AdobeServices::getCurrent(ParameterId id, Value& out)
 	return get(id, currentTime(), out);
 }
 
+namespace {
+
+/*! Adobe's parameters whose keyframes a parameter of the manifest shows: itself, and the alpha of a color. */
+std::vector<ParameterId> partsOf(const LoweredParameter& parameter)
+{
+	return parameter.spec.type == ParameterType::RGBA && parameter.companion != kParameterIdNone ? std::vector<ParameterId>{parameter.spec.id, parameter.companion} : std::vector<ParameterId>{parameter.spec.id};
+}
+
+}  // namespace
+
 Error AdobeServices::set(ParameterId id, Time time, const Value& value)
 {
 	Error problem;
-	if (known(id, problem) == nullptr) {
+	const LoweredParameter* parameter = known(id, problem);
+	if (parameter == nullptr) {
 		return problem;
 	}
 	if (time != currentTime()) {
-		const Result<std::vector<HostTime>> keys = context_.values->keyTimes(id);
-		if (!keys) {
-			return keys.error();
-		}
-		if (!keys.value().empty()) {
-			return writeKeyframes(id, {{time, value}}, false);
+		for (const ParameterId part : partsOf(*parameter)) {
+			const Result<std::vector<HostTime>> keys = context_.values->keyTimes(part);
+			if (!keys) {
+				return keys.error();
+			}
+			if (!keys.value().empty()) {
+				return writeKeyframes(id, {{time, value}}, false);
+			}
 		}
 	}
 	return setCurrent(id, value);
@@ -214,9 +227,17 @@ Error AdobeServices::writeKeyframes(ParameterId id, const std::vector<std::pair<
 	if (!replaces && edit.written.empty()) {
 		return Error::none();
 	}
+	const bool removesOnly = edit.written.empty();
 	try {
 		if (Error error = context_.values->editKeys(id, std::move(edit))) {
 			return error;
+		}
+		for (const ParameterId part : partsOf(*parameter)) {
+			if (removesOnly && part != id) {
+				if (Error error = context_.values->editKeys(part, {true, {}, {}})) {
+					return error;
+				}
+			}
 		}
 	} catch (const AEGripException& failure) {
 		return failure.error();

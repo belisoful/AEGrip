@@ -24,7 +24,7 @@ std::optional<CompositionCamera> readCamera(const PF_InData& in, HostTime time);
 /*! The light layers that are on at the layer's time, in the order of the timeline. */
 std::vector<CompositionLight> readLights(const PF_InData& in, HostTime time);
 /*! The background color of the composition. */
-RGB readBackground(const PF_InData& in);
+std::optional<RGB> readBackground(const PF_InData& in);
 /*! Moves the composition's time marker to the layer's time. Valid in a user's change. */
 void moveTimeMarker(const PF_InData& in, HostTime time);
 /*! The starts of the composition's layers with this effect, in the time of this layer. Valid in a user's

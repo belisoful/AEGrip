@@ -613,6 +613,44 @@ TEST_F(OfxGripEffect, ARetimerShowsAnotherTimeAndBlendsTwoFrames)
 	}
 }
 
+TEST_F(OfxGripEffect, ARetimerBlendsFramesOfDifferentSizes)
+{
+	class Half final : public RetimerEffect {
+	protected:
+		void configure(EffectDescriptor& effect) override { effect.label = "Half"; }
+		Time sourceTime(const RenderSnapshot& snapshot) const override { return snapshot.info().time / 2; }
+	};
+	script.make = makerOf<Half>();
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	{
+		Picture picture = layer();
+		picture.color = [](double, double, double) { return PixelF{1, 1, 1, 1}; };
+		// The frames 2 and 5 are smaller than the ones before them. There is no frame from 9 on.
+		picture.extent = [](double seconds) {
+			const long frame = std::lround(seconds * 24000 / 1001);
+			return frame > 8 ? PixelRect{} : frame == 2 || frame == 5 ? PixelRect{0, 0, 20, 30} : PixelRect{0, 0, 40, 30};
+		};
+		AppliedEffect effect(*plugin, picture);
+		RenderSettings settings;
+		settings.time = 1001 * 3;
+		const Rendered whole = effect.render(settings);
+		ASSERT_EQ(whole.error, PF_Err_NONE) << whole.message;
+		EXPECT_EQ(whole.largest, (PixelRect{0, 0, 40, 30})) << "both frames count";
+		EXPECT_NEAR(whole.at(10, 15).a, 1, 1e-5);
+		EXPECT_NEAR(whole.at(30, 15).a, 0.5, 1e-5);
+		settings.requested = PixelRect{25, 0, 40, 30};
+		const Rendered part = effect.render(settings);
+		ASSERT_EQ(part.error, PF_Err_NONE) << part.message;
+		EXPECT_NEAR(part.at(30, 15).a, 0.5, 1e-5) << "a part looks like the whole";
+		settings.time = 1001 * 9;
+		EXPECT_NEAR(effect.render(settings).at(30, 15).a, 0.5, 1e-5) << "the later frame is the larger one here";
+		settings.time = 1001 * 11;
+		EXPECT_NEAR(effect.render(settings).at(30, 15).a, 0.5, 1e-5);
+		settings.time = 1001 * 17;
+		EXPECT_NEAR(effect.render(settings).at(30, 15).a, 1, 1e-5) << "the last frame stands for the missing one";
+	}
+}
+
 TEST_F(OfxGripEffect, TheTimeMarkerMovesInAChangeOnly)
 {
 	script.context = everything;

@@ -48,7 +48,8 @@ private:
 	std::function<void()> refresh_;
 	bool pressed_{false};
 	bool inside_{false};
-	bool redraw_{false};
+	/*! The content can outlive the control, and it keeps the function that sets this. */
+	std::shared_ptr<bool> redraw_{std::make_shared<bool>(false)};
 	double lastPress_{-1};
 	/*! Where the last press or motion was. */
 	Point2D last_{};

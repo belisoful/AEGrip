@@ -635,6 +635,20 @@ TEST_F(FxGripEffect, APresetAnimationIsSpreadOverTheEffect)
 	EXPECT_TRUE(effect.state.keys[index(kGain)].empty());
 }
 
+TEST_F(FxGripEffect, AColorLosesTheKeyframesOfItsAlphaToo)
+{
+	script.changed = [](Effect& effect, const ChangeEvent& change) { return change.parameter == kGo ? effect.removeKeyframes("tint") : Error::none(); };
+	ASSERT_EQ(load(), PF_Err_NONE) << plugin->message;
+	AppliedEffect effect(*plugin, layer());
+	const int alpha = index(kTint) + 1;
+	ASSERT_EQ(plugin->params.at(static_cast<std::size_t>(alpha)).param_type, PF_Param_FLOAT_SLIDER);
+	effect.state.keys[index(kTint)] = {0, 1};
+	effect.state.keys[alpha] = {0, 2};
+	ASSERT_EQ(effect.change(index(kGo)), PF_Err_NONE) << effect.message;
+	EXPECT_TRUE(effect.state.keys[index(kTint)].empty());
+	EXPECT_TRUE(effect.state.keys[alpha].empty());
+}
+
 TEST_F(FxGripEffect, AnEffectFindsItsSiblingsAndGoesToOne)
 {
 	std::vector<Time> starts;

@@ -10,18 +10,22 @@
 #include "Fixed.hpp"
 #include "RenderCall.hpp"
 
+#include <aegrip/ae/host/SystemServices.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <mutex>
 #include <optional>
-#include <set>
 
 AEGRIP_NAMESPACE_BEGIN
 
 namespace bridge {
 
 namespace {
+
+/*! Two keyframes of a parameter lie at least this part of a frame apart. */
+constexpr double kKeyDistance = 1e-3;
 
 A_u_char toByte(double value) noexcept
 {
@@ -278,11 +282,17 @@ void addParams(const PF_InData& in, PF_OutData& out, const ParamTable& params, c
 	out.num_params = params.hostCount();
 }
 
-void nameOptionsButton(const PF_InData& in, const std::string& name)
+void nameOptionsButton(const PF_InData& in, const std::string& name, const HostProfile& profile)
 {
+	if (name.empty() || profile.has(Quirk::NoOptionsButtonRename)) {
+		return;
+	}
 	const Suite<PF_EffectUISuite1> suite(in);
-	if (!name.empty() && suite) {
-		require(suite->PF_SetOptionsButtonName(in.effect_ref, name.c_str()), "PF_SetOptionsButtonName");
+	if (!suite) {
+		return;
+	}
+	if (const Error error = hostError(suite->PF_SetOptionsButtonName(in.effect_ref, name.c_str()), "PF_SetOptionsButtonName")) {
+		systemLog().warning("The Options button keeps the host's name: " + error.describe());
 	}
 }
 
@@ -448,7 +458,7 @@ PathData checkedOutPath(const PF_InData& in, int index, HostTime time)
 
 Error CommandParams::readCurrent(const ParamSpec& spec, int index, ParamValue& out)
 {
-	out = params_ != nullptr ? valueOf(in_, spec, *params_[index]) : checkedOutValue(in_, spec, index, HostTime(in_.current_time, in_.time_scale));
+	out = params_ != nullptr && !rekeyed_.contains(index) ? valueOf(in_, spec, *params_[index]) : checkedOutValue(in_, spec, index, currentTime());
 	return Error::none();
 }
 
@@ -460,6 +470,7 @@ Error CommandParams::write(const ParamSpec& spec, int index, const ParamValue& v
 	PF_ParamDef& def = *params_[index];
 	setValue(in_, spec, value, def);
 	def.uu.change_flags = PF_ChangeFlag_CHANGED_VALUE;
+	rekeyed_.erase(index);
 	return Error::none();
 }
 
@@ -490,11 +501,20 @@ Result<std::vector<HostTime>> CommandParams::keyTimes(const ParamSpec& spec, int
 
 Error CommandParams::editKeys(const ParamSpec& spec, int index, const ParamKeyEdit& edit)
 {
-	const Suite<AEGP_KeyframeSuite5> keys(in_);
+	const Suite<AEGP_KeyframeSuite4> keys(in_);
 	if (!profile_.supports(Capability::Aegp) || !keys) {
 		return ParamHost::editKeys(spec, index, edit);
 	}
-	const auto timeOf = [this](HostTime time) {
+	const Rational rate = frameRate();
+	// A caller's time can come from another suite or from a number of frames, and either is rounded.
+	const auto areOne = [rate](HostTime a, HostTime b) { return a == b || std::abs(a.frames(rate) - b.frames(rate)) < kKeyDistance; };
+	// The keyframes that stay, in order.
+	std::vector<A_Time> kept;
+	const auto timeOf = [&](HostTime time) {
+		const auto near = std::find_if(kept.begin(), kept.end(), [&](const A_Time& each) { return areOne({each.value, each.scale}, time); });
+		if (near != kept.end()) {
+			return *near;
+		}
 		const TimeArguments at = timeArguments(in_, time);
 		return A_Time{at.time, at.scale};
 	};
@@ -508,8 +528,10 @@ Error CommandParams::editKeys(const ParamSpec& spec, int index, const ParamKeyEd
 		A_Time time{0, 1};
 		require(keys->AEGP_GetKeyframeTime(stream.handle(), key, AEGP_LTimeMode_LayerTime, &time), "AEGP_GetKeyframeTime");
 		const HostTime at(time.value, time.scale);
-		if (edit.removesAll || std::find(edit.removed.begin(), edit.removed.end(), at) != edit.removed.end()) {
+		if (edit.removesAll || std::any_of(edit.removed.begin(), edit.removed.end(), [&](HostTime each) { return areOne(at, each); })) {
 			require(keys->AEGP_DeleteKeyframe(stream.handle(), key), "AEGP_DeleteKeyframe");
+		} else if (!edit.written.empty()) {
+			kept.push_back(time);
 		}
 	}
 	for (const ParamKey& key : edit.written) {
@@ -519,7 +541,25 @@ Error CommandParams::editKeys(const ParamSpec& spec, int index, const ParamKeyEd
 		const AEGP_StreamValue2 value = streamValue(stream.handle(), spec, key.value.value);
 		require(keys->AEGP_SetKeyframeValue(stream.handle(), place, &value), "AEGP_SetKeyframeValue");
 	}
+	noteKeys(index, edit);
 	return Error::none();
+}
+
+void CommandParams::noteKeys(int index, const ParamKeyEdit& edit)
+{
+	if (params_ == nullptr) {
+		return;
+	}
+	auto& flags = params_[index]->uu.change_flags;
+	// The host stores a plain value after the command, on top of the keyframes. An older one than the new
+	// keyframes would replace theirs.
+	const bool replacesPlain = !edit.written.empty() && (edit.removesAll || std::any_of(edit.written.begin(), edit.written.end(), [this](const ParamKey& key) { return key.time == currentTime(); }));
+	if (replacesPlain) {
+		flags &= ~static_cast<PF_ChangeFlags>(PF_ChangeFlag_CHANGED_VALUE);
+	}
+	if ((flags & PF_ChangeFlag_CHANGED_VALUE) == 0) {
+		rekeyed_.insert(index);
+	}
 }
 
 Rational CommandParams::frameRate() const

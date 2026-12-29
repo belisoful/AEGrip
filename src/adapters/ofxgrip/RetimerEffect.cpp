@@ -27,6 +27,13 @@ struct Between {
 	double amount;
 };
 
+/*! The region of a frame of the source. The host states an empty one past the source's ends. */
+std::optional<RectD> regionAt(const ClipInstance& source, Time time)
+{
+	const std::optional<RectD> region = source.regionOfDefinition(time);
+	return region && !region->empty() ? region : std::nullopt;
+}
+
 }  // namespace
 
 void RetimerEffect::describe(EffectDescriptor& effect)
@@ -52,6 +59,15 @@ Time RetimerEffect::sourceTime(const RenderSnapshot& snapshot) const
 	return snapshot.info().sourceTime.value_or(snapshot.info().time);
 }
 
+std::optional<RectD> RetimerEffect::regionOfDefinition(const RegionArgs&, const RenderSnapshot& snapshot)
+{
+	const Between at(sourceTime(snapshot));
+	const ClipInstance source = clip(kClipSource);
+	const std::optional<RectD> before = regionAt(source, at.frame);
+	const std::optional<RectD> after = at.amount > 0 ? regionAt(source, at.frame + 1) : before;
+	return before && after ? std::optional<RectD>(before->unite(*after)) : before ? before : after;
+}
+
 std::optional<ClipFrames> RetimerEffect::framesNeeded(Time, const RenderSnapshot& snapshot)
 {
 	const Between at(sourceTime(snapshot));
@@ -67,11 +83,21 @@ std::optional<Identical> RetimerEffect::identity(const IsIdentityArgs&, const Re
 Error RetimerEffect::render(RenderFrame& frame)
 {
 	const Between at(sourceTime(frame.snapshot));
-	const InputImage* before = frame.inputAt(kClipSource, at.frame);
-	const InputImage* after = at.amount > 0 ? frame.inputAt(kClipSource, at.frame + 1) : before;
+	const ClipInstance source = clip(kClipSource);
+	const InputImage transparent;
+	// A frame of the source can have no pixels in this area. It still counts, unlike one the source does not have.
+	const auto frameAt = [&](Time time) -> const InputImage* {
+		const InputImage* image = frame.inputAt(kClipSource, time);
+		if (image != nullptr && image->connected) {
+			return image;
+		}
+		return regionAt(source, time) ? &transparent : nullptr;
+	};
+	const InputImage* before = frameAt(at.frame);
+	const InputImage* after = at.amount > 0 ? frameAt(at.frame + 1) : before;
 	before = before != nullptr ? before : after;
 	after = after != nullptr ? after : before;
-	if (before == nullptr) {
+	if (before == nullptr || (!before->connected && !after->connected)) {
 		return clearOutput(frame);
 	}
 	return blend(frame, *before, *after, at.amount);
@@ -81,9 +107,11 @@ Error RetimerEffect::blend(RenderFrame& frame, const InputImage& before, const I
 {
 	PixelStage stage;
 	stage.operation = PixelOperation::Blend;
-	stage.original = stageImage(&before);
-	stage.image = stageImage(&after);
-	stage.mix = static_cast<float>(amount);
+	// A stage works on the output where it has no image, so a transparent frame goes to the other side.
+	const bool swaps = !after.connected;
+	stage.original = stageImage(swaps ? &after : &before);
+	stage.image = stageImage(swaps ? &before : &after);
+	stage.mix = static_cast<float>(swaps ? 1 - amount : amount);
 	stage.destination = stageOutput(frame);
 	stage.window = frame.args.renderWindow;
 	return runRenderStage(frame, std::move(stage));

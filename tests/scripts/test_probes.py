@@ -102,6 +102,14 @@ class Report(unittest.TestCase):
         self.assertRegex(result.stdout, r"2 × Pixels: world\.origin=\[0, 0\]  world\.width=40")
         self.assertRegex(result.stdout, r"1 × Pixels: world\.origin=\[-5, 0\]")
 
+    def test_the_last_of_many_rows_is_printed(self):
+        self.write("Pixels-1-1.jsonl", *({"event": "filter_render", "ms": number, "footprint": number} for number in range(2000)))
+        result = self.run_script("L-18")
+        self.assertIn("footprint=0\n", result.stdout)
+        self.assertIn("footprint=1999\n", result.stdout)
+        self.assertRegex(result.stdout, r"footprint=9\d\d\n")
+        self.assertIn("1976 more", result.stdout)
+
     def test_a_condition_keeps_other_lines_out(self):
         self.write("Clip-1-1.jsonl", {"event": "call", "name": "RENDER", "extra": {"layer_width": 1}}, {"event": "call", "name": "USER_CHANGED_PARAM", "extra": {"layer_width": 2}})
         result = self.run_script("L-47")

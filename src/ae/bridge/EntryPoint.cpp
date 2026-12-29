@@ -12,6 +12,7 @@
 #include "SmartRender.hpp"
 #include "SoftwareRender.hpp"
 
+#include <aegrip/core/NativeWindow.hpp>
 #include <aegrip/raw/EntryArguments.hpp>
 #if defined(AEGRIP_HAS_METAL)
 #include <aegrip/gpu/MetalKernelBackend.hpp>
@@ -266,7 +267,7 @@ Error EffectModule::State::dispatch(const raw::EntryArguments& call)
 		return globalSetdown();
 	case Command::ParamsSetup:
 		bridge::addParams(*call.in, *call.out, effect.params(), profile);
-		bridge::nameOptionsButton(*call.in, effect.descriptor().optionsName);
+		bridge::nameOptionsButton(*call.in, effect.descriptor().optionsName, profile);
 		bridge::registerPanels(*call.in, effect, profile);
 		return Error::none();
 	case Command::SequenceSetup:
@@ -358,6 +359,8 @@ Error EffectModule::State::globalSetdown()
 	panels.clear();
 	flattened.clear();
 	declaration->tearDown();
+	// The host can unload the binary after this command. Any effect can have used the window thread.
+	releaseWindowPlatform();
 	KernelEngine::shared().releaseDeviceState();
 	const std::lock_guard lock(making);
 	declaration.reset();

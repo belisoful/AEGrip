@@ -303,7 +303,8 @@ PF_Err checkoutLayer(PF_ProgPtr reference, PF_ParamIndex index, A_long id, const
 		return PF_Err_NONE;
 	}
 	layer.picture = &found->second;
-	const PixelRect all{0, 0, (found->second.width + job.settings.downsampleX - 1) / job.settings.downsampleX, (found->second.height + job.settings.downsampleY - 1) / job.settings.downsampleY};
+	const PixelRect frame{0, 0, (found->second.width + job.settings.downsampleX - 1) / job.settings.downsampleX, (found->second.height + job.settings.downsampleY - 1) / job.settings.downsampleY};
+	const PixelRect all = found->second.extent ? frame.intersect(found->second.extent(layer.checkout.seconds)) : frame;
 	layer.given = all.intersect(layer.checkout.asked);
 	out->result_rect = toHost(layer.given);
 	out->max_result_rect = toHost(all);
@@ -683,21 +684,25 @@ AEGP_StreamVal2 between(const std::map<double, AEGP_StreamVal2>& keys, double se
 }
 
 /*! Shows the changed keyframes of a stream to the renders and to the functions of the user interface. */
-void applyKeyframes(const Reference& reference)
+void applyKeyframes(AppliedEffect& effect, int index)
 {
-	AppliedEffect& effect = *reference.call->effect;
-	const auto& keys = effect.keyframes[reference.index];
-	std::vector<double>& times = effect.state.keys[reference.index];
+	const auto& keys = effect.keyframes[index];
+	std::vector<double>& times = effect.state.keys[index];
 	times.clear();
 	for (const auto& [time, value] : keys) {
 		times.push_back(time);
 	}
 	if (keys.empty()) {
-		effect.state.animated.erase(reference.index);
+		effect.state.animated.erase(index);
 		return;
 	}
-	effect.state.colors.erase(reference.index);
-	effect.state.animated[reference.index] = [keys](double seconds, PF_ParamDef& def) { putStreamValue(between(keys, seconds), def); };
+	effect.state.colors.erase(index);
+	effect.state.animated[index] = [keys](double seconds, PF_ParamDef& def) { putStreamValue(between(keys, seconds), def); };
+}
+
+void applyKeyframes(const Reference& reference)
+{
+	applyKeyframes(*reference.call->effect, static_cast<int>(reference.index));
 }
 
 /*! The keyframes of a stream. The ones a test placed count from the first look on. */
@@ -1147,7 +1152,7 @@ const SuiteTable& suites()
 				 s.AEGP_UnlockMemHandle = [](AEGP_MemHandle) -> A_Err { return A_Err_NONE; };
 				 s.AEGP_FreeMemHandle = [](AEGP_MemHandle handle) -> A_Err { return dispose(reinterpret_cast<PF_Handle>(handle)), A_Err_NONE; };
 			 })},
-			{{kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5}, make(AEGP_KeyframeSuite5{}, [](auto& s) {
+			{{kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion4}, make(AEGP_KeyframeSuite4{}, [](auto& s) {
 				 s.AEGP_GetStreamNumKFs = &keyframeCount;
 				 s.AEGP_GetKeyframeTime = &keyframeTime;
 				 s.AEGP_DeleteKeyframe = &deleteKeyframe;
@@ -1740,6 +1745,12 @@ PF_Err AppliedEffect::send(PF_Cmd command, void* extra)
 			state.values[i].u = definitions[i].u;
 			changedParams.insert(static_cast<int>(i));
 			state.colors.erase(static_cast<int>(i));
+			// A plain value of a keyframed parameter is a keyframe at the current time.
+			const auto keyed = keyframes.find(static_cast<int>(i));
+			if (keyed != keyframes.end() && !keyed->second.empty() && definitions[i].param_type == PF_Param_FLOAT_SLIDER) {
+				keyed->second[static_cast<double>(time) / static_cast<double>(arguments.in.time_scale)].one_d = definitions[i].u.fs_d.value;
+				applyKeyframes(*this, static_cast<int>(i));
+			}
 		}
 	}
 	const bool rerender = has(lastFlags, PF_OutFlag_FORCE_RERENDER);

@@ -66,6 +66,9 @@ TEST(PreRender, ATransformHasRoomForTheEdgeItsFilterSpreads)
 	EXPECT_EQ(largest(half, ResampleFilter::Nearest), (PixelRect{0, 0, 201, 101}));
 	EXPECT_EQ(largest(half, ResampleFilter::Bilinear), (PixelRect{-1, -1, 202, 102}));
 	EXPECT_EQ(largest(half, ResampleFilter::Cubic), (PixelRect{-2, -2, 203, 103}));
+	Transform2D steep;
+	steep.m[6] = -0.01;
+	EXPECT_EQ(largest(steep, ResampleFilter::Nearest), (PixelRect{-30000, -30000, 30200, 30100})) << "an image without an edge";
 }
 
 TEST(PreRender, TheSnapshotHoldsEveryValueAtTheFrame)

@@ -147,7 +147,7 @@ private:
 	Error store(const LoweredParam& param, const Value& value);
 	Error writableNow(const LoweredParam& param) const;
 	/*! Whether a write at a time writes a keyframe: the parameter has some, and the time is not the host's. */
-	bool isKeyAt(const LoweredParam& param, std::optional<Time> time) const;
+	Result<bool> isKeyAt(const LoweredParam& param, std::optional<Time> time) const;
 	/*! Removes the keyframe at a time and writes others. Without either, every keyframe goes. */
 	Error editKeys(const LoweredParam& param, std::optional<Time> removed, const std::vector<std::pair<Time, Value>>& written);
 	Error removeKeys(const ParamHandle& param, std::optional<Time> time);

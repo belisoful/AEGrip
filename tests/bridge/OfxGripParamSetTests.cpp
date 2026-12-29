@@ -31,7 +31,12 @@ protected:
 	/*! Runs `work` in the change that a click on the button reports. */
 	void click(const std::function<void(ImageEffect&)>& work)
 	{
-		script.context = declare;
+		script.context = [this](ContextDescriptor& context) {
+			declare(context);
+			if (pairs) {
+				context.params().addDouble2D("size").id(20).defaultValue({3, 4});
+			}
+		};
 		int runs = 0;
 		script.changed = [&](ImageEffect& effect, const InstanceChangedArgs& change) {
 			if (change.name == "go") {
@@ -58,6 +63,8 @@ protected:
 
 	std::unique_ptr<AppliedEffect> applied;
 	std::function<void(AppliedEffect&)> before;
+	/*! Declares a parameter that Adobe holds as two. */
+	bool pairs{false};
 };
 
 }  // namespace
@@ -132,6 +139,40 @@ TEST_F(OfxGripParamSet, AKeyframedParameterTakesAndLosesKeyframes)
 		EXPECT_EQ(p.deleteAllKeys({"none", 99}).code(), ErrorCode::NotFound);
 	});
 	EXPECT_EQ(def(*applied, 2).u.fs_d.value, 3);
+}
+
+TEST_F(OfxGripParamSet, AKeyframeBetweenTwoFramesIsFoundByItsOwnTime)
+{
+	before = [this](AppliedEffect& effect) { effect.state.keys[index(1)] = {0, 0.3}; };
+	click([](ImageEffect& effect) {
+		ParamSet& p = effect.params();
+		std::vector<Time> times;
+		EXPECT_TRUE(p.keyTimes(gain, times).ok());
+		ASSERT_EQ(times.size(), 2u);
+		EXPECT_TRUE(p.set(gain, 4, times[1]).ok());
+		EXPECT_TRUE(p.keyTimes(gain, times).ok());
+		ASSERT_EQ(times.size(), 2u);
+		EXPECT_TRUE(p.deleteKey(gain, times[1]).ok());
+		EXPECT_TRUE(p.keyTimes(gain, times).ok());
+		EXPECT_EQ(times.size(), 1u);
+	});
+}
+
+TEST_F(OfxGripParamSet, EveryPartOfAPairCountsForItsKeyframes)
+{
+	int second = 0;
+	before = [&](AppliedEffect& effect) {
+		second = index(20) + 1;
+		effect.state.keys[second] = {0, 1};
+	};
+	pairs = true;
+	click([](ImageEffect& effect) {
+		ParamSet& p = effect.params();
+		EXPECT_EQ(p.write(20, 12, Value(Point2D{3, std::nan("")})).code(), ErrorCode::Value);
+		EXPECT_TRUE(p.write(20, 12, Value(Point2D{3, 4})).ok());
+	});
+	EXPECT_EQ(applied->state.keys[second - 1].size(), 1u) << "a refused pair changes neither part";
+	EXPECT_EQ(applied->state.keys[second].size(), 3u);
 }
 
 TEST_F(OfxGripParamSet, ACopyLabelsAndFlagsReachThePanel)

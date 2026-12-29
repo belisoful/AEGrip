@@ -104,6 +104,7 @@ The audit read AEGrip. The columns state what a reading of the other repository 
 | A comparison with a NaN is false | `Rules` | To be checked | Open |
 | `floatToHalf` keeps a NaN. It gave infinity | `Image` | — | Open |
 | A text keeps a key while one has it. A circular curve is finite at a tiny negative place | `StringTable`, `Curve` | To be checked | Open |
+| A retimer's output covers both frames that it blends. A frame without pixels in the area counts as transparent. It was replaced by the other frame | `RetimerEffect` | — | Open |
 
 `FrameData` and `InferenceDiskCache` store another form since these fixes. AEGrip writes version 2 of both and refuses version 1.
 

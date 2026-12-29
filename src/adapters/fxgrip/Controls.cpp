@@ -179,7 +179,17 @@ std::unique_ptr<EffectControl> makeCaption(UiParameters& params, const Parameter
 std::unique_ptr<EffectControl> makeCustomRow(UiParameters& params, ParameterId id, const CustomViewMaker& custom, const GestureEnd& ended)
 {
 	const ValueAccess<std::string> access = textAccess<std::string>(params, id, ended);
-	const CustomValue value{access.read, [&params, write = access.write](const std::string& text, bool isEnd) {
+	const auto closed = [] { return Error::make(ErrorCode::WrongPhase, "The panel of the view is closed"); };
+	// The author can keep both functions for longer than the panel lives.
+	const CustomValue value{[lifetime = params.lifetime(), read = access.read, closed] {
+		if (lifetime.expired()) {
+			throw AEGripException(closed());
+		}
+		return read();
+	}, [&params, lifetime = params.lifetime(), write = access.write, closed](const std::string& text, bool isEnd) {
+		if (lifetime.expired()) {
+			return closed();
+		}
 		return params.isWritable() ? write(text, isEnd) : Error::make(ErrorCode::WrongPhase, "A view writes its parameter in an event alone");
 	}};
 	const CustomView view = custom(id, value);

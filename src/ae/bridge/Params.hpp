@@ -15,6 +15,7 @@
 #include <aegrip/core/Path.hpp>
 
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,10 +24,10 @@ AEGRIP_NAMESPACE_BEGIN
 
 namespace bridge {
 
-/*! Declares every parameter to the host. */
 /*! Names the button that opens the effect's options. The host takes the name while the parameters are declared
-    alone. A host without the function shows its own word. */
-void nameOptionsButton(const PF_InData& in, const std::string& name);
+    alone. A host without the function shows its own word, and so does Premiere Pro (Q-PPRO-019). */
+void nameOptionsButton(const PF_InData& in, const std::string& name, const HostProfile& profile);
+/*! Declares every parameter to the host. */
 void addParams(const PF_InData& in, PF_OutData& out, const ParamTable& params, const HostProfile& profile);
 
 /*! The value of a definition the host filled in. */
@@ -93,12 +94,16 @@ private:
 	PF_ParamDef& shown(int index);
 	void show(int index);
 	void hideStream(int index, bool hidden);
+	/*! Follows an edit of a parameter's keyframes, which the host's definition does not. */
+	void noteKeys(int index, const ParamKeyEdit& edit);
 
 	const PF_InData& in_;
 	PF_ParamDef** params_;
 	const HostProfile& profile_;
 	AEGP_PluginID plugin_;
 	std::map<int, PF_ParamDef> shown_;
+	/*! The parameters whose keyframes changed, so their definitions are out of date. */
+	std::set<int> rekeyed_;
 	std::string message_;
 };
 

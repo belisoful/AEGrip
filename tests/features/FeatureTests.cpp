@@ -167,6 +167,7 @@ TEST(FontMenuFeature, KeepsTheNameOfThePickedFamily)
 	const auto declared = [&](FontMenuSpec spec) {
 		return plain([&font, spec](EffectDescriptor& descriptor) { font = &descriptor.add<FontMenu>(spec); }, [&font](ParamDeclarations& params) { font->declare(params); });
 	};
+	EXPECT_EQ(declared({.id = 5, .familyId = 6, .family = "A|B", .families = {"(-C"}})->params().find(5)->entries, (std::vector<PopupEntry>{{"A|B", "A/B"}, {"(-C", " (-C"}})) << "a name that Adobe would read as a mark";
 	const auto effect = declared({.id = 5, .familyId = 6, .family = "Missing Sans", .families = {"Alpha", "Beta"}});
 	const ParamSpec* menu = effect->params().find(5);
 	ASSERT_NE(menu, nullptr);

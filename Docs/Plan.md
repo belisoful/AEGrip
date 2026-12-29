@@ -109,11 +109,7 @@ At `2293f91` no test fails on x64 and no compiler warns. With the SDKs 1234 of 1
 Windows has no GPU backend yet, and 16 because they need a part of the Mac or FxFactory.
 
 The same commit compiles for ARM without an error or a warning, with and without the SDKs. The three plug-ins are ARM
-binaries with the entry points and the resource of the x64 ones. These points are open:
-
-- No ARM program has run. There is no machine for it.
-- An effect that uses the window thread without `EffectWindow` does not call `releaseWindowPlatform`. The window class
-  may then outlive the plug-in.
+binaries with the entry points and the resource of the x64 ones. No ARM program has run, because there is no machine for it.
 
 Step 12 adds twelve probe effects in `probes/`, the run list `Live.md`, and three scripts. `scripts/probes.py` installs the
 samples and the probes and removes them. `scripts/probe-report.py` prints what the logs say about a question.
@@ -132,6 +128,12 @@ code have tests. The fixes that OfxGrip or FxGrip needs are in `Tools.md`. These
   states how much memory it takes.
 - An author names what a physics simulation follows from. Without a name, a changed simulation keeps its old steps.
 - A font menu can show another row than the font that renders, when the project comes from a machine with other fonts.
+
+A review on 2026-12-29 covered the code written after the audit: the bridge, both adapters, the Windows code, and the
+probes. It proved 24 findings. The fixes of the code and the probes have tests. These points stay as they are:
+
+- Two keyframes of a parameter that are closer than a thousandth of a frame count as one.
+- Each part of a pair of values opens an undo group of its own. The live phase shows whether one Undo takes both back.
 
 ## 5. The live phase
 

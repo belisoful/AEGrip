@@ -48,6 +48,10 @@ private:
 	std::string body_;
 };
 
+/*! Takes the running thread as the host's main one, for the field `main`. Windows names none, so global setup's
+    counts. */
+void noteMainThread() noexcept;
+
 /*! Opens the file. The first caller's name counts. */
 void openLog(const char* probe);
 /*! Writes a line: the event, the time in milliseconds since the start, the thread, and the fields. Any

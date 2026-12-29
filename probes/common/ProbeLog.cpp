@@ -17,6 +17,7 @@
 #include <unistd.h>
 #elif defined(_WIN32)
 #include <process.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -69,6 +70,11 @@ int threadNumber() noexcept
 	thread_local const int number = ++last;
 	return number;
 }
+
+#if defined(_WIN32)
+/*! The thread of global setup, or 0 before it. */
+std::atomic<unsigned long> mainThread{0};
+#endif
 
 struct File {
 	std::mutex mutex;
@@ -125,6 +131,13 @@ Fields& Fields::add(std::string_view key, std::initializer_list<double> values)
 	return addNumber(key, text + "]");
 }
 
+void noteMainThread() noexcept
+{
+#if defined(_WIN32)
+	mainThread = GetCurrentThreadId();
+#endif
+}
+
 void openLog(const char* probe)
 {
 	File& to = log();
@@ -156,6 +169,10 @@ void write(std::string_view event, const Fields& fields)
 	line.add("event", event).add("ms", now()).add("thread", threadNumber());
 #if defined(__APPLE__)
 	line.add("main", pthread_main_np() != 0);
+#elif defined(_WIN32)
+	if (const unsigned long known = mainThread) {
+		line.add("main", GetCurrentThreadId() == known);
+	}
 #endif
 	const std::string text = "{" + line.body() + (fields.body().empty() ? "" : ",") + fields.body() + "}\n";
 	File& to = log();

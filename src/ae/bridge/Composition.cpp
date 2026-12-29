@@ -4,6 +4,10 @@
 
 #include "Params.hpp"
 
+#include <aegrip/ae/host/SystemServices.hpp>
+
+#include <atomic>
+
 AEGRIP_NAMESPACE_BEGIN
 
 namespace bridge {
@@ -179,13 +183,22 @@ std::vector<CompositionLight> readLights(const PF_InData& in, HostTime time)
 	return LightReader(in, time).read();
 }
 
-RGB readBackground(const PF_InData& in)
+std::optional<RGB> readBackground(const PF_InData& in)
 {
-	const Suite<AEGP_PFInterfaceSuite1> effects(in);
-	const Suite<AEGP_CompSuite10> compositions(in);
-	AEGP_ColorVal color{};
-	require(compositions.required().AEGP_GetCompBGColor(placeOf(in, effects.required()).composition, &color), "AEGP_GetCompBGColor");
-	return {color.redF, color.greenF, color.blueF};
+	try {
+		const Suite<AEGP_PFInterfaceSuite1> effects(in);
+		const Suite<AEGP_CompSuite10> compositions(in);
+		AEGP_ColorVal color{};
+		require(compositions.required().AEGP_GetCompBGColor(placeOf(in, effects.required()).composition, &color), "AEGP_GetCompBGColor");
+		return RGB{color.redF, color.greenF, color.blueF};
+	} catch (const AEGripException& failure) {
+		// A render thread asks, and Adobe's general suites can refuse one (Q-AE-009).
+		static std::atomic<bool> isLogged{false};
+		if (!isLogged.exchange(true)) {
+			systemLog().warning("The composition's background color is unknown: " + failure.error().describe());
+		}
+		return std::nullopt;
+	}
 }
 
 void moveTimeMarker(const PF_InData& in, HostTime time)

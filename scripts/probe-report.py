@@ -62,7 +62,8 @@ EVIDENCE = {
     "L-17": [Look("Pixels", "layer_pixels", "world.format world.first_quarter world.middle")],
     "L-18": [Look("Pixels", "call", "ms footprint renders_beside", name="SMART_RENDER_GPU"), Look("Pixels", "filter_render", "ms footprint beside")],
     "L-19": [Look("Params", "filter_param", "index param.form param.value param.hex", index=5)],
-    "L-20": [Look("Params", "filter_param", "index param.form param.bytes param.at again.at time", index=10)],
+    "L-20": [Look("Params", "filter_param", "index param.form param.bytes param.at again.at", index=10), Look("Pixels", "filter_param", "index param.form param.bytes param.at again.at", index=3),
+             Look("Pixels", "filter_render", "footprint")],
     "L-21": [Look("Params", "filter_param", "index param.form param.value", index=4), Look("Params", "filter_param", "index param.form param.value", index=6)],
     "L-22": [Look("Pixels", "filter_param", "param.form param.value", index=1), Look("Params", "filter_param", "param.form param.value", index=8)],
     "L-23": [Look("Params Pixels", "filter_param_count", "count error")],
@@ -91,8 +92,9 @@ EVIDENCE = {
     "L-45": [Look("Scene", "analysis", "layer_width layer_height"), Look("Scene", "analysis_frame", "bounds")],
     "L-46": [Look("Scene", "progress_ended", "cancelled")],
     "L-47": [Look("Clip Pixels", "call", "extra.layer_data extra.layer_width", name="USER_CHANGED_PARAM")],
-    "L-48": [Look("Scene", "later_done", "ms"), Look("Scene", "render_state", "ms later")],
-    "L-49": [Look("Scene", "camera", "thread main"), Look("Scene", "no_camera", "thread main"), Look("Scene", "lights", "thread main count")],
+    "L-48": [Look("Scene", "later_done", "ms"), Look("Scene", "render_state", "ms later", later=1), Look("Scene", "render_state", "ms later", later=2)],
+    "L-49": [Look("Scene", "camera", "thread main"), Look("Scene", "no_camera", "thread main"), Look("Scene", "lights", "thread main count"),
+             Look("Scene", "background", "thread main color"), Look("Scene", "no_background", "thread main")],
     "L-50": [Look("Scene", "camera", "matrix distance image_width image_height"), Look("Scene", "no_camera", "second")],
     "L-51": [Look("Scene", "camera", "image_width image_height downsample pixel_aspect")],
     "L-52": [Look("Scene", "light", "kind intensity cone_angle cone_feather matrix")],
@@ -118,7 +120,8 @@ EVIDENCE = {
     "Q-PPRO-013": [Look("Calls", "add_param", "name type error", placeholder=True), Look("Calls", "plain_button", "main")],
     "Q-PPRO-014": [Look("Pixels Params Clip", "call", "extra.input.premiere_format", name="RENDER")],
     "Q-PPRO-015": [Look("Pixels", "call", "in.width in.height in.source_origin in.output_origin extra.output.width extra.output.height", name="RENDER")],
-    "Q-PPRO-016": [Look("Pixels Params", "clip_time", "clip_time media_time"), Look("Pixels Params", "node", "which MediaNode::ContentStart ClipNode::TrackItemStartAsTicks", which="media")],
+    "Q-PPRO-016": [Look("Pixels Params", "clip_time", "clip_time media_time"), Look("Pixels Params", "node", "which MediaNode::ContentStart", which="media"),
+                   Look("Pixels Params", "node", "which ClipNode::TrackItemStartAsTicks", which="clip")],
     "Q-PPRO-017": [Look("Pixels Params", "clip_time", "clip_time media_time rate")],
     "Q-PPRO-018": [Look("Pixels", "call", "name", name="SMART_RENDER_GPU"), Look("Pixels", "filter_input", "frame.format")],
     "Q-PPRO-019": [Look("Calls", "options_name", "error"), Look("Calls", "no_suite", "suite", suite="PF Effect UI Suite")],
@@ -170,6 +173,13 @@ def rows(look, lines):
     return found
 
 
+def spread(found):
+    """At most `MOST_ROWS` rows from the first to the last at even distances, because a value that grows shows at the end."""
+    if len(found) <= MOST_ROWS:
+        return found
+    return [found[index * (len(found) - 1) // (MOST_ROWS - 1)] for index in range(MOST_ROWS)]
+
+
 def report(identifier, lines):
     """The text for an ID, or nothing when the logs are silent."""
     out = []
@@ -179,9 +189,9 @@ def report(identifier, lines):
             continue
         condition = "".join(f", {key} {value}" for key, value in look.where.items())
         out.append(f"  {look.event}{condition}")
-        out += [f"    {count:6} × {row}" for row, count in list(found.items())[:MOST_ROWS]]
+        out += [f"    {count:6} × {row}" for row, count in spread(list(found.items()))]
         if len(found) > MOST_ROWS:
-            out.append(f"    and {len(found) - MOST_ROWS} more different rows")
+            out.append(f"    and {len(found) - MOST_ROWS} more different rows, evenly between these")
     return "\n".join([identifier, *out]) if out else ""
 
 

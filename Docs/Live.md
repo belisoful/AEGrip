@@ -51,6 +51,9 @@ each field has a number of its own, and the upper field comes first. The rest is
 - Each probe writes a file for each start of the host, in `~/Library/Logs/AEGrip/Probes`. On Windows it is
   `%LOCALAPPDATA%\AEGrip\Logs\Probes`. `scripts/probe-report.py L-12` prints what the logs say about a question, and
   `--last` reads the newest files only.
+- A pixel in a log is red, green, blue, and alpha, whatever the order of the host's memory is. `main` names the thread of
+  global setup on Windows.
+- The report prints at most 24 different rows for a look, from the first to the last at even distances.
 - Move the logs to a folder of their own after each application and version. Name it after both.
 - Write the answer into the table of section 8 at once, with the version of the host.
 - A quirk that holds gets the status `verified` in the registry, with the version and the date. One that does not hold
@@ -71,7 +74,7 @@ A step says *Log* where the report shows the answer, and *See* where a person ha
 | A5 | Apply Probe Pixels to Fade. Choose *Color without alpha* | See: strong red up to the edge means straight color. Red that darkens with the alpha means premultiplied color. Do it on the CPU and on the GPU | L-17 |
 | A6 | Choose *Test card, no layer read* | See: the card. Log: `output` without an error | L-14 |
 | A7 | Apply Probe Calls. Set *Render time* to 200 ms, and preview 48 frames | Log: renders side by side on several threads, `sequence` null, and `const_sequence` set | Q-AE-001, Q-AE-002, Q-AE-003, L-15 |
-| A8 | Apply Probe Scene to a layer of Camera. Preview | Log: camera and lights on render threads without a line `no_camera` | L-49, Q-AE-009 |
+| A8 | Apply Probe Scene to a layer of Camera. Preview | Log: camera, lights, and background on render threads without a line `no_camera` or `no_background` | L-49, Q-AE-009 |
 | A9 | Move the camera to a known place and turn it by 90 degrees around y. Then turn the camera off | Log: the rows of the matrix against the values in the timeline, and what comes without a camera | L-50 |
 
 ### Premiere Pro
@@ -83,7 +86,7 @@ A step says *Log* where the report shows the answer, and *See* where a person ha
 | A12 | Apply Probe Pixels in software (*Project Settings*, *Software Only*). Choose *Test card* | See: the card stands upright. Log: the sign of `row_bytes`, and `first_quarter`, which is red when the memory starts at the top | L-08, Q-ADOBE-ANY-014, Q-PPRO-014 |
 | A13 | Turn on Metal. Render the card again, at full, half, and quarter resolution | See: the card. Log: `filter_render` lines, the factors, and the size of the frames | L-24, Q-PPRO-018 |
 | A14 | Apply Probe Params with Metal on | Log: the form and the value of each parameter against the Effect Controls panel. The color has the index 5. The effect refuses the filter after this, and Premiere Pro renders it in software | L-19, L-21, L-23, Q-PPRO-002 |
-| A15 | Look at the arbitrary value of the same log | Log: `at` and `again` equal means that the host keeps the memory. Different addresses mean a copy for each question. Then compare the footprint after 1000 frames | L-20 |
+| A15 | Look at the arbitrary value of the same log, and at the one of Probe Pixels, whose index is 3 and which has 16 KB. Then play 1000 frames of Probe Pixels with Metal on | Log: `at` and `again` equal means that the host keeps the memory. Different addresses mean a copy for each question. The probe and AEGrip ask at least three times a frame, so copies that nobody frees add about 48 MB or more to the footprint | L-20 |
 | A16 | Set *Layer or track* to None, to the clip's own track, and to a track above | Log: index 8 of the filter's parameters | L-22, Q-PPRO-022 |
 | A17 | Click *Add 10 to Number*, then *Add 10 to Number raw*. Play, save, and open again | See and log: whether the raw write arrives in the panel, in the render, and in the project | L-06, Q-PPRO-001 |
 | A18 | Apply Probe Panels. Look at the Effect Controls panel and at the monitor | See: four squares in red, green, blue, and white in a row or over the picture. Log: `register_ui`, the suites, and `paint_error` | L-07, Q-PPRO-005, Q-PPRO-006, Q-PPRO-007, Q-ADOBE-ANY-015 |
@@ -129,7 +132,7 @@ A step says *Log* where the report shows the answer, and *See* where a person ha
 | B33 | ColorGrid of `AEGrip-Examples`: click a cell, choose a color, and cancel the second time. Do it in a project with a working space and 32 bits | See: the chosen color in the cell and in the picture, and no change after the cancel | The color picker |
 | B34 | Supervisor of `AEGrip-Examples`: change the mode, open the menu, save, open the project, and undo the mode | See: the entries of the mode in the menu each time, and the row that was chosen | Entries at run time |
 | B35 | SmartyPants of `AEGrip-Examples`: change the background color of the composition, and undo | See: the frame renders again each time | The background color |
-| B36 | Checkout of `AEGrip-Examples` in After Effects and in Premiere Pro | See: the name *More...* on the button | The Options button |
+| B36 | Checkout of `AEGrip-Examples` in After Effects and in Premiere Pro | See: the name *More...* on the button in After Effects, and Premiere Pro's own word there (Q-PPRO-019) | The Options button |
 
 ## 6. Part C: Premiere Pro
 

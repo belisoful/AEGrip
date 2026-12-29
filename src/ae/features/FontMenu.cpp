@@ -17,7 +17,7 @@ void FontMenu::declare(ParamDeclarations& params)
 	std::vector<PopupEntry> entries;
 	entries.reserve(families.size());
 	for (const std::string& family : families) {
-		entries.push_back({family, family});
+		entries.push_back({family, popupLabel(family)});
 	}
 	menu_ = params.popup(spec_.id, spec_.name, std::move(entries)).defaultEntry(spec_.family).notAnimated().notifies();
 	name_ = params.arbitrary<FontFamily>(spec_.familyId, "Font Family").defaultValue(FontFamily{spec_.family}).notAnimated().hidden();

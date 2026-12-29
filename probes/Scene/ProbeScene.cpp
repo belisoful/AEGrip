@@ -137,6 +137,8 @@ class ProbeScene final : public Effect {
 			readTimeRemap();
 		} else if (change.is(later_)) {
 			result_.start();
+			// The state is no parameter, so the host would keep its frames.
+			probe::currentCall()->out->out_flags |= PF_OutFlag_FORCE_RERENDER;
 		}
 		return Error::none();
 	}
@@ -153,6 +155,11 @@ class ProbeScene final : public Effect {
 		probe::write("lights", Fields().add("count", lights.size()));
 		for (const CompositionLight& light : lights) {
 			probe::write("light", Fields().add("kind", static_cast<int>(light.kind)).add("matrix", matrixFacts(light.toWorld)).add("color", {light.color.r, light.color.g, light.color.b}).add("intensity", light.intensity).add("cone_angle", light.coneAngle).add("cone_feather", light.coneFeather));
+		}
+		if (const std::optional<RGB> color = pre.background()) {
+			probe::write("background", Fields().add("color", {color->r, color->g, color->b}));
+		} else {
+			probe::write("no_background", {});
 		}
 		const int state = result_.state();
 		pre.dependsOn([state](ByteWriter& writer) { writer.f64(state); });
@@ -186,7 +193,8 @@ class ProbeScene final : public Effect {
 				facts.add("layer", {static_cast<double>(frame.desc.regionOfDefinition.x1), static_cast<double>(frame.desc.regionOfDefinition.y1), static_cast<double>(frame.desc.regionOfDefinition.x2), static_cast<double>(frame.desc.regionOfDefinition.y2)});
 				const auto* middle = reinterpret_cast<const float*>(frame.pixel((frame.desc.bounds.x1 + frame.desc.bounds.x2) / 2, (frame.desc.bounds.y1 + frame.desc.bounds.y2) / 2));
 				if (middle != nullptr) {
-					facts.add("middle", {static_cast<double>(middle[0]), static_cast<double>(middle[1]), static_cast<double>(middle[2]), static_cast<double>(middle[3])});
+					// The frame is ARGB, and the log says red, green, blue, and alpha.
+					facts.add("middle", {static_cast<double>(middle[1]), static_cast<double>(middle[2]), static_cast<double>(middle[3]), static_cast<double>(middle[0])});
 				}
 				probe::write("analysis_frame", facts);
 				return Error::none();

@@ -123,7 +123,8 @@ struct RegionArgs {
 	std::function<std::optional<RectD>(std::string_view clip)> clipRegion;
 };
 
-/*! How the view of a Custom parameter reaches the parameter's text. It outlives the effect object. */
+/*! How the view of a Custom parameter reaches the parameter's text. It outlives the effect object. Outside an
+    event of the panel and after the panel closed, `read` throws and `write` returns an error. */
 struct CustomValue {
 	std::function<std::string()> read;
 	/*! Stores a text. `isEnd` is false for the steps of a drag before its last one, and true ends the

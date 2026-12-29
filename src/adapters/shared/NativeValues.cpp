@@ -35,8 +35,23 @@ public:
 	void showMessage(std::string text) override { change_.showMessage(std::move(text)); }
 	Error readInput(HostTime time, const InputUse& use) override { return change_.readInput(time, use); }
 	std::unique_ptr<ProgressDialog> startProgress(const std::string& title) override { return change_.startProgress(title); }
-	Error movePlayhead(HostTime time) override { return change_.movePlayhead(time); }
-	Result<std::vector<HostTime>> effectStarts() override { return change_.effectStarts(); }
+	/*! An adapter returns its errors, so the failure of a host's function becomes one. */
+	Error movePlayhead(HostTime time) override
+	{
+		try {
+			return change_.movePlayhead(time);
+		} catch (const AEGripException& failure) {
+			return failure.error();
+		}
+	}
+	Result<std::vector<HostTime>> effectStarts() override
+	{
+		try {
+			return change_.effectStarts();
+		} catch (const AEGripException& failure) {
+			return failure.error();
+		}
+	}
 	std::optional<InstanceState> state() override { return stateIn(change_.read(kParameterIdInstanceState)); }
 
 private:
@@ -113,6 +128,7 @@ public:
 	ParamValue read(ParameterId id) override { return values_.read(id); }
 	/*! A migration works on the value of one time and never sees another. */
 	ParamValue readAt(ParameterId id, HostTime) override { return values_.read(id); }
+	Result<std::vector<HostTime>> keyTimes(ParameterId) override { return std::vector<HostTime>{}; }
 	bool writes() const override { return true; }
 	Error write(ParameterId id, ParamValue value) override { return values_.write(id, std::move(value)); }
 

@@ -44,7 +44,7 @@ void addKeyframes(int index)
 {
 	probe::withSuite<AEGP_PFInterfaceSuite1>(kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1, [index](const AEGP_PFInterfaceSuite1& effects, const PF_InData& in) {
 		probe::withSuite<AEGP_StreamSuite5>(kAEGPStreamSuite, kAEGPStreamSuiteVersion5, [&](const AEGP_StreamSuite5& streams, const PF_InData&) {
-			probe::withSuite<AEGP_KeyframeSuite5>(kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5, [&](const AEGP_KeyframeSuite5& keys, const PF_InData&) {
+			probe::withSuite<AEGP_KeyframeSuite4>(kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion4, [&](const AEGP_KeyframeSuite4& keys, const PF_InData&) {
 				probe::withSuite<AEGP_EffectSuite4>(kAEGPEffectSuite, kAEGPEffectSuiteVersion4, [&](const AEGP_EffectSuite4& references, const PF_InData&) {
 					AEGP_EffectRefH effect = nullptr;
 					AEGP_StreamRefH stream = nullptr;

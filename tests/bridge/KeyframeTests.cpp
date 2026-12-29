@@ -98,6 +98,61 @@ TEST_F(Keyframes, WithoutKeysAParameterIsStillAgain)
 	EXPECT_EQ(radiusAt(1), 10);
 }
 
+TEST_F(Keyframes, NewKeyframesReplaceAPlainValueOfTheSameChange)
+{
+	std::vector<double> read;
+	click([&](const Everything& e, ParamChange& change) {
+		EXPECT_FALSE(change.set(e.radius, 5));
+		EXPECT_FALSE(change.setKeys(e.radius, {{HostTime(0, 24), 20.0}, {HostTime(48, 24), 30.0}}));
+		read.push_back(change.value(e.radius));
+	});
+	EXPECT_EQ(read, std::vector<double>{20}) << "the value at the current time follows the keyframes";
+	EXPECT_EQ(effect->state.keys[kRadius], (std::vector<double>{0, 2}));
+	EXPECT_EQ(radiusAt(0), 20);
+	click([&](const Everything& e, ParamChange& change) {
+		EXPECT_FALSE(change.setKeys(e.radius, {{HostTime(0, 24), 20.0}, {HostTime(48, 24), 30.0}}));
+		EXPECT_FALSE(change.set(e.radius, 5));
+		read.push_back(change.value(e.radius));
+	});
+	EXPECT_EQ(read.back(), 5);
+	EXPECT_EQ(radiusAt(0), 5) << "a plain value after them counts";
+}
+
+TEST_F(Keyframes, AKeyframeElsewhereKeepsAPlainValueOfTheSameChange)
+{
+	prepare = [](AppliedEffect& effect) { effect.state.keys[kRadius] = {0, 1}; };
+	click([](const Everything& e, ParamChange& change) {
+		EXPECT_FALSE(change.set(e.radius, 5));
+		ParamKeyEdit edit;
+		edit.written.push_back({HostTime(2, 1), ParamValue{Value(7.0), nullptr}});
+		EXPECT_FALSE(change.editKeys(e.radius.id, std::move(edit)));
+		EXPECT_EQ(change.value(e.radius), 5);
+	});
+	EXPECT_EQ(effect->state.keys[kRadius], (std::vector<double>{0, 1, 2}));
+	EXPECT_EQ(radiusAt(0), 5);
+	EXPECT_EQ(radiusAt(2), 7);
+}
+
+TEST_F(Keyframes, ARoundedTimeNamesTheKeyframeItIsNear)
+{
+	const double between = 0.3;
+	prepare = [&](AppliedEffect& effect) { effect.state.keys[kRadius] = {0, between, 1}; };
+	const auto rounded = [](double seconds) { return HostTime(std::lround(seconds * 1e7) + 80, 10000000); };
+	click([&](const Everything& e, ParamChange& change) {
+		ParamKeyEdit edit;
+		edit.written.push_back({rounded(between), ParamValue{Value(7.0), nullptr}});
+		EXPECT_FALSE(change.editKeys(e.radius.id, std::move(edit)));
+	});
+	EXPECT_EQ(effect->state.keys[kRadius].size(), 3u) << "no second keyframe beside it";
+	EXPECT_EQ(radiusAt(between), 7);
+	click([&](const Everything& e, ParamChange& change) {
+		ParamKeyEdit edit;
+		edit.removed = {rounded(between)};
+		EXPECT_FALSE(change.editKeys(e.radius.id, std::move(edit)));
+	});
+	EXPECT_EQ(effect->state.keys[kRadius], (std::vector<double>{0, 1}));
+}
+
 TEST_F(Keyframes, AValueThatDoesNotFitLeavesTheKeyframes)
 {
 	prepare = [](AppliedEffect& effect) { effect.state.keys[kRadius] = {0, 1}; };
@@ -258,6 +313,12 @@ TEST_F(Keyframes, TheOptionsButtonHasTheEffectsOwnName)
 	options.missingSuites = {kPFEffectUISuite};
 	ASSERT_EQ(load(options), PF_Err_NONE) << "a host without the suite shows its own word";
 	EXPECT_EQ(plugin->optionsName, "");
+	Options inPremiere = premiere::options();
+	SuiteTable suites = *inPremiere.suites;
+	suites.insert(panelSuites().begin(), panelSuites().end());
+	inPremiere.suites = &suites;
+	ASSERT_EQ(load(inPremiere), PF_Err_NONE) << plugin->message;
+	EXPECT_EQ(plugin->optionsName, "") << "Premiere Pro takes no name (Q-PPRO-019)";
 	script.describe = [](auto& d) { d.optionsName = "More..."; };
 	EXPECT_NE(load(), PF_Err_NONE) << "a name without a button";
 }
@@ -279,6 +340,13 @@ TEST_F(Keyframes, TheBackgroundColorIsReadAndChangesTheFramesKey)
 	const Rendered other = effect->render();
 	EXPECT_EQ(color, (RGB{0.25, 0.5, 1}));
 	EXPECT_NE(other.dependencies, black.dependencies);
+	effect.reset();
+	Options refusing;
+	refusing.missingSuites = {kAEGPCompSuite};
+	ASSERT_EQ(load(refusing), PF_Err_NONE) << plugin->message;
+	effect = std::make_unique<AppliedEffect>(*plugin, layer());
+	EXPECT_EQ(effect->render().error, PF_Err_NONE) << "a host that refuses it still gets its frame";
+	EXPECT_FALSE(color);
 	effect.reset();
 	ASSERT_EQ(load(premiere::options()), PF_Err_NONE) << plugin->message;
 	effect = std::make_unique<AppliedEffect>(*plugin, layer());

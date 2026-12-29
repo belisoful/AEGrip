@@ -46,6 +46,8 @@ struct Picture {
 	int width{0};
 	int height{0};
 	std::function<PixelF(double x, double y, double seconds)> color;
+	/*! The part of the layer with pixels at a time, in the render's pixels. Without a function, the whole layer. */
+	std::function<PixelRect(double seconds)> extent{};
 };
 
 /*! How one frame is rendered. */

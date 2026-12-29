@@ -62,6 +62,9 @@ private:
 
 }  // namespace
 
+/*! The most pixels a moved layer reaches past its frame, which is After Effects' largest frame. */
+constexpr double kFarthest = 30000;
+
 PixelRect transformedRect(const PixelRect& rect, const Transform2D& matrix)
 {
 	if (rect.empty()) {
@@ -83,7 +86,9 @@ Error requestTransformed(PreRender& pre, LayerRequest name, const Transform2D& m
 	const PixelRect area = back ? transformedRect(pre.requested(), *back).grownBy(resampleReach(filter)) : PixelRect{};
 	const LayerExtent layer = pre.request(name, area);
 	// The filter spreads the layer's edge. A matrix without an inverse shows nothing.
-	const PixelRect largest = back ? transformedRect(layer.largest.grownBy(spreadOf(filter, matrix)), matrix) : PixelRect{};
+	const PixelRect moved = back ? transformedRect(layer.largest.grownBy(spreadOf(filter, matrix)), matrix) : PixelRect{};
+	// A strong perspective has no edge. The host and a later effect count with the size, so it stays a frame's.
+	const PixelRect largest = moved.intersect(pre.info().layerRect().grownBy(kFarthest));
 	pre.setResult(largest.intersect(pre.requested()), largest);
 	return Error::none();
 }

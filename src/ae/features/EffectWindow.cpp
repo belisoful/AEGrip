@@ -22,7 +22,6 @@ Error EffectWindow::started(const Instance& instance) const
 void EffectWindow::teardown()
 {
 	windows_.clear();
-	releaseWindowPlatform();
 }
 
 std::shared_ptr<InstanceWindow> EffectWindow::of(const std::string& instanceId) const

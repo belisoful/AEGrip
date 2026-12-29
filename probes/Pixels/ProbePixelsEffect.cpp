@@ -4,7 +4,8 @@
 	@file  ProbePixelsEffect.cpp
 	@brief Frames on the CPU and the GPU: their size, their origin, their rows, and their colors.
 
-	The effect has no color parameter, because Premiere Pro's GPU filter refuses one.
+	The effect has no color parameter, because Premiere Pro's GPU filter refuses one. Its arbitrary value is large,
+	so a copy that nobody frees shows in the footprint.
 */
 #include "../common/ProbeModule.hpp"
 
@@ -23,6 +24,16 @@ Fields rectFacts(const PixelRect& rect)
 {
 	return Fields().add("ltrb", {static_cast<double>(rect.left), static_cast<double>(rect.top), static_cast<double>(rect.right), static_cast<double>(rect.bottom)});
 }
+
+/*! A value of 16 KB. */
+struct Weight {
+	std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(16384);
+	static constexpr std::uint16_t kVersion = 1;
+	bool operator==(const Weight&) const = default;
+	void encode(aegrip::ByteWriter& writer) const { writer.bytes(bytes); }
+	static bool decode(aegrip::ByteReader& reader, std::uint16_t, Weight& out) { return reader.bytes(out.bytes); }
+	static Weight interpolate(const Weight& a, const Weight&, double) { return a; }
+};
 
 class ProbePixels final : public Effect {
 	static constexpr LayerRequest kSource{1};
@@ -47,11 +58,13 @@ class ProbePixels final : public Effect {
 		mode_ = params.popup(1, "Picture", {{"copy", "Copy"}, {"raw", "Color without alpha"}, {"card", "Test card"}, {"other", "Other layer"}, {"split", "Half and half"}, {"none", "Test card, no layer read"}});
 		other_ = params.layer(2, "Other");
 		grow_ = params.floatSlider(3, "Grow").range(0, 500).slider(0, 100).defaultValue(0);
+		weight_ = params.arbitrary<Weight>(4, "Weight").notAnimated().hidden();
 	}
 
 	Error preRender(PreRender& pre) const override
 	{
 		const RenderInfo& info = pre.info();
+		static_cast<void>(pre.value(weight_));
 		const double grow = pre.value(grow_) * std::max(info.downsample.x, info.downsample.y);
 		if (pre.value(mode_) == kNoLayer) {
 			const PixelRect largest = info.layerRect().grownBy(grow);
@@ -85,6 +98,7 @@ class ProbePixels final : public Effect {
 	PopupParam mode_;
 	LayerParam other_;
 	FloatSliderParam grow_;
+	ArbitraryParam<Weight> weight_;
 	FrameKernel kernel_{AEGRIP_KERNEL(ProbePixels)};
 };
 

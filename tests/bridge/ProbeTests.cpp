@@ -214,6 +214,25 @@ TEST_P(CopyingProbe, WritesJson)
 
 INSTANTIATE_TEST_SUITE_P(Every, CopyingProbe, ::testing::Values("Calls", "Params", "Pixels", "Panels", "Scene", "Clip", "Project", "ProjectOld", "Names", "Refusal"), [](const auto& info) { return std::string(info.param); });
 
+TEST_F(Probes, TheLogStatesEveryPixelAsRedGreenBlueAndAlpha)
+{
+	const Probe probe("Pixels");
+	for (const bool inPremiere : {false, true}) {
+		load(probe, inPremiere ? premiere::options() : Options{});
+		{
+			AppliedEffect effect(*plugin, layer());
+			effect.state.values[1].u.pd.value = 3;
+			ASSERT_EQ((inPremiere ? premiere::render(*premiere::renderCopy(effect)) : effect.render()).error, PF_Err_NONE);
+			const std::vector<std::string> lines = probe.lines("done", inPremiere ? "\"name\":\"RENDER\"" : "\"name\":\"SMART_RENDER\"");
+			ASSERT_EQ(lines.size(), 1u);
+			EXPECT_NE(lines[0].find("\"first_quarter\":[1,0,0,1]"), std::string::npos) << lines[0];
+			EXPECT_NE(lines[0].find("\"last_quarter\":[0,0,1,1]"), std::string::npos) << lines[0];
+		}
+		EXPECT_EQ(plugin->tearDown(), PF_Err_NONE);
+		plugin.reset();
+	}
+}
+
 TEST_F(Probes, TheTestCardStandsUprightOnEveryPath)
 {
 	const Probe probe("Pixels");
@@ -251,7 +270,7 @@ TEST_F(Probes, TheTestCardStandsUprightOnEveryPath)
 		ASSERT_EQ(instance.created, suiteError_NoError);
 		expectCard(instance.render(), 1e-3f);
 		EXPECT_FALSE(probe.lines("filter_create").empty());
-		EXPECT_FALSE(probe.lines("filter_param_count", "\"count\":3").empty());
+		EXPECT_FALSE(probe.lines("filter_param_count", "\"count\":4").empty());
 		EXPECT_FALSE(probe.lines("filter_render", "\"clip_time\"").empty());
 		EXPECT_FALSE(probe.lines("filter_input", "\"row_bytes\"").empty());
 	}

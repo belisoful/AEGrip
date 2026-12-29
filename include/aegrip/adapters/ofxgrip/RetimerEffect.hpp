@@ -22,6 +22,8 @@ class RetimerEffect : public ImageEffect {
 public:
 	void describe(EffectDescriptor& effect) final;
 	void describeInContext(ContextDescriptor& context) final;
+	/*! The regions of the source's two frames together. */
+	std::optional<RectD> regionOfDefinition(const RegionArgs& args, const RenderSnapshot& snapshot) override;
 	std::optional<ClipFrames> framesNeeded(Time time, const RenderSnapshot& snapshot) override;
 	std::optional<Identical> identity(const IsIdentityArgs& args, const RenderSnapshot& snapshot) override;
 	Error render(RenderFrame& frame) final;
@@ -33,7 +35,8 @@ protected:
 	/*! The time of the source the frame shows. The default is the frame's own time. */
 	virtual Time sourceTime(const RenderSnapshot& snapshot) const;
 	/*! Renders a time between two frames. `amount` is above 0 and below 1, unless a host renders an
-	    identity. Where the source has one of the two frames, it stands for both. */
+	    identity. Where the source has one of the two frames, it stands for both. A frame that has no pixels
+	    in the area to render is an unconnected image, which counts as transparent. */
 	virtual Error blend(RenderFrame& frame, const InputImage& before, const InputImage& after, double amount);
 };
 

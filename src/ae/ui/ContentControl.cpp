@@ -14,7 +14,7 @@ ContentControl::ContentControl(UiParameters& params, std::shared_ptr<ViewContent
 	if (content_ == nullptr) {
 		throw AEGripException(Error::make(ErrorCode::BadHandle, "The effect failed.", "a row has no content"));
 	}
-	content_->invalidate = [this] { redraw_ = true; };
+	content_->invalidate = [redraw = redraw_] { *redraw = true; };
 }
 
 void ContentControl::prepare(const OverlayGeometry& geometry)
@@ -30,7 +30,7 @@ void ContentControl::prepare(const OverlayGeometry& geometry)
 
 bool ContentControl::takeRedraw() noexcept
 {
-	return std::exchange(redraw_, false);
+	return std::exchange(*redraw_, false);
 }
 
 bool ContentControl::openMenu(const Point2D& point)
@@ -105,7 +105,7 @@ void ContentControl::draw(DrawKit& kit, const OverlayGeometry& geometry)
 {
 	prepare(geometry);
 	content_->draw(kit);
-	redraw_ = false;
+	*redraw_ = false;
 }
 
 AEGRIP_NAMESPACE_END

@@ -92,6 +92,13 @@ bool isRender(PF_Cmd selector) noexcept
 
 // ---- what the host states -----------------------------------------------------------------------------
 
+/*! Whether a command brings the effect's own data on the host's main thread. In the others, the handle can be
+    of another thread or point at nothing, and the probe states its address alone. */
+bool ownsSequence(PF_Cmd selector) noexcept
+{
+	return selector == PF_Cmd_SEQUENCE_RESETUP || selector == PF_Cmd_SEQUENCE_FLATTEN || selector == PF_Cmd_SEQUENCE_SETDOWN || selector == PF_Cmd_GET_FLATTENED_SEQUENCE_DATA || selector == PF_Cmd_USER_CHANGED_PARAM;
+}
+
 double ratio(const PF_RationalScale& scale) noexcept
 {
 	return scale.den == 0 ? 0 : static_cast<double>(scale.num) / static_cast<double>(scale.den);
@@ -145,13 +152,18 @@ Fields hostFacts(const PF_InData& in)
 /*! How a channel lies in memory. */
 enum class Channel { Unknown, Byte, Word, Float };
 
-/*! A pixel's four channels in the order of the memory. */
-void addPixel(Fields& facts, const char* key, const PF_EffectWorld& world, Channel channel, long row, long column)
+/*! Where red, green, blue, and alpha lie in a pixel's memory. */
+using Order = std::array<std::size_t, 4>;
+constexpr Order kArgb{1, 2, 3, 0};
+constexpr Order kBgra{2, 1, 0, 3};
+
+/*! A pixel as red, green, blue, and alpha, whatever the order of its memory is. */
+void addPixel(Fields& facts, const char* key, const PF_EffectWorld& world, Channel channel, const Order& order, long row, long column)
 {
 	const auto* line = reinterpret_cast<const std::uint8_t*>(world.data) + static_cast<std::ptrdiff_t>(world.rowbytes) * row;
 	std::array<double, 4> value{};
 	for (std::size_t i = 0; i < value.size(); ++i) {
-		const std::size_t at = static_cast<std::size_t>(column) * 4 + i;
+		const std::size_t at = static_cast<std::size_t>(column) * 4 + order[i];
 		if (channel == Channel::Byte) {
 			value[i] = line[at];
 		} else if (channel == Channel::Word) {
@@ -177,6 +189,7 @@ Fields worldFacts(const PF_InData& in, PF_EffectWorld* world, bool readsPixels)
 	facts.add("origin", {static_cast<double>(world->origin_x), static_cast<double>(world->origin_y)}).add("flags", world->world_flags).add("pixel_aspect", ratio(world->pix_aspect_ratio));
 	facts.add("extent", {static_cast<double>(world->extent_hint.left), static_cast<double>(world->extent_hint.top), static_cast<double>(world->extent_hint.right), static_cast<double>(world->extent_hint.bottom)});
 	Channel channel = Channel::Unknown;
+	Order order = kArgb;
 	if (const auto* worlds = static_cast<const PF_WorldSuite2*>(acquireSuite(in.pica_basicP, kPFWorldSuite, kPFWorldSuiteVersion2))) {
 		PF_PixelFormat format = PF_PixelFormat_INVALID;
 		if (worlds->PF_GetPixelFormat(world, &format) == PF_Err_NONE) {
@@ -189,15 +202,16 @@ Fields worldFacts(const PF_InData& in, PF_EffectWorld* world, bool readsPixels)
 		PrPixelFormat format = PrPixelFormat_Invalid;
 		if (formats->GetPixelFormat(world, &format) == PF_Err_NONE) {
 			facts.add("premiere_format", static_cast<long long>(format));
+			order = kBgra;
 			channel = format == PrPixelFormat_BGRA_4444_8u ? Channel::Byte : format == PrPixelFormat_BGRA_4444_32f ? Channel::Float : Channel::Unknown;
 		}
 		releaseSuite(in.pica_basicP, kPFPixelFormatSuite, kPFPixelFormatSuiteVersion1);
 	}
 	if (readsPixels && channel != Channel::Unknown && world->data != nullptr && world->width > 0 && world->height > 0) {
 		// Two quarters of the memory from its first row on, and the middle. The test card has another color in each.
-		addPixel(facts, "first_quarter", *world, channel, world->height / 4, world->width / 4);
-		addPixel(facts, "last_quarter", *world, channel, world->height * 3 / 4, world->width / 4);
-		addPixel(facts, "middle", *world, channel, world->height / 2, world->width / 2);
+		addPixel(facts, "first_quarter", *world, channel, order, world->height / 4, world->width / 4);
+		addPixel(facts, "last_quarter", *world, channel, order, world->height * 3 / 4, world->width / 4);
+		addPixel(facts, "middle", *world, channel, order, world->height / 2, world->width / 2);
 	}
 	return facts;
 }
@@ -423,7 +437,7 @@ Fields extraFacts(const EntryArguments& call)
 }
 
 /*! What an answered command left behind. */
-Fields answerFacts(const EntryArguments& call, const Frame& frame)
+Fields answerFacts(const EntryArguments& call, const Frame& frame, bool leavesFlatPlace)
 {
 	Fields facts;
 	if (call.command == PF_Cmd_SMART_PRE_RENDER && call.extra != nullptr) {
@@ -435,6 +449,9 @@ Fields answerFacts(const EntryArguments& call, const Frame& frame)
 		facts.add("written", worldFacts(*call.in, call.output, true));
 	} else if (call.command == PF_Cmd_EVENT && call.extra != nullptr) {
 		facts.add("event", eventFacts(*static_cast<const PF_EventExtra*>(call.extra)));
+	} else if (call.command == PF_Cmd_GET_FLATTENED_SEQUENCE_DATA && leavesFlatPlace) {
+		// The place still holds what the host left there, and that may point at nothing (Q-AE-004).
+		facts.add("place", static_cast<const void*>(call.out->sequence_data));
 	} else if (call.command == PF_Cmd_SEQUENCE_SETUP || call.command == PF_Cmd_SEQUENCE_RESETUP || call.command == PF_Cmd_SEQUENCE_FLATTEN || call.command == PF_Cmd_GET_FLATTENED_SEQUENCE_DATA) {
 		facts.add("sequence", handleFacts(*call.in, call.out->sequence_data));
 	}
@@ -503,13 +520,18 @@ std::int32_t Module::handle(std::int32_t command, void* inData, void* outData, v
 	const bool render = isRender(call.command);
 	const int beside = render ? renders.fetch_add(1) : renders.load();
 
+	if (call.command == PF_Cmd_GLOBAL_SETUP) {
+		noteMainThread();
+	}
 	Fields before;
 	before.add("call", frame.id).add("selector", command).add("name", selectorName(call.command)).add("renders_beside", beside).add("in", hostFacts(*call.in));
 	if (render) {
 		// Handles belong to the host's main thread, so a render states the addresses only.
 		before.add("sequence", static_cast<const void*>(call.in->sequence_data)).add("const_sequence", constSequence(*call.in)).add("footprint", footprint());
-	} else {
+	} else if (ownsSequence(call.command)) {
 		before.add("sequence", handleFacts(*call.in, call.in->sequence_data));
+	} else {
+		before.add("sequence", Fields().add("at", static_cast<const void*>(call.in->sequence_data)));
 	}
 	write("call", before.add("extra", extraFacts(call)));
 
@@ -519,7 +541,7 @@ std::int32_t Module::handle(std::int32_t command, void* inData, void* outData, v
 
 	Fields after;
 	after.add("call", frame.id).add("name", selectorName(call.command)).add("took_ms", took).add("error", code).add("out_flags", call.out->out_flags).add("out_flags2", call.out->out_flags2);
-	write("done", after.add("message", std::string(call.out->return_msg, strnlen(call.out->return_msg, sizeof call.out->return_msg))).add("extra", answerFacts(call, frame)));
+	write("done", after.add("message", std::string(call.out->return_msg, strnlen(call.out->return_msg, sizeof call.out->return_msg))).add("extra", answerFacts(call, frame, options_.leavesFlatPlace)));
 	if (render) {
 		--renders;
 	}
