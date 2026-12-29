@@ -1,15 +1,21 @@
 diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
 --- a/src/mac/SceneKitEngine.mm
 +++ b/src/mac/SceneKitEngine.mm
-@@ -14,6 +14,7 @@
+@@ -10,10 +10,12 @@
+ 
+ #include <algorithm>
+ #include <atomic>
+-#include <optional>
  #include <cmath>
  #include <mutex>
  #include <numeric>
++#include <optional>
++#include <set>
 +#include <string>
  #include <vector>
  
  #if !__has_feature(objc_arc)
-@@ -24,6 +25,10 @@
+@@ -24,6 +26,10 @@
  
  namespace {
  
@@ -20,7 +26,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  /*! The device, queue, and renderer pool every SceneKit render shares. Never destroyed: a static
      destructor would run while the host unloads the plug-in. */
  struct Shared {
-@@ -94,7 +99,8 @@ SCNMatrix4 sceneMatrix(const Float4x4& m)
+@@ -94,7 +100,8 @@ SCNMatrix4 sceneMatrix(const Float4x4& m)
  	default:
  		break;
  	}
@@ -30,7 +36,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  	if (image.desc.premultiplication == Premultiplication::Unpremultiplied) {
  		c[0] *= c[3];
  		c[1] *= c[3];
-@@ -250,7 +256,7 @@ void writeResult(const ImageView& destination, const RectI& extent, const float*
+@@ -250,7 +257,7 @@ void writeResult(const ImageView& destination, const RectI& extent, const float*
  				c[2] /= c[3];
  			}
  			for (std::size_t k = 0; k < componentCount(destination.desc.components); ++k) {
@@ -39,7 +45,41 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  			}
  		}
  	}
-@@ -313,7 +319,7 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -273,6 +280,33 @@ BodyTransforms captureTransforms(SCNScene* scene)
+ 	return out;
+ }
+ 
++/*! The names of the scene's dynamic bodies, or none when a step's poses cannot bring the scene back:
++    a particle system has no stored state, and a stored pose finds its body by a name of its own. */
++std::optional<std::vector<std::string>> storableBodies(SCNScene* scene)
++{
++	__block bool storable = true;
++	__block std::set<std::string> names;
++	__block std::vector<std::string> dynamic;
++	[scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode* node, BOOL* stop) {
++		if (node.particleSystems.count > 0) {
++			storable = false;
++		} else if (node.physicsBody != nil) {
++			const bool moves = node.physicsBody.type == SCNPhysicsBodyTypeDynamic;
++			if (node.name.length == 0) {
++				storable = !moves;
++			} else {
++				const std::string name = node.name.UTF8String;
++				storable = names.insert(name).second;
++				if (moves) {
++					dynamic.push_back(name);
++				}
++			}
++		}
++		*stop = !storable;
++	}];
++	return storable ? std::optional(dynamic) : std::nullopt;
++}
++
+ /*! Places the named bodies at stored poses. The world would put each body back at its first
+     update, and a replayed frame needs no simulation, so the bodies leave the scene's physics. */
+ void applyTransforms(SCNScene* scene, const BodyTransforms& transforms)
+@@ -313,7 +347,7 @@ bool installSimulationStore(SimulationStore& store) override
  
  private:
  	/*! Brings the bodies to the step nearest `seconds` and returns that step's time. */
@@ -48,7 +88,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  
  	SceneKitContent content_;
  	SceneKitPhysics physics_;
-@@ -321,7 +327,7 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -321,7 +355,7 @@ bool installSimulationStore(SimulationStore& store) override
  	MemorySimulationStore memory_;
  };
  
@@ -57,17 +97,32 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  {
  	const double step = physics_.timeStep > 0 ? physics_.timeStep : 1.0 / 60.0;
  	const double start = physics_.startTime;
-@@ -331,7 +337,8 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -330,8 +364,14 @@ bool installSimulationStore(SimulationStore& store) override
+ 	if (store == nullptr && physics_.sessionCache) {
  		store = &memory_;
  	}
++	const std::optional<std::vector<std::string>> bodies = store != nullptr ? storableBodies(scene) : std::nullopt;
++	if (!bodies) {
++		store = nullptr;
++	}
  	if (store != nullptr) {
 -		if (std::optional<BodyTransforms> cached = store->transformsAt(target)) {
 +		store->invalidateIfSignatureChanged(simulation);
-+		if (std::optional<BodyTransforms> cached = store->transformsAt(target, simulation)) {
++		const std::optional<BodyTransforms> cached = store->transformsAt(target, simulation);
++		if (cached && std::all_of(bodies->begin(), bodies->end(), [&](const std::string& name) { return cached->count(name) != 0; })) {
  			applyTransforms(scene, *cached);
  			// A change off the main thread reaches the presentation tree at the next flush.
  			[SCNTransaction flush];
-@@ -348,13 +355,13 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -339,7 +379,7 @@ bool installSimulationStore(SimulationStore& store) override
+ 		}
+ 	}
+ 	scene.physicsWorld.timeStep = step;
+-	[scene.rootNode enumerateChildNodesUsingBlock:^(SCNNode* node, BOOL*) {
++	[scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode* node, BOOL*) {
+ 		for (SCNParticleSystem* system in node.particleSystems) {
+ 			[system reset];
+ 		}
+@@ -348,13 +388,13 @@ bool installSimulationStore(SimulationStore& store) override
  	double time = start;
  	[renderer updateAtTime:time];
  	if (store != nullptr) {
@@ -83,7 +138,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  		}
  	}
  	return time;
-@@ -381,6 +388,12 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -381,6 +421,12 @@ bool installSimulationStore(SimulationStore& store) override
  		const RectI& extent = raster.extent;
  		const SceneCamera& camera = request.scene.camera;
  		const float aspect = static_cast<float>(extent.width()) * raster.squeeze / static_cast<float>(extent.height());
@@ -96,7 +151,7 @@ diff --git a/src/mac/SceneKitEngine.mm b/src/mac/SceneKitEngine.mm
  		const Float4x4 metal = camera.projection(aspect);
  		const float n = camera.nearPlane;
  		const float f = camera.farPlane;
-@@ -485,7 +498,7 @@ bool installSimulationStore(SimulationStore& store) override
+@@ -485,7 +531,7 @@ bool installSimulationStore(SimulationStore& store) override
  		// The draw runs at the last simulated time, so it adds no physics step of its own.
  		double drawTime = 0;
  		if (physics_.enabled) {
