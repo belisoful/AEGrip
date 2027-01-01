@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright © 2026 Belisoful
 """Tests cmake/AEGripCheckLayers.cmake on small trees. The first argument is the cmake program."""
+import ctypes
 import pathlib
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ CMAKE = "cmake"
 
 
 class CheckLayers(unittest.TestCase):
-    def check(self, files):
+    def check(self, files, spelled=str):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
             (root / "cmake").mkdir()
@@ -25,7 +26,7 @@ class CheckLayers(unittest.TestCase):
             for path, text in {"include/aegrip/core/Types.hpp": "", **files}.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(text, encoding="utf-8")
-            return subprocess.run([CMAKE, f"-DAEGRIP_ROOT={root}", "-P", str(root / "cmake/AEGripCheckLayers.cmake")], capture_output=True, text=True)
+            return subprocess.run([CMAKE, f"-DAEGRIP_ROOT={spelled(root)}", "-P", str(root / "cmake/AEGripCheckLayers.cmake")], capture_output=True, text=True)
 
     def assert_problem(self, files, words):
         result = self.check(files)
@@ -53,6 +54,18 @@ class CheckLayers(unittest.TestCase):
         self.assert_problem({adapter: "#include <aegrip/adapters/ofxgrip/Effect.hpp>\n", "include/aegrip/adapters/ofxgrip/Effect.hpp": ""}, "the other adapter")
         self.assert_problem({adapter: "#include <aegrip/raw/Suites.hpp>\n", "include/aegrip/raw/Suites.hpp": ""}, "the bridge")
         self.assert_problem({"src/adapters/fxgrip/Effect.cpp": "#include \"../../ae/effect/Private.hpp\"\n", "src/ae/effect/Private.hpp": ""}, "a private header")
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows has short names")
+    def test_a_short_name_of_the_root_changes_nothing(self):
+        def short(root):
+            name = ctypes.create_unicode_buffer(1024)
+            self.assertNotEqual(ctypes.windll.kernel32.GetShortPathNameW(str(root), name, len(name)), 0)
+            return name.value
+
+        files = {"src/adapters/fxgrip/Effect.cpp": "#include \"../../ae/effect/Private.hpp\"\n", "src/ae/effect/Private.hpp": ""}
+        result = self.check(files, short)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("a private header", " ".join(result.stderr.split()))
 
     def test_no_file_includes_a_sibling_library(self):
         for header in ("ofxgrip/core/Types.hpp", "FxGrip/FxGrip.h", "ofxImageEffect.h"):

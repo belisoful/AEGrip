@@ -105,6 +105,7 @@ The audit read AEGrip. The columns state what a reading of the other repository 
 | `floatToHalf` keeps a NaN. It gave infinity | `Image` | — | Open |
 | A text keeps a key while one has it. A circular curve is finite at a tiny negative place | `StringTable`, `Curve` | To be checked | Open |
 | A retimer's output covers both frames that it blends. A frame without pixels in the area counts as transparent. It was replaced by the other frame | `RetimerEffect` | — | Open |
+| The layer check finds a forbidden relative include whatever the root's spelling is. On Windows a short name such as `RUNNER~1` can hide one | `cmake/AEGripCheckLayers.cmake` | — | Open |
 
 `FrameData` and `InferenceDiskCache` store another form since these fixes. AEGrip writes version 2 of both and refuses version 1.
 
