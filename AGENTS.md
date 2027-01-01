@@ -42,6 +42,9 @@ The Full Check runs before every commit: the presets `debug`, `asan-ubsan`, `tsa
 `scripts/coverage.sh build/coverage`. Run long builds through the shared queue
 (`../../InferKit/Tools/lmc/lmc.py run`). The disk is nearly full, so keep `AEGRIP_FULL_DEBUG_INFO` off.
 
+GitHub's runs (`.github/workflows/ci.yml`) have no Adobe SDK. They cover neither the bridge, the plug-ins, the probes,
+nor the mini host, so a green run does not replace the Full Check.
+
 ## Rules
 
 - **No Adobe file enters this repository.** Adobe's terms allow the SDK for development and forbid passing

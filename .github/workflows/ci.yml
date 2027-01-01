@@ -1,0 +1,61 @@
+name: CI
+
+# Builds and tests the part of AEGrip that needs no Adobe SDK: the tools, the kernels, the native layer
+# without its bridge, the features, and both adapters' libraries.
+#
+# A green run leaves out everything that needs Adobe's headers, which this public repository may not hold:
+# the bridge to After Effects and Premiere Pro, the plug-ins, the probes, the mini host, and the tests that
+# render through them. The Full Check of AGENTS.md covers these on a machine with the SDKs. No Adobe
+# application runs in either. Linux is planned for after 0.1.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS without the Adobe SDKs (${{ matrix.preset }})
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, asan-ubsan, tsan]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Ninja
+        run: brew install ninja
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  windows:
+    name: Windows x64 without the Adobe SDKs
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Visual Studio developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Ninja
+        run: choco install ninja -y
+      - name: Configure
+        run: cmake --preset windows
+      - name: Build
+        run: cmake --build --preset windows
+      - name: Test
+        run: ctest --preset windows

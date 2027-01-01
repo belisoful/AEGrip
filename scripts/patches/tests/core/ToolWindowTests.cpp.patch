@@ -26,13 +26,15 @@ diff --git a/tests/core/ToolWindowTests.cpp b/tests/core/ToolWindowTests.cpp
  
  namespace {
  
-@@ -297,29 +301,57 @@ TEST_F(ToolWindowTest, AnotherThreadMayPostBeforeAnyWindowIsMade)
+@@ -297,29 +301,58 @@ TEST_F(ToolWindowTest, AnotherThreadMayPostBeforeAnyWindowIsMade)
  	});
  	posted.get_future().wait();
  	EXPECT_TRUE(order.empty());
 -	WinTestHost::runMessages();
+-	EXPECT_TRUE(hasServiceWindow());
 +	EXPECT_TRUE(pumpWindowThreadUntil([&] { return order.size() == 3; }));
- 	EXPECT_TRUE(hasServiceWindow());
++	// One look can miss the window while another process closes one of the same class name.
++	EXPECT_TRUE(pumpWindowThreadUntil([] { return hasServiceWindow(); }));
  	handled.set_value();
  	poster.join();
  	EXPECT_EQ(order, (std::vector<int>{0, 1, 2}));
@@ -96,7 +98,7 @@ diff --git a/tests/core/ToolWindowTests.cpp b/tests/core/ToolWindowTests.cpp
  }
  
  TEST_F(ToolWindowTest, SeveralThreadsMayPostTheFirstWorkAtOnce)
-@@ -344,7 +376,7 @@ TEST_F(ToolWindowTest, SeveralThreadsMayPostTheFirstWorkAtOnce)
+@@ -344,7 +377,7 @@ TEST_F(ToolWindowTest, SeveralThreadsMayPostTheFirstWorkAtOnce)
  	for (std::thread& thread : threads) {
  		thread.join();
  	}
